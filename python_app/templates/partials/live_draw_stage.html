@@ -1,0 +1,200 @@
+{% from "partials/icons.html" import icon %}
+{% macro live_draw_stage(t, mode="customer", initial_draw=None) %}
+<div id="live-draw-stage" data-stage-mode="{{ mode }}" class="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-[#0B0E14] text-white overflow-hidden shadow-xl">
+  <div class="h-[3px] w-full bg-gradient-to-r from-emerald-600 via-amber-500 to-red-600"></div>
+
+  <div class="p-6 sm:p-8 space-y-6">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div>
+        <p class="text-xs font-semibold uppercase tracking-wider text-amber-400 mb-1.5">{{ t.liveDraw.kicker }}</p>
+        <h3 class="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">{{ t.liveDraw.title }}</h3>
+        <p class="mt-1 text-xs sm:text-sm text-zinc-400 max-w-2xl">{{ t.liveDraw.subtitle }}</p>
+      </div>
+
+      {% if mode == "customer" %}
+      <span id="customer-draw-spectator-badge" class="inline-flex items-center gap-2 self-start md:self-auto rounded-lg border border-zinc-700 bg-[#11151B] px-4 py-2.5 text-xs font-semibold text-zinc-200 whitespace-nowrap shrink-0">
+        {{ icon('shield-check', 'h-4 w-4 text-emerald-400') }}
+        <span>{{ t.liveDraw.spectatorBadge }}</span>
+      </span>
+      {% else %}
+      <span id="portal-draw-stage-badge" class="inline-flex items-center gap-2 self-start rounded-lg border border-zinc-700 bg-[#11151B] px-3.5 py-2 text-xs font-medium text-zinc-300">
+        {{ icon('shield-check', 'h-4 w-4 text-emerald-400') }}
+        <span id="portal-draw-stage-vehicle">{{ t.liveDraw.idlePrompt }}</span>
+      </span>
+      {% endif %}
+    </div>
+
+    {# Interactive 3D Ball Drawing Machine #}
+    <div id="ball-machine-3d-wrap" style="height: clamp(18rem, 44vh, 42rem)" class="relative w-full rounded-2xl border border-zinc-800 bg-[#070A0F] overflow-hidden">
+      <div id="ball-machine-3d-canvas" class="h-full w-full cursor-grab active:cursor-grabbing" aria-label="{{ t.liveDraw.machine3dLabel }}"></div>
+      <div class="pointer-events-none absolute top-3 left-3 flex items-center gap-2 rounded-lg border border-zinc-700/80 bg-[#0B0E14]/90 px-3 py-1.5 text-[11px] font-semibold text-zinc-200">
+        <span>{{ t.liveDraw.machine3dLabel }}</span>
+        <span id="ball-machine-3d-round" class="font-mono-tabular text-amber-300"></span>
+      </div>
+      <div class="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-lg border border-zinc-700/80 bg-[#0B0E14]/90 px-3 py-1.5">
+        <button type="button" id="ball-machine-3d-reset-btn" class="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-200 hover:text-emerald-400 transition-colors cursor-pointer">
+          {{ icon('refresh-cw', 'h-3.5 w-3.5') }}
+          <span>{{ t.liveDraw.resetCameraBtn }}</span>
+        </button>
+      </div>
+    </div>
+
+    {# Round Indicator Banner #}
+    <div id="live-draw-round-banner" class="rounded-xl border border-zinc-800 bg-[#11151B] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors duration-300">
+      <div class="flex items-center gap-3">
+        <span id="live-draw-round-badge" class="inline-flex items-center rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-zinc-300 shrink-0">
+          0–9 × 4
+        </span>
+        <span id="live-draw-round-label" class="font-display text-base sm:text-lg font-bold text-white">
+          {{ t.liveDraw.waitingOperatorTitle if (mode == "customer" and not initial_draw) else t.liveDraw.idlePrompt }}
+        </span>
+      </div>
+      <span id="live-draw-phase-hint" class="text-xs text-zinc-400 font-mono-tabular">
+        {{ t.liveDraw.waitingOperatorDesc if (mode == "customer" and not initial_draw) else t.liveDraw.idleSub }}
+      </span>
+    </div>
+
+    {# Status Message Callout for Unregistered Redraws & Registered Match #}
+    <div id="live-draw-status-alert" role="status" aria-live="polite" class="hidden rounded-xl border px-5 py-3.5 text-sm font-semibold text-center transition-all duration-300"></div>
+
+    {# 10-Ball Machine Pool Strip (0–9) #}
+    {% set ball_swatches = [
+      'bg-emerald-500', 'bg-amber-500', 'bg-red-500', 'bg-blue-500', 'bg-violet-500',
+      'bg-pink-500', 'bg-cyan-500', 'bg-lime-500', 'bg-orange-500', 'bg-yellow-500'
+    ] %}
+    <div id="live-draw-pool-strip" class="rounded-xl border border-zinc-800 bg-[#090B0E] p-4 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-zinc-400">
+        <span class="uppercase tracking-wider font-semibold text-zinc-300">{{ t.liveDraw.poolStripLabel }}</span>
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center gap-1.5"><span class="h-2 w-2 rounded-full bg-zinc-600"></span>{{ t.liveDraw.ballInDrum }}</span>
+          <span class="inline-flex items-center gap-1.5 text-emerald-300"><span class="h-2 w-2 rounded-full bg-emerald-400"></span>{{ t.liveDraw.ballDrawing }}</span>
+          <span class="inline-flex items-center gap-1.5 text-amber-300"><span class="h-2 w-2 rounded-full bg-amber-400"></span>{{ t.liveDraw.ballDrawn }}</span>
+        </div>
+      </div>
+      <div class="grid grid-cols-5 sm:grid-cols-10 gap-2">
+        {% for d in range(10) %}
+        <div
+          id="pool-ball-chip-{{ d }}"
+          class="rounded-lg border border-zinc-800 bg-[#11151B] text-zinc-400 px-2 py-2 flex flex-col items-center justify-center text-center transition-all duration-150"
+        >
+          <div class="flex items-center gap-1.5">
+            <span class="h-2.5 w-2.5 rounded-full {{ ball_swatches[d] }}"></span>
+            <span class="font-mono-tabular text-sm font-bold">{{ d }}</span>
+          </div>
+          <span id="pool-ball-state-{{ d }}" class="mt-1 text-[10px] leading-tight truncate max-w-full opacity-90">{{ t.liveDraw.ballInDrum }}</span>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    {# 4 Visual Number Boxes / Reels #}
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-4" aria-label="Four-reel winning ticket number">
+      {% for idx in range(4) %}
+      <div
+        id="live-draw-reel-{{ idx }}"
+        class="rounded-2xl border border-zinc-800 bg-[#090B0E] p-5 flex flex-col items-center justify-center text-center transition-all duration-300 min-h-[144px]"
+      >
+        <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-2">
+          {{ t.liveDraw.boxLabel }} {{ idx + 1 }}
+        </span>
+        <div
+          id="live-draw-val-{{ idx }}"
+          class="font-mono-tabular text-4xl sm:text-5xl font-extrabold tracking-tight text-zinc-200 transition-colors duration-300"
+        >
+          --
+        </div>
+        <span id="live-draw-state-{{ idx }}" class="mt-2.5 text-[11px] font-medium text-zinc-500">
+          {{ t.liveDraw.waiting }}
+        </span>
+      </div>
+      {% endfor %}
+    </div>
+
+    {% if mode != "customer" %}
+    <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-800 bg-[#090B0E] p-4">
+      <div class="flex flex-wrap items-center gap-4 text-sm">
+        <label class="inline-flex items-center gap-2 text-zinc-200">
+          <input type="checkbox" id="draw-rolling-sound" checked class="accent-emerald-500" />
+          Rolling drum sound
+        </label>
+        <label class="inline-flex items-center gap-2 text-zinc-200">
+          <input type="checkbox" id="draw-celebration-sound" checked class="accent-amber-400" />
+          Celebration chime
+        </label>
+      </div>
+      <button type="button" id="guest-spin-btn" disabled class="rounded-xl bg-amber-400 px-6 py-4 text-base font-black uppercase tracking-wide text-zinc-950 shadow-[0_0_24px_rgba(251,191,36,0.28)] disabled:cursor-not-allowed disabled:opacity-40">
+        Guest / Witness: Press to Spin
+      </button>
+    </div>
+    {% endif %}
+
+    {# Official grand-prize winner reveal card #}
+    <div id="live-draw-winner-card" class="hidden fixed inset-0 z-[100] overflow-y-auto bg-[#070A0F] p-4 sm:p-8">
+      <div class="mx-auto flex min-h-full w-full max-w-6xl flex-col justify-center rounded-3xl border-2 border-amber-400/70 bg-gradient-to-br from-amber-500/20 via-[#11151B] to-emerald-950/40 p-5 sm:p-10 shadow-[0_0_80px_rgba(251,191,36,0.25)] space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-amber-400/20 pb-3.5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          {{ icon('award', 'h-5 w-5 text-amber-400 shrink-0') }}
+          <h4 class="font-display text-xl sm:text-3xl font-black text-amber-300">{{ t.liveDraw.winnerHeader }} · OFFICIAL WINNER / ኦፊሴላዊ አሸናፊ</h4>
+          <span class="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+            {{ icon('check-circle-2', 'h-3.5 w-3.5') }}
+            <span>{{ t.liveDraw.verifiedMatchBadge }}</span>
+          </span>
+        </div>
+        <span id="live-draw-win-ref" class="font-mono-tabular text-xs font-semibold text-amber-300/90 border border-amber-400/30 bg-amber-500/10 rounded-md px-2.5 py-1">
+          {{ initial_draw.drawId if initial_draw else '' }}
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_2fr] gap-6">
+        <img id="live-draw-win-image" src="" alt="" class="hidden max-h-80 w-full rounded-2xl border border-amber-400/40 object-cover" />
+        <div class="space-y-5">
+        <div>
+          <span class="block text-xs text-zinc-400">{{ t.liveDraw.winnerFullNameLabel }}</span>
+          <span id="live-draw-win-name" class="mt-1 inline-block font-display text-3xl sm:text-5xl font-black text-white"></span>
+        </div>
+        <div>
+          <span class="block text-xs uppercase tracking-wider text-zinc-400">Winning ticket</span>
+          <span id="live-draw-win-combo" class="mt-1 inline-block font-mono-tabular text-3xl sm:text-5xl font-black text-amber-300"></span>
+        </div>
+        <div>
+          <span class="block text-xs text-zinc-400">{{ t.liveDraw.winningTicketIdLabel }}</span>
+          <span id="live-draw-win-ticket-id" class="mt-1 inline-block font-mono-tabular text-2xl font-bold text-emerald-400"></span>
+        </div>
+        <div>
+          <span class="block text-xs text-zinc-400">Neighborhood / City</span>
+          <span id="live-draw-win-city" class="mt-1 inline-block font-display text-xl font-bold text-white"></span>
+        </div>
+        <div>
+          <span class="block text-xs text-zinc-400">{{ t.liveDraw.vehicleLabel }}</span>
+          <span id="live-draw-win-vehicle" class="mt-1 inline-block font-display text-xl font-semibold text-white"></span>
+        </div>
+        <div class="portal-winner-contact hidden">
+          <span class="block text-xs text-zinc-400">Winner phone · operator view</span>
+          <span id="live-draw-win-phone" class="mt-1 inline-block font-mono-tabular text-xl font-bold text-white"></span>
+        </div>
+        <div class="portal-winner-contact hidden flex flex-wrap gap-3">
+          <a id="live-draw-call-winner" href="#" class="inline-flex items-center justify-center rounded-xl bg-emerald-500 px-5 py-3 font-bold text-zinc-950">Call Winner Live</a>
+          <button type="button" id="live-draw-sms-winner" class="inline-flex items-center justify-center rounded-xl border border-zinc-600 px-5 py-3 font-bold text-white">Send Winner SMS</button>
+          <button type="button" id="draw-backup-winner-btn" class="inline-flex items-center justify-center rounded-xl border border-amber-400/60 px-5 py-3 font-bold text-amber-200">Draw Backup Winner</button>
+        </div>
+        </div>
+      </div>
+
+      {% if mode != "customer" %}
+      <div class="pt-3 border-t border-amber-400/20 flex flex-wrap items-center justify-end gap-3">
+        <span id="live-draw-audit-meta" class="mr-auto text-xs text-zinc-400"></span>
+        <button
+          type="button"
+          id="portal-draw-reload-btn"
+          class="inline-flex items-center gap-2 rounded-lg bg-amber-500 hover:bg-amber-400 px-4 py-2 text-xs sm:text-sm font-semibold text-zinc-950 transition-colors cursor-pointer"
+        >
+          {{ icon('refresh-cw', 'h-4 w-4') }}
+          <span>{{ t.liveDraw.reloadPortalBtn }}</span>
+        </button>
+      </div>
+      {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endmacro %}
