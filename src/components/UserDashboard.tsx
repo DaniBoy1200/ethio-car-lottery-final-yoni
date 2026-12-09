@@ -28,7 +28,10 @@ import {
 } from '../data/lotteries';
 import { Language, TRANSLATIONS, formatCurrency } from '../i18n/translations';
 import { MemberDirectoryRound, MembersTicketHistory } from './MembersTicketHistory';
-import { DigitalTicketCardPayload } from '../lib/qrAndTicketCard';
+import {
+  DigitalTicketCardPayload,
+  downloadDigitalTicketPng,
+} from '../lib/qrAndTicketCard';
 import { OfficialTicketCard } from './OfficialTicketCard';
 
 interface UserDashboardProps {
@@ -200,6 +203,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
 
         <div className="mb-8">
           <MembersTicketHistory
+            lang={lang}
             rounds={memberRounds}
             loading={memberHistoryLoading}
             error={memberHistoryError}

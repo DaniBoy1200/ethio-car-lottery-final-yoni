@@ -670,6 +670,19 @@
     });
   });
 
+  document.querySelectorAll('[data-reset-customer]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var phoneNumber = btn.getAttribute('data-reset-customer');
+      var resetTab = document.querySelector('[data-portal-tab="pin-reset"]');
+      if (resetTab) resetTab.click();
+      var phoneInput = document.getElementById('admin-customer-pin-reset-phone');
+      if (phoneInput) {
+        phoneInput.value = phoneNumber || '';
+        phoneInput.focus();
+      }
+    });
+  });
+
   var notifWrap = document.getElementById('portal-notif-wrap');
   var notifBtn = document.getElementById('portal-notif-btn');
   var notifBadge = document.getElementById('portal-notif-badge');

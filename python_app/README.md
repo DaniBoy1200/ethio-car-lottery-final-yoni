@@ -69,13 +69,14 @@ Open the VS Code Integrated Terminal (`Ctrl + ~`) and run:
 
 5. **Start the FastAPI development server**:
    ```bash
-   uvicorn main:app --reload --port 8000
+   uvicorn main:app --host 0.0.0.0 --reload --port 8000
    ```
 
-6. **Open in browser**:
-   - **Customer Page (Public)**: `http://127.0.0.1:8000/`
-   - **Company / Lottery Operator Portal**: `http://127.0.0.1:8000/company` (or `/?portal=company`)
-   - **Admin Superuser Portal**: `http://127.0.0.1:8000/admin` (or `/?portal=admin`)
+6. **Open on this computer or another device on the same network**:
+   - Use `http://<server-ip>:8000/` for the customer page.
+   - Use `http://<server-ip>:8000/company` for the company portal.
+   - Use `http://<server-ip>:8000/admin` for the admin portal.
+   - Replace `<server-ip>` with this computer's LAN IP address; allow port 8000 through the local firewall if needed.
 
 ## Default Portal Credentials (Configured in `.env`)
 

@@ -51,8 +51,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         className="h-[2px] w-full bg-gradient-to-r from-emerald-600 via-amber-500 to-red-600"
         aria-hidden="true"
       />
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 h-16">
-        <div className="flex items-center gap-3 shrink-0">
+      <div className="app-nav-inner mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 h-16">
+        <div className="app-nav-brand flex items-center gap-3 shrink-0">
           {activeSection && (
             <a
               href={`/?lang=${lang}`}
@@ -111,7 +111,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           })}
         </nav>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="app-nav-controls flex items-center gap-2.5 shrink-0">
           <div
             role="group"
             aria-label="Language"
@@ -140,7 +140,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {customerSession ? (
-            <div className="hidden md:inline-flex items-center gap-2 shrink-0">
+            <div className="app-nav-user inline-flex min-w-0 items-center gap-2">
               {onOpenMessages && (
                 <button
                   type="button"
@@ -161,19 +161,19 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenMyTickets}
-                className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
+                className="app-nav-profile inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer whitespace-nowrap"
                 title={t.nav.myTickets}
               >
                 <UserCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="max-w-[110px] truncate">{customerSession.participantName}</span>
-                <span className="font-mono-tabular text-[11px] opacity-80">
+                <span className="max-w-[88px] sm:max-w-[110px] truncate">{customerSession.participantName}</span>
+                <span className="app-nav-phone font-mono-tabular text-[11px] opacity-80">
                   ({customerSession.maskedPhone})
                 </span>
               </button>
               <button
                 type="button"
                 onClick={onLogout}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] hover:border-red-500/50 hover:text-red-600 dark:hover:text-red-400 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-300 transition-colors cursor-pointer whitespace-nowrap"
+                className="app-nav-logout inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] hover:border-red-500/50 hover:text-red-600 dark:hover:text-red-400 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-300 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>{t.nav.logout}</span>

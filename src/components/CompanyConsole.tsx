@@ -1262,6 +1262,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
           {section === 'members' && (
             <MembersTicketHistory
+              lang={lang}
               rounds={memberRounds}
               operatorView
               showTestMembers

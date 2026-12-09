@@ -100,9 +100,6 @@ TELEBIRR_MERCHANT_APP_ID = os.getenv("TELEBIRR_MERCHANT_APP_ID", "").strip()
 TELEBIRR_MERCHANT_CODE = os.getenv("TELEBIRR_MERCHANT_CODE", "").strip()
 TELEBIRR_PRIVATE_KEY = os.getenv("TELEBIRR_PRIVATE_KEY", "").strip()
 TELEBIRR_WEBHOOK_SECRET = os.getenv("TELEBIRR_WEBHOOK_SECRET", "").strip()
-TELEBIRR_NOTIFY_URL = os.getenv("TELEBIRR_NOTIFY_URL", "http://127.0.0.1:8000/api/payments/telebirr/notify").strip()
-TELEBIRR_REDIRECT_URL = os.getenv("TELEBIRR_REDIRECT_URL", "http://127.0.0.1:8000/?section=dashboard").strip()
-
 ETHIO_SMS_GATEWAY_URL = os.getenv("ETHIO_SMS_GATEWAY_URL", "").strip()
 ETHIO_SMS_API_KEY = os.getenv("ETHIO_SMS_API_KEY", "").strip()
 ETHIO_SMS_SENDER_ID = os.getenv("ETHIO_SMS_SENDER_ID", "YoniCarEkub").strip()
@@ -1861,6 +1858,14 @@ def admin_portal(
         )
         admin_orders.append(admin_order)
 
+    account_participants = [
+        {
+            **participant,
+            "displayPhone": normalize_ethio_phone(participant.get("phoneNumber") or ""),
+        }
+        for participant in db.get("participants", [])
+    ]
+
     response = templates.TemplateResponse(
         "admin.html",
         {
@@ -1883,6 +1888,7 @@ def admin_portal(
             "inquiries": db["inquiries"],
             "operators": db["operators"],
             "admins": db["admins"],
+            "participants": account_participants,
             "total_tickets_sold": total_tickets_sold,
             "gross_revenue": gross_revenue,
             "total_service_fees": total_service_fees,
@@ -4538,7 +4544,7 @@ if __name__ == "__main__":
 
     uvicorn.run(
         "main:app",
-        host=os.getenv("APP_HOST", "127.0.0.1"),
+        host=os.getenv("APP_HOST", "0.0.0.0"),
         port=int(os.getenv("APP_PORT", "8000")),
         reload=True,
     )

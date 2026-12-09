@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Search, Users, X } from 'lucide-react';
+import { Language } from '../i18n/translations';
 
 export interface MemberDirectoryTicket {
   number: string;
@@ -28,6 +29,7 @@ export interface MemberDirectoryRound {
 }
 
 interface MembersTicketHistoryProps {
+  lang: Language;
   rounds: MemberDirectoryRound[];
   operatorView?: boolean;
   showTestMembers?: boolean;
@@ -71,6 +73,7 @@ const DEMO_MEMBER_ROUND: MemberDirectoryRound = {
 };
 
 export const MembersTicketHistory: React.FC<MembersTicketHistoryProps> = ({
+  lang,
   rounds,
   operatorView = false,
   showTestMembers = false,
@@ -145,9 +148,8 @@ export const MembersTicketHistory: React.FC<MembersTicketHistoryProps> = ({
               type="button"
               onClick={() => {
                 if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
-                const browserLanguage = navigator.language.toLowerCase();
-                const isAmharic = browserLanguage.startsWith('am');
-                const isOromiffa = browserLanguage.startsWith('om');
+                const isAmharic = lang === 'am';
+                const isOromiffa = lang === 'om';
                 const text = isAmharic
                   ? 'የአባላት ዝርዝር፦ የተረጋገጡ ተከፋዮችን ለማግኘት አባላት እና የትኬት ታሪክን ይክፈቱ።'
                   : isOromiffa

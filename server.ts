@@ -801,9 +801,12 @@ function getOperatorPortalUrl(req: Request): string {
   const proto = String(req.header('x-forwarded-proto') || req.protocol || 'https')
     .split(',')[0]
     .trim();
-  const host = String(req.header('x-forwarded-host') || req.header('host') || 'localhost:3000')
+  const host = String(req.header('x-forwarded-host') || req.header('host') || '')
     .split(',')[0]
     .trim();
+  if (!host) {
+    throw new Error('Public host is unavailable for the operator portal URL.');
+  }
   return `${proto}://${host}/?portal=company`;
 }
 

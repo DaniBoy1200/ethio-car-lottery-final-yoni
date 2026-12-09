@@ -3065,7 +3065,7 @@
     }
     if (navIn) {
       navIn.classList.toggle('hidden', !authed);
-      navIn.classList.toggle('md:inline-flex', authed);
+      navIn.classList.toggle('inline-flex', authed);
     }
     if (navName) navName.textContent = cust ? String(cust.participantName || '') : '';
     if (navPhone) navPhone.textContent = cust ? ('(' + String(cust.maskedPhone || '') + ')') : '';

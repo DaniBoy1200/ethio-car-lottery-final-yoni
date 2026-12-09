@@ -20,15 +20,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   const t = TRANSLATIONS[lang].hero;
 
   return (
-    <section id="top" className="relative overflow-hidden bg-[#090B0E] text-white">
-      <div className="relative min-h-[560px] lg:min-h-[640px] flex items-center">
+    <section id="top" className="app-hero relative w-full max-w-full overflow-hidden bg-[#090B0E] text-white">
+      <div className="relative min-h-[560px] lg:min-h-[640px] w-full max-w-full flex items-center">
         {!imgError ? (
           <img
             src={HERO_BANNER_IMAGE}
             alt="Luxury 2024 Toyota Land Cruiser and executive SUVs showcased in an architectural pavilion"
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
-            className="absolute inset-0 h-full w-full object-cover object-center"
+            className="absolute inset-0 h-full w-full max-w-full object-cover object-center"
           />
         ) : (
           <div className="absolute inset-0 bg-gradient-to-br from-[#090B0E] via-[#111922] to-[#0D1A15] flex items-center justify-end pr-16">
@@ -45,7 +45,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           aria-hidden="true"
         />
 
-        <div className="relative z-10 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
+        <div className="app-hero-content relative z-10 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <div className="max-w-2xl">
             <p className="text-xs sm:text-sm font-medium tracking-wide text-amber-400 mb-4 flex flex-wrap items-center gap-2">
               <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" aria-hidden="true" />
@@ -70,7 +70,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               {t.subheadline}
             </p>
 
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="app-hero-actions flex flex-wrap items-center gap-4">
               <button
                 type="button"
                 onClick={onJoinNow}

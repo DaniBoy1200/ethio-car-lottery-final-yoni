@@ -3,7 +3,7 @@
 {% from "partials/live_draw_stage.html" import live_draw_stage %}
 
 {% block content %}
-<div class="min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#090B0E] dark:text-zinc-100">
+<div class="min-h-screen flex flex-col w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 dark:bg-[#090B0E] dark:text-zinc-100">
 
   {# Role-switching controls strictly inside /admin?view=customer — never rendered on public / #}
   {% if admin_preview %}
@@ -53,17 +53,17 @@
   <main class="flex-1">
     {# 1. Hero & 2. Stats Strip (hidden when ?section= is active) #}
     {% if not active_section %}
-    <section id="top" class="relative overflow-hidden bg-[#090B0E] text-white">
-      <div class="relative min-h-[560px] lg:min-h-[640px] flex items-center">
+    <section id="top" class="customer-hero relative w-full max-w-full overflow-hidden bg-[#090B0E] text-white">
+      <div class="relative min-h-[560px] lg:min-h-[640px] w-full max-w-full flex items-center">
         <img
           src="{{ hero_banner_image }}"
           alt="Luxury 2024 Toyota Land Cruiser and executive SUVs showcased in an architectural pavilion"
-          class="absolute inset-0 h-full w-full object-cover object-center"
+          class="absolute inset-0 h-full w-full max-w-full box-border object-cover object-center"
         />
         <div class="absolute inset-0 bg-gradient-to-r from-[#090B0E] via-[#090B0E]/82 to-[#090B0E]/35" aria-hidden="true"></div>
         <div class="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#090B0E] to-transparent" aria-hidden="true"></div>
 
-        <div class="relative z-10 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
+        <div class="customer-hero-content relative z-10 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <div class="max-w-2xl">
             <p class="text-xs sm:text-sm font-medium tracking-wide text-amber-400 mb-4 flex flex-wrap items-center gap-2">
               {{ icon('shield-check', 'h-4 w-4 text-emerald-400 shrink-0') }}
@@ -82,7 +82,7 @@
               {{ t.hero.subheadline }}
             </p>
 
-            <div class="flex flex-wrap items-center gap-4">
+            <div class="customer-hero-actions flex flex-wrap items-center gap-4">
               <button type="button" data-open-checkout class="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 px-6 py-3.5 text-sm sm:text-base font-semibold text-white transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
                 <span>{{ t.hero.joinNow }}</span>
                 {{ icon('arrow-right', 'h-4 w-4') }}
