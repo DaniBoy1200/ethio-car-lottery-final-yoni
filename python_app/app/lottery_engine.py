@@ -1,18 +1,130 @@
 from __future__ import annotations
 
 import secrets
+from datetime import datetime, timezone
 from typing import Any
 
 from app.store import (
     MAX_PICK_DIGIT,
     MIN_PICK_DIGIT,
+    TICKET_GRID_MAX,
     format_combination,
-    get_blocked_draw_combinations,
     get_lottery_registered_tickets,
-    get_taken_combinations,
     normalize_phone_key,
-    parse_combination,
+    parse_ticket_number_001_to_2000,
 )
+
+DRAW_PRIZE_TIERS: tuple[dict[str, Any], ...] = (
+    {
+        "place": 1,
+        "rank": "1st Place",
+        "rankAm": "1ኛ ደረጃ",
+        "title": "Main Car Prize",
+        "titleAm": "ዋናው የመኪና ሽልማት",
+        "valueEtb": None,
+    },
+    {
+        "place": 2,
+        "rank": "2nd Place",
+        "rankAm": "2ኛ ደረጃ",
+        "title": "100,000 ETB",
+        "titleAm": "100,000 ብር",
+        "valueEtb": 100000,
+    },
+    {
+        "place": 3,
+        "rank": "3rd Place",
+        "rankAm": "3ኛ ደረጃ",
+        "title": "50,000 ETB",
+        "titleAm": "50,000 ብር",
+        "valueEtb": 50000,
+    },
+)
+MAX_DIGIT_DRAW_ATTEMPTS = 100_000
+
+
+def generate_ticket_number_digits() -> tuple[int, int, int, int]:
+    """Uniformly draw one valid 0001–2000 ticket and return its display digits."""
+    number = secrets.randbelow(TICKET_GRID_MAX) + 1
+    return (number // 1000, number // 100 % 10, number // 10 % 10, number % 10)
+
+
+def draw_digit_by_digit_winners(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Roll independently generated ticket numbers until each prize has a sold ticket."""
+    sold_by_number: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        ticket_number = parse_ticket_number_001_to_2000(
+            entry.get("ticketNumber") or entry.get("combination")
+        )
+        ticket_id = str(entry.get("ticketId") or "").strip()
+        if ticket_number and ticket_id:
+            sold_by_number.setdefault(ticket_number, entry)
+
+    if len(sold_by_number) < len(DRAW_PRIZE_TIERS):
+        raise ValueError(
+            "At least three distinct confirmed tickets from 0001 to 2000 are required for all prize tiers."
+        )
+
+    attempts: list[dict[str, Any]] = []
+    winners: list[dict[str, Any]] = []
+    used_ticket_ids: set[str] = set()
+
+    for tier in DRAW_PRIZE_TIERS:
+        while len(attempts) < MAX_DIGIT_DRAW_ATTEMPTS:
+            digits = generate_ticket_number_digits()
+            ticket_number = "".join(str(digit) for digit in digits)
+            entry = sold_by_number.get(ticket_number)
+            is_repeat = bool(entry and str(entry.get("ticketId")) in used_ticket_ids)
+            is_winner = entry is not None and not is_repeat
+            attempt = {
+                "attemptNumber": len(attempts) + 1,
+                "place": tier["place"],
+                "prizeTier": tier["rank"],
+                "prizeTierAm": tier["rankAm"],
+                "sequence": list(digits),
+                "ticketNumber": ticket_number,
+                "outcomeStatus": (
+                    "REGISTERED_MATCH"
+                    if is_winner
+                    else "UNREGISTERED_REDRAW"
+                ),
+                "redrawReason": (
+                    "already_won"
+                    if is_repeat
+                    else "not_sold"
+                    if entry is None
+                    else ""
+                ),
+                "timestampIso": datetime.now(timezone.utc).isoformat(),
+            }
+            if is_winner and entry is not None:
+                used_ticket_ids.add(str(entry["ticketId"]))
+                winner = {
+                    **tier,
+                    "ticketNumber": ticket_number,
+                    "sequence": list(digits),
+                    "entry": entry,
+                    "attemptNumber": attempt["attemptNumber"],
+                }
+                winners.append(winner)
+                attempt.update(
+                    {
+                        "winningTicketId": str(entry["ticketId"]),
+                        "participantName": str(entry.get("participantName") or ""),
+                        "maskedPhone": str(entry.get("maskedPhone") or ""),
+                        "country": str(entry.get("country") or ""),
+                        "location": str(entry.get("location") or ""),
+                    }
+                )
+            attempts.append(attempt)
+            if is_winner:
+                break
+        else:
+            raise RuntimeError(
+                "The digit draw exceeded its safety limit before all prize winners were selected."
+            )
+
+    return {"attempts": attempts, "winners": winners}
 
 
 def generate_random_digits() -> tuple[int, int, int, int]:
@@ -114,57 +226,22 @@ def select_registered_ticket(
     db: dict[str, Any],
     lottery_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """Select one random verified registered paid ticket, strictly preventing repeat wins."""
-    raw_lottery_pool = get_lottery_registered_tickets(db, lottery_id) if lottery_id else []
-    pool = get_eligible_registered_tickets(db, lottery_id)
-
-    if not pool and len(raw_lottery_pool) == 0:
-        pool = get_eligible_registered_tickets(db, None)
-
-    if not pool:
-        return None
-    return pool[secrets.randbelow(len(pool))]
+    """Reject the retired path that selected participants without drawing numbers."""
+    eligible_count = len(get_eligible_registered_tickets(db, lottery_id))
+    raise RuntimeError(
+        f"Direct participant selection is disabled ({eligible_count} eligible tickets found); "
+        "draw and match a ticket number."
+    )
 
 
 def generate_three_round_draw(
     db: dict[str, Any],
     lottery_id: str,
 ) -> dict[str, Any]:
-    """
-    Generate a 3-round distinct-digit draw (digits 0..9):
-      - Round 1: genuine unregistered distinct 4-digit combination (triggers redraw)
-      - Round 2: genuine unregistered distinct 4-digit combination (triggers redraw)
-      - Round 3: real eligible registered paid participant ticket (excluding previous winners)
-    """
-    taken = get_taken_combinations(db, lottery_id)
-    blocked = get_blocked_draw_combinations(db, lottery_id)
-    r1_digits = pick_unregistered_combination(blocked)
-    r1_canonical = format_combination(r1_digits)
-
-    r2_digits = pick_unregistered_combination(blocked, {r1_canonical})
-    r2_canonical = format_combination(r2_digits)
-
-    selected_ticket = select_registered_ticket(db, lottery_id)
-    if selected_ticket is None:
-        raise ValueError(
-            "No eligible non-repeat-winner tickets remain for this draw. Previous winners are excluded."
-        )
-
-    r3_digits = tuple(selected_ticket["digits"])
-    r3_canonical = str(selected_ticket["combination"])
-
-    return {
-        "lotteryId": lottery_id,
-        "digitRange": [MIN_PICK_DIGIT, MAX_PICK_DIGIT],
-        "round1Sequence": list(r1_digits),
-        "round1Canonical": r1_canonical,
-        "round1Registered": r1_canonical in blocked,
-        "round2Sequence": list(r2_digits),
-        "round2Canonical": r2_canonical,
-        "round2Registered": r2_canonical in blocked,
-        "round3Sequence": list(parse_combination(r3_digits)),
-        "round3Canonical": r3_canonical,
-        "round3Registered": r3_canonical in taken or selected_ticket is not None,
-        "matchedEntry": selected_ticket,
-    }
+    """Reject the retired client-selected-winner draw path."""
+    eligible_count = len(get_eligible_registered_tickets(db, lottery_id))
+    raise RuntimeError(
+        f"Legacy three-round selection is disabled for {lottery_id} "
+        f"({eligible_count} eligible tickets found); use the confirmed-ticket digit draw."
+    )
 

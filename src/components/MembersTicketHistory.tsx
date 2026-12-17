@@ -12,6 +12,8 @@ export interface MemberDirectoryMember {
   fullName: string;
   maskedPhone: string;
   phoneNumber?: string;
+  country?: string;
+  location?: string;
   tickets: MemberDirectoryTicket[];
   references?: string[];
 }
@@ -45,7 +47,7 @@ const DEMO_MEMBER_ROUND: MemberDirectoryRound = {
   memberCount: 3,
   ticketCount: 3,
   searchText:
-    'test demo demo-only test member one test member two test member three test.tkt-001 test.tkt-007 test.tkt-042 demo-ref-001 demo-ref-007 demo-ref-042 001 007 042 test phone',
+    'test demo demo-only test member one test member two test member three test.tkt-001 test.tkt-007 test.tkt-042 demo-ref-001 demo-ref-007 demo-ref-042 0001 0007 0042 test phone',
   isDemo: true,
   members: [
     {
@@ -53,21 +55,21 @@ const DEMO_MEMBER_ROUND: MemberDirectoryRound = {
       maskedPhone: 'TEST: +251 9XX XXX 001',
       phoneNumber: 'TEST: +251 9XX XXX 001',
       references: ['DEMO-REF-001'],
-      tickets: [{ number: '001', status: 'Confirmed', ticketId: 'TEST-TKT-001' }],
+      tickets: [{ number: '0001', status: 'Confirmed', ticketId: 'TEST-TKT-001' }],
     },
     {
       fullName: 'Test Member Two',
       maskedPhone: 'TEST: +251 9XX XXX 007',
       phoneNumber: 'TEST: +251 9XX XXX 007',
       references: ['DEMO-REF-007'],
-      tickets: [{ number: '007', status: 'Winner', ticketId: 'TEST-TKT-007' }],
+      tickets: [{ number: '0007', status: 'Winner', ticketId: 'TEST-TKT-007' }],
     },
     {
       fullName: 'Test Member Three',
       maskedPhone: 'TEST: +251 9XX XXX 042',
       phoneNumber: 'TEST: +251 9XX XXX 042',
       references: ['DEMO-REF-042'],
-      tickets: [{ number: '042', status: 'Previous Round', ticketId: 'TEST-TKT-042' }],
+      tickets: [{ number: '0042', status: 'Previous Round', ticketId: 'TEST-TKT-042' }],
     },
   ],
 };
@@ -99,7 +101,7 @@ export const MembersTicketHistory: React.FC<MembersTicketHistoryProps> = ({
         .map((member) => {
           const phone = operatorView ? member.phoneNumber || '' : member.maskedPhone;
           const references = operatorView ? (member.references || []).join(' ') : '';
-          return `${member.fullName} ${phone} ${member.tickets
+          return `${member.fullName} ${phone} ${member.country || ''} ${member.location || ''} ${member.tickets
             .map((ticket) => ticket.number)
             .join(' ')} ${references}`;
         })
@@ -116,9 +118,13 @@ export const MembersTicketHistory: React.FC<MembersTicketHistoryProps> = ({
     if (!query) return activeRound.members;
     return activeRound.members.filter((member) => {
       const phone = operatorView ? member.phoneNumber || '' : member.maskedPhone;
+      const country = member.country || '';
+      const location = member.location || '';
       const ticketNumbers = member.tickets.map((ticket) => ticket.number).join(' ');
       const references = operatorView ? (member.references || []).join(' ') : '';
-      return `${member.fullName} ${phone} ${ticketNumbers} ${references}`.toLowerCase().includes(query);
+      return `${member.fullName} ${phone} ${country} ${location} ${ticketNumbers} ${references}`
+        .toLowerCase()
+        .includes(query);
     });
   }, [activeRound, operatorView, search]);
 
@@ -177,7 +183,7 @@ export const MembersTicketHistory: React.FC<MembersTicketHistoryProps> = ({
               type="search"
               value={roundSearch}
               onChange={(event) => setRoundSearch(event.target.value)}
-              placeholder="Search members by name, ticket number, or phone..."
+              placeholder="Search members by name, ticket number, country, or location..."
               aria-label="Search members and rounds"
               className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 dark:border-zinc-700 dark:bg-[#11151B] dark:text-white"
             />
@@ -316,7 +322,7 @@ export const MembersTicketHistory: React.FC<MembersTicketHistoryProps> = ({
                   placeholder={
                     activeRound.isDemo
                       ? 'Search demo name, ticket number, or phone...'
-                      : 'Search by member name, ticket number, or phone...'
+                      : 'Search by member name, ticket number, country, or location...'
                   }
                   aria-label="Search members"
                   className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 dark:border-zinc-700 dark:bg-[#090B0E] dark:text-white"
@@ -338,6 +344,8 @@ export const MembersTicketHistory: React.FC<MembersTicketHistoryProps> = ({
                           </h4>
                           <p className="mt-1 font-mono-tabular text-xs text-slate-500 dark:text-zinc-400">
                             {operatorView ? member.phoneNumber || 'Phone not recorded' : member.maskedPhone}
+                            {member.country ? ` · ${member.country}` : ''}
+                            {member.location ? ` · ${member.location}` : ''}
                           </p>
                         </div>
                         <span className="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">

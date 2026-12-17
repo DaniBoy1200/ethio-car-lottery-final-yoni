@@ -87,6 +87,18 @@ type GridFilter = 'all' | 'available';
 const GRID_PAGE_SIZE = 40;
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 const ALLOWED_RECEIPT_TYPES = new Set(['image/png', 'image/jpeg']);
+const COMMON_COUNTRIES = [
+  'Ethiopia',
+  'UAE',
+  'Saudi Arabia',
+  'USA',
+  'UK',
+  'Canada',
+  'Kenya',
+  'Germany',
+  'Qatar',
+  'South Africa',
+];
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -129,6 +141,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
 }) => {
   const [step, setStep] = useState<FlowStep>('details');
   const [participantName, setParticipantName] = useState('');
+  const [country, setCountry] = useState('Ethiopia');
   const [phoneInput, setPhoneInput] = useState('+251 911 482 910');
   const [registrationToken, setRegistrationToken] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -241,6 +254,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
       }
       setStep('details');
       setParticipantName(customerSession.participantName || customerSession.fullName || '');
+      setCountry(customerSession.country || 'Ethiopia');
       setPhoneInput(customerSession.phoneNumber || customerSession.phone || '+251 911 482 910');
       setRegistrationToken('');
       setErrorMsg('');
@@ -614,8 +628,13 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
       return;
     }
     const cleanName = participantName.trim();
+    const cleanCountry = country.trim();
     if (cleanName.length < 2) {
       setErrorMsg(t.nameErr);
+      return;
+    }
+    if (cleanCountry.length < 2) {
+      setErrorMsg(TRANSLATIONS[lang].customerAuth.invalidCountryErr);
       return;
     }
     const cleanedPhone = phoneInput.replace(/\s+/g, '');
@@ -633,6 +652,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
         body: JSON.stringify({
           phoneNumber: phoneInput,
           participantName: cleanName,
+          country: cleanCountry,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -976,7 +996,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                 </div>
               </div>
 
-              {/* Inline Ticket Number Picker (001–2400) */}
+              {/* Inline Ticket Number Picker (0001–2000) */}
               {(showTicketPicker || qty === 0) && (
                 <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1149,7 +1169,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                     </div>
                   </div>
 
-                  {/* 400-Ticket Range Quick Navigation (001–2000) */}
+                  {/* 400-Ticket Range Quick Navigation (0001–2000) */}
                   {ticketCatalog.length > GRID_PAGE_SIZE && (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 mr-1">
@@ -1191,7 +1211,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                     </div>
                   )}
 
-                  {/* Interactive Numbered Ticket Grid (001–2000) */}
+                  {/* Interactive Numbered Ticket Grid (0001–2000) */}
                   {pagedGridItems.length === 0 ? (
                     <div className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
                       {t.noTicketsMatchFilter}
@@ -1378,6 +1398,35 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                         {telegramNotice}
                       </p>
                     )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="checkout-country"
+                      className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-zinc-300"
+                    >
+                      {TRANSLATIONS[lang].customerAuth.countryLabel}
+                    </label>
+                    <input
+                      id="checkout-country"
+                      type="text"
+                      required
+                      maxLength={80}
+                      autoComplete="country-name"
+                      list="checkout-country-options"
+                      value={country}
+                      onChange={(e) => {
+                        setCountry(e.target.value);
+                        setErrorMsg('');
+                      }}
+                      placeholder={TRANSLATIONS[lang].customerAuth.countryPlaceholder}
+                      className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-[#090B0E] dark:text-white"
+                    />
+                    <datalist id="checkout-country-options">
+                      {COMMON_COUNTRIES.map((countryOption) => (
+                        <option key={countryOption} value={countryOption} />
+                      ))}
+                    </datalist>
                   </div>
                 </div>
               </div>

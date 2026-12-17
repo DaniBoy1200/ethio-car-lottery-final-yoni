@@ -58,6 +58,7 @@ import {
   OperatorApplicationRecord,
   OperatorApplicationStatus,
   OperatorAuditLogEntry,
+  DEFAULT_LOTTERY_TERMS,
   PUBLIC_AUDIT_LOG,
   PrizeClaimStatus,
   PrizeRecord,
@@ -72,6 +73,7 @@ import {
   getLotteryServiceFee,
   isPaidOrder,
   parseMarketValueInput,
+  parseTicketNumber001To2000,
 } from '../data/lotteries';
 import {
   DigitalDrawMachine,
@@ -348,10 +350,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setNewTrim('');
     setNewCategory('');
     setNewCarModelYear('');
-    setNewStartingTicket('');
+    setNewStartingTicket('0001');
     setNewMarketValue('');
     setNewTicketPrice('');
-    setNewTotalTickets('');
+    setNewTotalTickets(String(MAX_PARTICIPANTS_PER_LOTTERY));
     setNewServiceFee('50');
     setNewPermitNumber('');
     setNewInspectionLocation('');
@@ -371,10 +373,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setNewTrim(car.trim);
     setNewCategory(car.category);
     setNewCarModelYear(car.carModelYear || '');
-    setNewStartingTicket(car.startingTicketNumber || '001');
+    setNewStartingTicket('0001');
     setNewMarketValue(car.marketValueDisplay || String(car.marketValueEtb));
     setNewTicketPrice(String(car.ticketPriceEtb));
-    setNewTotalTickets(String(car.totalTickets));
+    setNewTotalTickets(String(MAX_PARTICIPANTS_PER_LOTTERY));
     setNewServiceFee(String(getLotteryServiceFee(car)));
     setNewPermitNumber(car.permitNumber || '');
     setNewInspectionLocation(car.inspectionLocation || car.location || '');
@@ -403,9 +405,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     const specs = newSpecs.trim();
     const serviceFeeEtb = Math.max(0, Math.round(Number(newServiceFee || 50)));
     const permitNumber = newPermitNumber.trim();
-    const inspectionLocation = newInspectionLocation.trim() || newLocation.trim() || 'Bole Inspection Yard, Addis Ababa';
+    const inspectionLocation = newInspectionLocation.trim();
     const requireFullSoldBeforeDraw = Boolean(newRequireFullSold);
-    const location = newLocation.trim() || 'Bole Showroom, Addis Ababa';
+    const location = newLocation.trim();
     const operatorEmail = newOperatorEmail.trim() || PRIMARY_ADMIN_EMAIL;
 
     if (name.length < 2 || trim.length < 2 || category.length < 2 || carModelYear.length < 2) {
@@ -436,11 +438,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setCreateError('Please choose a scheduled draw date and time.');
       return;
     }
-    if (specs.length < 2) {
-      setCreateError('Please enter lottery description and terms.');
-      return;
-    }
-
     setActionBusy(true);
     const slug = `${name
       .toLowerCase()
@@ -470,6 +467,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         drawDateIso,
         drawDateDisplay: displayDate,
         specs,
+        terms: DEFAULT_LOTTERY_TERMS,
         location,
         operatorEmail,
         status: 'active',
@@ -531,7 +529,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setEditDrawDate(toLocalDateTimeInput(lottery.drawDateIso));
     setEditOperatorEmail(lottery.operatorEmail || PRIMARY_ADMIN_EMAIL);
     setEditTicketPrice(String(lottery.ticketPriceEtb));
-    setEditTotalTickets(String(lottery.totalTickets));
+    setEditTotalTickets(String(Math.min(lottery.totalTickets, MAX_PARTICIPANTS_PER_LOTTERY)));
     setEditServiceFee(String(getLotteryServiceFee(lottery)));
     setEditPermitNumber(lottery.permitNumber || '');
     setEditInspectionLocation(lottery.inspectionLocation || '');
@@ -566,10 +564,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
     if (
       !Number.isFinite(parsedTotal) ||
-      parsedTotal < Math.max(1, editingLottery.ticketsSold)
+      parsedTotal <
+        Math.min(Math.max(1, editingLottery.ticketsSold), MAX_PARTICIPANTS_PER_LOTTERY)
     ) {
       setEditError(
-        `${t.limitTooLowErr} (${editingLottery.ticketsSold.toLocaleString('en-US')}).`
+        `${t.limitTooLowErr} (${Math.min(editingLottery.ticketsSold, MAX_PARTICIPANTS_PER_LOTTERY).toLocaleString('en-US')}).`
       );
       return;
     }
@@ -753,7 +752,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         LiveDrawResult & {
           detail?: string;
           winnerRecord?: RecentWinner;
+          winnerRecords?: RecentWinner[];
           auditRecord?: AuditRecord;
+          auditRecords?: AuditRecord[];
         }
       >;
 
@@ -768,34 +769,37 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       const drawId = apiData.drawId!;
       const winnerRecord = apiData.winnerRecord;
       const auditRecord = apiData.auditRecord;
+      const winnerRecords = apiData.winnerRecords?.length
+        ? apiData.winnerRecords
+        : winnerRecord ? [winnerRecord] : [];
+      const auditRecords = apiData.auditRecords?.length
+        ? apiData.auditRecords
+        : auditRecord ? [auditRecord] : [];
 
-      if (winnerRecord && auditRecord) {
+      if (winnerRecords.length && auditRecords.length) {
         try {
           const batch = writeBatch(db);
-          batch.set(doc(db, 'auditLogs', auditRecord.drawId), {
-            drawId: auditRecord.drawId,
-            vehicle: auditRecord.vehicle,
-            drawDate: auditRecord.drawDate,
-            totalPool: auditRecord.totalPool,
-            winningTicket: auditRecord.winningTicket,
-            lockedParticipantCount: apiData.lockedParticipantCount,
-            drawTimestamp: apiData.drawTimestamp,
-            actorEmail: apiData.actorEmail,
-            verificationHash: auditRecord.verificationHash,
-            observer: auditRecord.observer,
-            createdAt: serverTimestamp(),
+          auditRecords.forEach((record, index) => {
+            batch.set(doc(db, 'auditLogs', `${record.drawId}-${index + 1}`), {
+              drawId: record.drawId,
+              vehicle: record.vehicle,
+              drawDate: record.drawDate,
+              totalPool: record.totalPool,
+              winningTicket: record.winningTicket,
+              lockedParticipantCount: apiData.lockedParticipantCount,
+              drawTimestamp: apiData.drawTimestamp,
+              actorEmail: apiData.actorEmail,
+              verificationHash: record.verificationHash,
+              observer: record.observer,
+              prizeTier: record.prizeTier,
+              createdAt: serverTimestamp(),
+            });
           });
-          batch.set(doc(db, 'winners', winnerRecord.id), {
-            id: winnerRecord.id,
-            maskedName: winnerRecord.maskedName,
-            initials: winnerRecord.initials,
-            city: winnerRecord.city,
-            carWon: winnerRecord.carWon,
-            ticketNumber: winnerRecord.ticketNumber,
-            drawDate: winnerRecord.drawDate,
-            prizeValueEtb: winnerRecord.prizeValueEtb,
-            auditRef: winnerRecord.auditRef,
-            createdAt: serverTimestamp(),
+          winnerRecords.forEach((record) => {
+            batch.set(doc(db, 'winners', record.id), {
+              ...record,
+              createdAt: serverTimestamp(),
+            });
           });
           if (hasRemoteLotteries) {
             batch.update(doc(db, 'lotteries', target.id), {
@@ -805,14 +809,14 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           }
           await batch.commit();
         } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `auditLogs/${auditRecord.drawId}`);
+          handleFirestoreError(err, OperationType.WRITE, `auditLogs/${auditRecords[0].drawId}`);
         }
       }
 
       await onRefreshBackendState?.();
 
       setStatusBanner(
-        `Public draw ${drawId} completed for ${target.name}. ${apiData.lockedParticipantCount} tickets were locked; winner ${apiData.winningTicketId}.`
+        `Public draw ${drawId} completed for ${target.name}. ${apiData.lockedParticipantCount} tickets locked; ${apiData.prizeWinners?.length || 0} prize winners; ${(apiData.drawAttempts?.length || 0).toLocaleString()} rolls logged.`
       );
 
       return apiData as LiveDrawResult;
@@ -1341,7 +1345,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     if (!latestCredentials) return;
     const text = [
       `Yoni Car Ekub — Operator Portal Credentials`,
-      `Portal URL: ${window.location.origin}/portal/login?portal=company&lang=en`,
+      `Portal URL: ${window.location.origin}/company?lang=en`,
       `Company: ${latestCredentials.companyName}`,
       `Email / Login ID: ${latestCredentials.email}`,
       `Phone / Login ID: ${latestCredentials.phoneNumber}`,
@@ -1359,8 +1363,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
   const copyPortalUrl = async (portal: 'company' | 'admin') => {
     const url = portal === 'company'
-      ? `${window.location.origin}/portal/login?portal=company&lang=en`
-      : `${window.location.origin}/?portal=admin&lang=en`;
+      ? `${window.location.origin}/company?lang=en`
+      : `${window.location.origin}/admin?lang=en`;
     try {
       await navigator.clipboard.writeText(url);
       setStatusBanner(`Copied private ${portal} portal URL: ${url}`);
@@ -1825,7 +1829,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs font-medium cursor-pointer hover:border-emerald-500"
                   >
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Copy Admin Link (?portal=admin)</span>
+                    <span>Copy Admin Link</span>
                   </button>
                 </div>
               </div>
@@ -1908,7 +1912,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           </td>
                           <td className="py-3.5 px-4 font-mono-tabular text-xs">
                             {car.ticketsSold.toLocaleString('en-US')} /{' '}
-                            {car.totalTickets.toLocaleString('en-US')}
+                            {Math.min(car.totalTickets, MAX_PARTICIPANTS_PER_LOTTERY).toLocaleString('en-US')}
                           </td>
                           <td className="py-3.5 px-4 text-xs font-semibold capitalize">
                             <span
@@ -2177,7 +2181,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                                   String(ord.ticketNumbers[i] || '').replace(/^#/, '')
                               ) && (
                                 <span className="block font-semibold text-emerald-700 dark:text-emerald-400">
-                                  {ord.ticketIndexNumbers.join(', ')}
+                                  {ord.ticketIndexNumbers
+                                    .map((idx) => parseTicketNumber001To2000(idx) ?? idx)
+                                    .join(', ')}
                                 </span>
                               )}
                             <span>{ord.ticketNumbers.map(formatCombinationBracket).join(', ')}</span>
@@ -3183,7 +3189,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     type="text"
                     required
                     value={newStartingTicket}
-                    onChange={(e) => setNewStartingTicket(e.target.value)}
+                    readOnly
                     placeholder={t.startingTicketPlaceholder}
                     className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 font-mono-tabular text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
                   />
@@ -3360,24 +3366,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                 <span>{t.requireFullSoldLabel}</span>
               </label>
 
-              <div>
-                <label
-                  htmlFor="admin-new-specs"
-                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
-                >
-                  {t.lotteryTermsLabel}
-                </label>
-                <textarea
-                  id="admin-new-specs"
-                  rows={2}
-                  required
-                  value={newSpecs}
-                  onChange={(e) => setNewSpecs(e.target.value)}
-                  placeholder={t.lotteryTermsPlaceholder}
-                  className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
               <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
                   type="button"
@@ -3520,7 +3508,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <input
                     type="number"
                     required
-                    min={Math.max(1, editingLottery.ticketsSold)}
+                    min={Math.min(Math.max(1, editingLottery.ticketsSold), MAX_PARTICIPANTS_PER_LOTTERY)}
                     max={MAX_PARTICIPANTS_PER_LOTTERY}
                     value={editTotalTickets}
                     onChange={(e) => setEditTotalTickets(e.target.value)}

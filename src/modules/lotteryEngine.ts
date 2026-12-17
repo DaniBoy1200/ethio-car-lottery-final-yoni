@@ -178,51 +178,12 @@ export function getEligiblePoolTickets(
 }
 
 export function generateThreeRoundDraw(
-  orders: PurchasedTicketRecord[],
+  _orders: PurchasedTicketRecord[],
   lotteryId: string,
-  prizes: PrizeRecord[] = [],
-  winners: RecentWinner[] = [],
-  lotteryOverride?: CarLottery
+  _prizes: PrizeRecord[] = [],
+  _winners: RecentWinner[] = [],
+  _lotteryOverride?: CarLottery
 ): ThreeRoundDrawSequence {
-  const takenSet = collectTakenCombinationSet(orders, lotteryId);
-  const pendingSet = collectPendingCombinationSet(orders, lotteryId);
-  const lotteryObj =
-    lotteryOverride ?? ACTIVE_LOTTERIES.find((item) => item.id === lotteryId);
-  const blockedSet = new Set<string>([...takenSet, ...pendingSet]);
-  if (lotteryObj) {
-    collectGridOccupiedSet(lotteryObj, orders).forEach((c) => blockedSet.add(c));
-  }
-
-  const round1Sequence = drawUnregisteredCombination(blockedSet);
-  const round1Canonical = formatCombinationCanonical(round1Sequence);
-  const round2Sequence = drawUnregisteredCombination(blockedSet, new Set([round1Canonical]));
-  const round2Canonical = formatCombinationCanonical(round2Sequence);
-
-  const rawLotteryPool = getRegisteredPoolTickets(orders, lotteryId);
-  let eligiblePool = getEligiblePoolTickets(orders, lotteryId, prizes, winners);
-  if (eligiblePool.length === 0 && rawLotteryPool.length === 0) {
-    eligiblePool = getEligiblePoolTickets(orders, undefined, prizes, winners);
-  }
-
-  if (eligiblePool.length === 0) {
-    throw new Error(
-      'No eligible non-repeat-winner tickets remain for this draw. Previous winners are excluded.'
-    );
-  }
-
-  const matchedEntry = eligiblePool[Math.floor(Math.random() * eligiblePool.length)];
-
-  return {
-    lotteryId,
-    round1Sequence,
-    round1Canonical,
-    round2Sequence,
-    round2Canonical,
-    round3Sequence: matchedEntry.digits,
-    round3Canonical: matchedEntry.combination,
-    matchedEntry,
-    round1StatusText: `Number ${formatCombinationBracket(round1Canonical)} is not among the 2,400 registered entries — drawing again...`,
-    round2StatusText: `Number ${formatCombinationBracket(round2Canonical)} is not among the 2,400 registered entries — drawing again...`,
-  };
+  throw new Error(`Client-side winner selection is disabled for ${lotteryId}; use the official server draw.`);
 }
 

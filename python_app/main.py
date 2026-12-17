@@ -30,11 +30,12 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.datastructures import UploadFile
 
 from app.lottery_engine import (
-    generate_three_round_draw,
+    draw_digit_by_digit_winners,
     get_eligible_registered_tickets,
     pick_unregistered_combination,
 )
 from app.store import (
+    DEFAULT_LOTTERY_TERMS,
     HERO_BANNER_IMAGE,
     MAX_PARTICIPANTS_PER_LOTTERY,
     MAX_PICK_DIGIT,
@@ -74,12 +75,15 @@ from app.store import (
     normalize_ethio_phone,
     normalize_phone_key,
     normalize_transaction_ref,
-    parse_combination,
     parse_ticket_number_001_to_2000,
     resolve_operator_notifications_for_order,
 )
 from app.translations import LANG_COOKIE_NAME, LANG_OPTIONS, Language, TRANSLATIONS, format_currency
-from app.winner_engine import record_one_spin_winner, record_verified_winner, verify_combination_against_pool
+from app.winner_engine import (
+    record_digit_by_digit_draw,
+    record_one_spin_winner,
+    verify_combination_against_pool,
+)
 
 load_dotenv()
 
@@ -134,6 +138,15 @@ VALID_SECTIONS = {
     "dashboard",
     "faq",
     "contact",
+}
+
+PUBLIC_SECTION_TEMPLATES = {
+    "lotteries": "lotteries.html",
+    "how-it-works": "how_it_works.html",
+    "rules": "rules.html",
+    "winners": "winners.html",
+    "live-draw": "winners.html",
+    "dashboard": "customer.html",
 }
 
 
@@ -409,7 +422,7 @@ def _sanitize_original_filename(raw_name: str | None) -> str:
     return (cleaned or "receipt.png")[:120]
 
 
-# Primary ticket grid operates directly on 001-2000 identifiers (no 4-digit sub-codes)
+# Primary ticket grid operates directly on 0001-2000 identifiers.
 
 
 def _parse_string_array_field(raw: Any) -> list[str]:
@@ -437,6 +450,7 @@ def _template_globals(lang: Language) -> dict[str, Any]:
         "t": TRANSLATIONS[lang],
         "format_currency": lambda amt: format_currency(amt, lang),
         "display_combination": display_combination,
+        "format_ticket_number3": format_ticket_number3,
         "service_fee_per_ticket": SERVICE_FEE_PER_TICKET_ETB,
         "max_participants_cap": MAX_PARTICIPANTS_PER_LOTTERY,
         "total_combinations": TOTAL_POSSIBLE_COMBINATIONS,
@@ -444,6 +458,7 @@ def _template_globals(lang: Language) -> dict[str, Any]:
         "image_presets": SHOWROOM_IMAGE_PRESETS,
         "primary_admin_email": PRIMARY_ADMIN_EMAIL,
         "receiving_accounts": _get_receiving_accounts(),
+        "default_lottery_terms": DEFAULT_LOTTERY_TERMS,
     }
 
 
@@ -523,10 +538,12 @@ def _upsert_registered_participant(
     clean_phone: str,
     compact_phone: str,
     participant_name: str = "",
+    country: str = "",
 ) -> dict[str, Any]:
     participants = db.setdefault("participants", [])
     now_iso = datetime.now().isoformat(timespec="seconds")
     clean_name = participant_name.strip()[:120]
+    clean_country = country.strip()[:80]
     existing = next((p for p in participants if p.get("compactPhone") == compact_phone), None)
     if existing:
         existing["phoneNumber"] = clean_phone
@@ -535,6 +552,8 @@ def _upsert_registered_participant(
         existing["updatedAt"] = now_iso
         if clean_name and len(clean_name) >= 2:
             existing["participantName"] = clean_name
+        if clean_country:
+            existing["country"] = clean_country
         return existing
 
     record = {
@@ -543,6 +562,7 @@ def _upsert_registered_participant(
         "compactPhone": compact_phone,
         "maskedPhone": mask_phone_number(clean_phone),
         "participantName": clean_name,
+        "country": clean_country,
         "verified": True,
         "registeredAt": now_iso,
         "updatedAt": now_iso,
@@ -706,6 +726,7 @@ def _sanitize_participant(participant: dict[str, Any]) -> dict[str, Any]:
         "maskedPhone": participant.get("maskedPhone", ""),
         "participantName": participant.get("participantName", ""),
         "location": participant.get("location", ""),
+        "country": participant.get("country", ""),
         "hasPin": bool(participant.get("pinHash")),
         "verified": bool(participant.get("verified", True)),
         "registeredAt": participant.get("registeredAt", ""),
@@ -1202,44 +1223,102 @@ def _resolve_customer_session_payload(request: Request, db: dict[str, Any]) -> d
 
 def _build_live_draw_showcase(db: dict[str, Any]) -> dict[str, Any]:
     latest = db.get("latest_draw")
-    if isinstance(latest, dict) and latest.get("round3Sequence"):
-        if latest.get("drawType") == "ONE_SPIN":
-            return {
-                "officialDrawAvailable": True,
-                "status": "OFFICIAL_COMPLETE",
-                **latest,
-                "digitRange": [MIN_PICK_DIGIT, MAX_PICK_DIGIT],
-                "participantName": latest.get("participantName") or "Verified Participant",
-            }
-        lottery_id = latest.get("lotteryId")
-        taken_combos = (
-            get_blocked_draw_combinations(db, lottery_id)
-            if lottery_id
-            else _all_taken_combinations(db)
-        )
-        r1 = latest.get("round1Sequence")
-        r2 = latest.get("round2Sequence")
-        if not (isinstance(r1, list) and len(r1) == 4 and format_combination(r1) not in taken_combos):
-            r1 = list(pick_unregistered_combination(taken_combos))
-        if not (
-            isinstance(r2, list)
-            and len(r2) == 4
-            and format_combination(r2) not in taken_combos
-            and format_combination(r2) != format_combination(r1)
-        ):
-            r2 = list(pick_unregistered_combination(taken_combos, exclude={format_combination(r1)}))
+    if isinstance(latest, dict) and latest.get("drawType") in ("ONE_SPIN", "DIGIT_BY_DIGIT"):
+        lottery_id = str(latest.get("lotteryId") or "")
+        sold_by_id = {
+            str(entry.get("ticketId") or ""): str(entry.get("ticketNumber") or "")
+            for entry in get_lottery_registered_tickets(db, lottery_id)
+        }
 
+        def ticket_sequence(raw_number: Any) -> tuple[str, list[int]] | None:
+            parsed_number = parse_ticket_number_001_to_2000(raw_number)
+            if parsed_number is None:
+                return None
+            number = int(parsed_number)
+            return format_ticket_number3(number), [
+                number // 1000,
+                number // 100 % 10,
+                number // 10 % 10,
+                number % 10,
+            ]
+
+        if latest.get("drawType") == "ONE_SPIN":
+            winner = ticket_sequence(latest.get("winningCombination"))
+            ticket_id = str(latest.get("winningTicketId") or "")
+            if not winner or not ticket_id or sold_by_id.get(ticket_id) != winner[0]:
+                return {
+                    "officialDrawAvailable": False,
+                    "status": "WAITING_FOR_OPERATOR",
+                    "latestDraw": None,
+                }
+            latest = {
+                **latest,
+                "round1Sequence": winner[1],
+                "round2Sequence": winner[1],
+                "round3Sequence": winner[1],
+                "winningCombination": winner[0],
+            }
+        else:
+            prize_winners = latest.get("prizeWinners")
+            attempts = latest.get("drawAttempts")
+            winning_ticket_ids: set[str] = set()
+            valid = isinstance(prize_winners, list) and len(prize_winners) == 3
+            if valid:
+                for prize_winner in prize_winners:
+                    if not isinstance(prize_winner, dict):
+                        valid = False
+                        break
+                    winner = ticket_sequence(prize_winner.get("ticketNumber"))
+                    ticket_id = str(prize_winner.get("winningTicketId") or "")
+                    if (
+                        not winner
+                        or not ticket_id
+                        or sold_by_id.get(ticket_id) != winner[0]
+                        or ticket_id in winning_ticket_ids
+                    ):
+                        valid = False
+                        break
+                    winning_ticket_ids.add(ticket_id)
+
+            if valid and isinstance(attempts, list) and attempts:
+                for attempt in attempts:
+                    if not isinstance(attempt, dict):
+                        valid = False
+                        break
+                    rolled = ticket_sequence(attempt.get("ticketNumber"))
+                    sequence = attempt.get("sequence")
+                    if not rolled or sequence != rolled[1]:
+                        valid = False
+                        break
+                    if attempt.get("outcomeStatus") == "REGISTERED_MATCH":
+                        ticket_id = str(attempt.get("winningTicketId") or "")
+                        if sold_by_id.get(ticket_id) != rolled[0] or ticket_id not in winning_ticket_ids:
+                            valid = False
+                            break
+            else:
+                valid = False
+
+            primary = prize_winners[0] if valid else {}
+            primary_ticket = ticket_sequence(primary.get("ticketNumber")) if valid else None
+            if (
+                not valid
+                or not primary_ticket
+                or latest.get("round3Sequence") != primary_ticket[1]
+                or latest.get("winningTicketId") != primary.get("winningTicketId")
+            ):
+                return {
+                    "officialDrawAvailable": False,
+                    "status": "WAITING_FOR_OPERATOR",
+                    "latestDraw": None,
+                }
+
+    if isinstance(latest, dict) and latest.get("drawType") in ("ONE_SPIN", "DIGIT_BY_DIGIT"):
         return {
             "officialDrawAvailable": True,
             "status": "OFFICIAL_COMPLETE",
             **latest,
             "digitRange": [MIN_PICK_DIGIT, MAX_PICK_DIGIT],
-            "participantName": latest.get("participantName")
-            or latest.get("winnerFullName")
-            or latest.get("winnerMaskedName")
-            or "Verified Participant",
-            "round1Sequence": r1,
-            "round2Sequence": r2,
+            "participantName": latest.get("participantName") or "Verified Participant",
         }
 
     return {
@@ -1250,45 +1329,21 @@ def _build_live_draw_showcase(db: dict[str, Any]) -> dict[str, Any]:
 
 
 def _is_customer_visible_lottery(lottery: dict[str, Any]) -> bool:
-    normalized_name = re.sub(
-        r"[^a-z0-9]+", " ", str(lottery.get("name") or "").casefold()
-    ).strip()
-    lottery_id = str(lottery.get("id") or "").strip().casefold()
     operator_email = str(lottery.get("operatorEmail") or "").strip()
-    is_removed_toyota_round = (
-        lottery_id == "land-cruiser-2024"
-        or normalized_name.startswith("toyota land cruiser 2024")
-    )
-    return (
-        "land cruiser" in normalized_name
-        and bool(operator_email)
-        and not is_removed_toyota_round
-    )
+    return bool(operator_email)
 
 
 # ---------------------------------------------------------------------------
 # Public & Portal HTML Routes
 # ---------------------------------------------------------------------------
 
-@app.get("/", response_class=HTMLResponse)
-def customer_home(
+def _render_customer_page(
     request: Request,
-    ethio_car_lottery_lang: str | None = Cookie(default=None),
+    lang: str,
+    active_section: str | None,
+    unauthorized: bool,
+    template_name: str,
 ):
-    lang = _resolve_lang(request, ethio_car_lottery_lang)
-    portal_param = (
-        request.query_params.get("portal") or request.query_params.get("role") or ""
-    ).strip().lower()
-    if portal_param == "company":
-        return RedirectResponse(url=f"/company?lang={lang}", status_code=302)
-    if portal_param == "admin":
-        return RedirectResponse(url=f"/admin?lang={lang}", status_code=302)
-
-    raw_section = (request.query_params.get("section") or "").strip().lower()
-    section = SECTION_ALIASES.get(raw_section, raw_section)
-    active_section = section if section in VALID_SECTIONS else None
-    unauthorized = request.query_params.get("unauthorized") == "1"
-
     db = store.get_all()
     if cleanup_expired_pending_orders(db):
         store.save_all(db)
@@ -1305,6 +1360,10 @@ def customer_home(
     )
 
     customer_session_payload = _resolve_customer_session_payload(request, db)
+    if active_section == "dashboard" and not customer_session_payload.get(
+        "authenticated"
+    ):
+        template_name = "dashboard.html"
     customer = customer_session_payload.get("customer")
     customer_phone = str(customer.get("compactPhone") or "") if customer else ""
     customer_orders = customer_session_payload.get("orders", []) if customer else []
@@ -1346,12 +1405,88 @@ def customer_home(
             else []
         ),
         "admin_preview": False,
+        "mask_winner_name": _mask_winner_name,
     }
-    response = templates.TemplateResponse("customer.html", context)
+    response = templates.TemplateResponse(template_name, context)
     if customer_session_payload.get("authenticated"):
         response.headers["Cache-Control"] = "private, no-store"
-    response.set_cookie(LANG_COOKIE_NAME, lang, max_age=60 * 60 * 24 * 365, samesite="lax")
+    response.set_cookie(
+        LANG_COOKIE_NAME,
+        lang,
+        max_age=60 * 60 * 24 * 365,
+        samesite="lax",
+    )
     return response
+
+
+def _mask_winner_name(value: Any) -> str:
+    name = str(value or "").strip()
+    if not name:
+        return "Verified Winner"
+    if "*" in name:
+        return name
+
+    parts = name.split()
+    masked = f"{parts[0][0].upper()}*****"
+    if len(parts) > 1:
+        masked += f" {parts[-1][0].upper()}."
+    return masked
+
+
+@app.get("/", response_class=HTMLResponse)
+def customer_home(
+    request: Request,
+    ethio_car_lottery_lang: str | None = Cookie(default=None),
+):
+    lang = _resolve_lang(request, ethio_car_lottery_lang)
+    portal_param = (
+        request.query_params.get("portal") or request.query_params.get("role") or ""
+    ).strip().lower()
+    if portal_param == "company":
+        return RedirectResponse(url=f"/company?lang={lang}", status_code=302)
+    if portal_param == "admin":
+        return RedirectResponse(url=f"/admin?lang={lang}", status_code=302)
+
+    raw_section = (request.query_params.get("section") or "").strip().lower()
+    section = SECTION_ALIASES.get(raw_section, raw_section)
+    active_section = section if section in VALID_SECTIONS else None
+    unauthorized = request.query_params.get("unauthorized") == "1"
+
+    return _render_customer_page(
+        request,
+        lang,
+        active_section,
+        unauthorized,
+        "home.html"
+        if active_section is None
+        else PUBLIC_SECTION_TEMPLATES.get(active_section, "customer.html"),
+    )
+
+
+@app.get("/lotteries")
+@app.get("/how-it-works")
+@app.get("/winners")
+@app.get("/live-draw")
+@app.get("/rules")
+@app.get("/draw-rules")
+@app.get("/dashboard")
+@app.get("/faq")
+@app.get("/contact")
+def customer_section_route(
+    request: Request,
+    ethio_car_lottery_lang: str | None = Cookie(default=None),
+):
+    lang = _resolve_lang(request, ethio_car_lottery_lang)
+    raw_section = request.url.path.strip("/").lower()
+    section = SECTION_ALIASES.get(raw_section, raw_section)
+    template_name = PUBLIC_SECTION_TEMPLATES.get(section, "customer.html")
+    return _render_customer_page(
+        request,
+        lang,
+        section,
+        False,
+        template_name,
+    )
 
 
 @app.get("/telebirr/checkout/{order_id}", response_class=HTMLResponse)
@@ -1907,6 +2042,7 @@ def admin_portal(
 class PhoneRegisterPayload(BaseModel):
     phoneNumber: str = Field(..., min_length=8, max_length=32)
     participantName: str = Field(default="", max_length=120)
+    country: str = Field(..., min_length=2, max_length=80)
 
 
 class DrawVerifyPayload(BaseModel):
@@ -1973,8 +2109,8 @@ class LotteryCreatePayload(BaseModel):
     clonedFromLotteryId: str = Field("", max_length=128)
     totalTickets: int = Field(..., ge=1, le=MAX_PARTICIPANTS_PER_LOTTERY)
     drawDateLocal: str
-    specs: str = Field(..., min_length=2, max_length=600)
-    location: str = Field(..., min_length=2, max_length=160)
+    specs: str = Field("", max_length=600)
+    location: str = Field("", max_length=160)
     operatorEmail: str | None = None
 
 
@@ -2045,6 +2181,7 @@ class CustomerRegisterPayload(BaseModel):
     participantName: str | None = None
     phoneNumber: str
     pin: str
+    country: str = Field(..., min_length=2, max_length=80)
     location: str | None = Field(default=None, max_length=160)
 
 
@@ -2152,6 +2289,9 @@ def register_customer_account(request: Request, payload: CustomerRegisterPayload
     if len(full_name) < 2:
         raise HTTPException(status_code=400, detail="Enter your full name (at least 2 characters).")
     location = (payload.location or "").strip()[:160]
+    country = payload.country.strip()
+    if not 2 <= len(country) <= 80:
+        raise HTTPException(status_code=400, detail="Enter a valid Country / Region.")
 
     clean_phone = normalize_ethio_phone(payload.phoneNumber)
     compact_phone = re.sub(r"\s+", "", clean_phone)
@@ -2186,6 +2326,7 @@ def register_customer_account(request: Request, payload: CustomerRegisterPayload
             "maskedPhone": mask_phone_number(clean_phone),
             "participantName": full_name,
             "location": location,
+            "country": country,
             "pinHash": _hash_pin(raw_pin),
             "verified": True,
             "registeredAt": now_iso,
@@ -2723,6 +2864,9 @@ async def mark_operator_notifications_read(request: Request):
 def register_phone_direct(payload: PhoneRegisterPayload):
     clean_phone = normalize_ethio_phone(payload.phoneNumber)
     compact_phone = re.sub(r"\s+", "", clean_phone)
+    country = payload.country.strip()
+    if not 2 <= len(country) <= 80:
+        raise HTTPException(status_code=400, detail="Enter a valid Country / Region.")
     if not re.fullmatch(r"\+251[79]\d{8}", compact_phone):
         raise HTTPException(
             status_code=400,
@@ -2736,6 +2880,7 @@ def register_phone_direct(payload: PhoneRegisterPayload):
             clean_phone=clean_phone,
             compact_phone=compact_phone,
             participant_name=payload.participantName or "",
+            country=country,
         )
         store.save_all(db)
 
@@ -2846,8 +2991,10 @@ def lock_draw_pool(request: Request, payload: DrawPoolLockPayload):
                     {
                         "ticketId": item["ticketId"],
                         "combination": item["combination"],
+                        "ticketNumber": item.get("ticketNumber", ""),
                         "participantName": item["participantName"],
                         "maskedPhone": item["maskedPhone"],
+                        "country": item.get("country", ""),
                     }
                     for item in existing_lock.get("entries", [])
                 ],
@@ -2887,8 +3034,10 @@ def lock_draw_pool(request: Request, payload: DrawPoolLockPayload):
                 {
                     "ticketId": item["ticketId"],
                     "combination": item["combination"],
+                    "ticketNumber": item.get("ticketNumber", ""),
                     "participantName": item["participantName"],
                     "maskedPhone": item["maskedPhone"],
+                    "country": item.get("country", ""),
                 }
                 for item in entries
             ],
@@ -2977,7 +3126,6 @@ async def create_ticket_order(
         participant_name = str(form.get("participantName") or auth_participant.get("participantName") or "").strip()
         raw_phone = str(form.get("phoneNumber") or auth_participant.get("phoneNumber") or "").strip()
         raw_tickets = _parse_string_array_field(form.get("ticketNumbers"))
-        raw_index_numbers = _parse_string_array_field(form.get("ticketIndexNumbers"))
         sender_account = str(form.get("senderAccountNumber") or "").strip()[:80]
         raw_channel = str(form.get("paymentChannel") or "Telebirr").strip()
         payment_channel = "CBE" if raw_channel == "CBE" else "Telebirr"
@@ -3012,7 +3160,6 @@ async def create_ticket_order(
         participant_name = str(body.get("participantName") or auth_participant.get("participantName") or "").strip()
         raw_phone = str(body.get("phoneNumber") or auth_participant.get("phoneNumber") or "").strip()
         raw_tickets = _parse_string_array_field(body.get("ticketNumbers"))
-        raw_index_numbers = _parse_string_array_field(body.get("ticketIndexNumbers"))
         sender_account = str(body.get("senderAccountNumber") or "").strip()[:80]
         raw_channel = str(body.get("paymentChannel") or "Telebirr").strip()
         payment_channel = "CBE" if raw_channel == "CBE" else "Telebirr"
@@ -3075,76 +3222,41 @@ async def create_ticket_order(
 
         qty = len(raw_tickets)
         if qty < 1 or qty > 10:
-            raise HTTPException(status_code=400, detail="Select between 1 and 10 ticket combinations.")
+            raise HTTPException(status_code=400, detail="Select between 1 and 10 ticket numbers.")
 
         cap = min(int(lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY)), MAX_PARTICIPANTS_PER_LOTTERY)
         grid_total = min(cap, TICKET_GRID_MAX)
         canonical_tickets: list[str] = []
         resolved_index_numbers: list[str] = []
         seen_in_order: set[str] = set()
-        taken_combos = get_taken_combinations(db, lottery["id"])
-        pending_combos = get_pending_combinations(db, lottery["id"])
         sold_ticket_nums = compute_grid_sold_ticket_numbers(db, lottery)
         pending_ticket_nums = get_pending_ticket_numbers(db, lottery["id"])
 
-        for idx, raw_entry in enumerate(raw_tickets):
+        for raw_entry in raw_tickets:
             ticket_num = parse_ticket_number_001_to_2000(raw_entry)
-            if ticket_num:
-                if int(ticket_num) > grid_total:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Ticket #{ticket_num} exceeds the {format_ticket_number3(grid_total)} ticket range for this lottery.",
-                    )
-                if ticket_num in seen_in_order:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Duplicate ticket number in your order: #{ticket_num}.",
-                    )
-                if ticket_num in sold_ticket_nums:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Ticket #{ticket_num} is already sold. Please select another.",
-                    )
-                if ticket_num in pending_ticket_nums:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Ticket #{ticket_num} is currently pending payment. Please select another.",
-                    )
-                seen_in_order.add(ticket_num)
-                canonical_tickets.append(ticket_num)
-                resolved_index_numbers.append(ticket_num)
-                continue
-
-            try:
-                digits = parse_combination(raw_entry)
-            except ValueError as exc:
+            if not ticket_num or int(ticket_num) > grid_total:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Select valid ticket numbers between 001 and {format_ticket_number3(grid_total)}.",
-                ) from exc
-
-            combo_str = format_combination(digits)
-            if combo_str in seen_in_order:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Duplicate ticket selection in your order: {display_combination(combo_str)}.",
+                    detail=f"Select valid ticket numbers between 0001 and {format_ticket_number3(grid_total)}.",
                 )
-            if combo_str in taken_combos:
+            if ticket_num in seen_in_order:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Ticket {display_combination(combo_str)} is already sold. Please select another.",
+                    detail=f"Duplicate ticket number in your order: #{ticket_num}.",
                 )
-            if combo_str in pending_combos:
+            if ticket_num in sold_ticket_nums:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Ticket {display_combination(combo_str)} is currently pending payment. Please select another.",
+                    detail=f"Ticket #{ticket_num} is already sold. Please select another.",
                 )
-            seen_in_order.add(combo_str)
-            canonical_tickets.append(combo_str)
-            if idx < len(raw_index_numbers):
-                derived_idx = parse_ticket_number_001_to_2000(raw_index_numbers[idx])
-                if derived_idx:
-                    resolved_index_numbers.append(derived_idx)
+            if ticket_num in pending_ticket_nums:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Ticket #{ticket_num} is currently pending payment. Please select another.",
+                )
+            seen_in_order.add(ticket_num)
+            canonical_tickets.append(ticket_num)
+            resolved_index_numbers.append(ticket_num)
 
         remaining = max(0, cap - int(lottery.get("ticketsSold", 0)))
         if qty > remaining:
@@ -3228,7 +3340,7 @@ async def create_ticket_order(
             record["senderAccountNumber"] = sender_account
         record.update(receipt_fields)
 
-        # Note: ticketsSold & 2,400-participant cap are NOT incremented until Telebirr notify or Admin approval confirms PAID
+        # Note: ticketsSold is NOT incremented until payment is confirmed.
         db["orders"].insert(0, record)
         append_operator_notification(
             db,
@@ -3584,7 +3696,7 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
             if not t_num or int(t_num) > grid_total:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Select valid ticket numbers between 001 and {format_ticket_number3(grid_total)}.",
+                    detail=f"Select valid ticket numbers between 0001 and {format_ticket_number3(grid_total)}.",
                 )
             if t_num in seen:
                 raise HTTPException(status_code=400, detail=f"Duplicate ticket number: #{t_num}.")
@@ -4060,22 +4172,22 @@ def _create_lottery_record(
             if staff["is_admin"]
             else SERVICE_FEE_PER_TICKET_ETB
         ),
-        "permitNumber": payload.permitNumber.strip()[:120],
-        "inspectionLocation": (payload.inspectionLocation.strip() or payload.location.strip())[:200],
+        "permitNumber": payload.permitNumber.strip()[:120] if staff["is_admin"] else "",
+        "inspectionLocation": payload.inspectionLocation.strip()[:200] if staff["is_admin"] else "",
+        "terms": DEFAULT_LOTTERY_TERMS,
         "requireFullSoldBeforeDraw": bool(payload.requireFullSoldBeforeDraw),
         "totalTickets": payload.totalTickets,
         "ticketsSold": 0,
         "drawDateIso": f"{payload.drawDateLocal}:00+03:00",
         "drawDateDisplay": format_eat_draw_display(payload.drawDateLocal),
         "specs": payload.specs.strip(),
-        "location": payload.location.strip(),
+        "location": payload.location.strip() if staff["is_admin"] else "",
         "operatorEmail": operator_email,
         "status": "active",
     }
     if payload.carModelYear.strip():
         new_item["carModelYear"] = payload.carModelYear.strip()
-    if payload.startingTicketNumber.strip():
-        new_item["startingTicketNumber"] = payload.startingTicketNumber.strip()
+    new_item["startingTicketNumber"] = "0001"
     if market_value_display:
         new_item["marketValueDisplay"] = market_value_display
     db["lotteries"].insert(0, new_item)
@@ -4112,10 +4224,11 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
             raise HTTPException(status_code=403, detail="Forbidden for this vehicle.")
 
     sold = int(lottery.get("ticketsSold", 0))
-    if payload.totalTickets < max(1, sold):
+    minimum_total = min(max(1, sold), MAX_PARTICIPANTS_PER_LOTTERY)
+    if payload.totalTickets < minimum_total:
         raise HTTPException(
             status_code=400,
-            detail=f"Total ticket limit cannot be lower than already sold tickets ({sold:,}).",
+            detail=f"Total ticket limit cannot be lower than {minimum_total:,} for this lottery.",
         )
 
     if "@" not in payload.operatorEmail:
@@ -4322,19 +4435,31 @@ def execute_draw(request: Request, payload: DrawExecutePayload):
                 store.save_all(db)
             raise HTTPException(status_code=409, detail="No unused tickets remain in the locked pool.")
 
-        selected = available_entries[secrets.randbelow(len(available_entries))]
         clean_observer = payload.observer.strip() or "Addis Notary & Audit LLP"
-        clean_city = payload.winnerCity.strip() or str(selected.get("location") or "Location pending confirmation")
-        outcome = record_one_spin_winner(
+        clean_city = payload.winnerCity.strip() or "Addis Ababa"
+        try:
+            draw = draw_digit_by_digit_winners(available_entries)
+        except ValueError as exc:
+            if expired_cleaned:
+                store.save_all(db)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            if expired_cleaned:
+                store.save_all(db)
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        outcome = record_digit_by_digit_draw(
             db,
             lottery,
-            selected,
+            draw,
             locked_count=len(locked_entries),
             actor_email=staff["email"],
             observer_name=clean_observer,
             winner_city=clean_city,
         )
-        draw_lock.setdefault("usedTicketIds", []).append(str(selected["ticketId"]))
+        draw_lock.setdefault("usedTicketIds", []).extend(
+            str(winner["winningTicketId"]) for winner in outcome["prizeWinners"]
+        )
         draw_lock["status"] = "completed"
         draw_lock["result"] = outcome
         latest_draw = outcome["latestDraw"]
@@ -4346,9 +4471,9 @@ def execute_draw(request: Request, payload: DrawExecutePayload):
             lottery_id=lottery["id"],
             draw_id=latest_draw["drawId"],
             summary=(
-                f"Executed one-spin official draw {latest_draw['drawId']} for {lottery['name']}. "
-                f"Locked pool: {len(locked_entries):,}. Winner: {latest_draw['winningCombination']} "
-                f"({latest_draw['winningTicketId']})."
+                f"Executed digit-by-digit three-prize draw {latest_draw['drawId']} for {lottery['name']}. "
+                f"Locked pool: {len(locked_entries):,}; attempts: {len(outcome['drawAttempts']):,}; "
+                f"winners: {', '.join(winner['ticketNumber'] for winner in outcome['prizeWinners'])}."
             ),
             details=f"drawTimestamp={latest_draw['drawTimestamp']}; lockedParticipantCount={len(locked_entries)}",
         )
@@ -4359,10 +4484,8 @@ def execute_draw(request: Request, payload: DrawExecutePayload):
             "lockedAt": draw_lock["lockedAt"],
             "winnerCity": clean_city,
             "observer": clean_observer,
-            "winnerRecord": outcome["winnerRecord"],
-            "auditRecord": outcome["auditRecord"],
             "prizeRecord": _sanitize_prize(outcome["prizeRecord"]),
-            "roundResults": outcome["roundResults"],
+            "prizeRecords": _sanitize_prizes(outcome["prizeRecords"]),
         }
 
 
@@ -4437,10 +4560,37 @@ def send_draw_winner_sms(request: Request, payload: DrawWinnerSmsPayload):
     if not draw_lock or draw_lock.get("lockId") != payload.lockId:
         raise HTTPException(status_code=404, detail="Draw record not found.")
     all_results = [draw_lock.get("result"), *draw_lock.get("backupResults", [])]
-    winner = next(
-        (item for item in all_results if item and item.get("winningTicketId") == payload.ticketId),
-        None,
-    )
+    winner = None
+    for result in all_results:
+        if not result:
+            continue
+        prize_winners = result.get("prizeWinners", [])
+        matched_prize = next(
+            (
+                item
+                for item in prize_winners
+                if item.get("winningTicketId") == payload.ticketId
+            ),
+            None,
+        )
+        if matched_prize:
+            locked_entry = next(
+                (
+                    item
+                    for item in draw_lock.get("entries", [])
+                    if str(item.get("ticketId") or "") == payload.ticketId
+                ),
+                {},
+            )
+            winner = {
+                **matched_prize,
+                "drawId": result.get("drawId"),
+                "phoneNumber": locked_entry.get("phoneNumber", ""),
+            }
+            break
+        if result.get("winningTicketId") == payload.ticketId:
+            winner = result
+            break
     if not winner:
         raise HTTPException(status_code=404, detail="Winner ticket not found in this locked draw.")
     sms_body = (

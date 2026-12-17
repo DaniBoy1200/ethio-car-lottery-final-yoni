@@ -1,0 +1,76 @@
+{% extends "partials/customer_shell.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block page_content %}
+<section id="rules" class="py-16 sm:py-20 bg-white dark:bg-[#0D1015] border-b border-slate-200 dark:border-zinc-800/80">
+  <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
+      <div class="max-w-2xl">
+        <p class="text-sm font-medium text-amber-600 dark:text-amber-400 mb-2">{{ t.rules.kicker }}</p>
+        <h2 class="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white" style="text-wrap: balance;">
+          {{ t.rules.title }}
+        </h2>
+        <p class="mt-3 text-base text-slate-600 dark:text-zinc-400 leading-relaxed">{{ t.rules.subtitle }}</p>
+      </div>
+
+      <button type="button" id="toggle-audit-btn" class="inline-flex items-center gap-2 self-start md:self-auto rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#11151B] px-4 py-2.5 text-sm font-medium text-slate-800 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer whitespace-nowrap shrink-0">
+        {{ icon('file-check-2', 'h-4 w-4 text-emerald-600 dark:text-emerald-400') }}
+        <span id="toggle-audit-label" data-show-text="{{ t.rules.inspectAudit }}" data-hide-text="{{ t.rules.hideAudit }}">{{ t.rules.inspectAudit }}</span>
+        <span id="toggle-audit-chev-down">{{ icon('chevron-down', 'h-4 w-4') }}</span>
+        <span id="toggle-audit-chev-up" class="hidden">{{ icon('chevron-up', 'h-4 w-4') }}</span>
+      </button>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {% for rule in t.rules["items"] %}
+      <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#11151B] p-6">
+        <span class="font-mono-tabular text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+          {{ t.rules.rulePrefix }} {{ rule.number }}
+        </span>
+        <h3 class="font-display text-lg font-semibold text-slate-900 dark:text-white mt-2 mb-2.5">
+          {{ rule.title }}
+        </h3>
+        <p class="text-sm text-slate-600 dark:text-zinc-400 leading-relaxed">
+          {{ rule.description }}
+        </p>
+      </div>
+      {% endfor %}
+    </div>
+
+    <div id="audit-log-panel" class="hidden mt-8 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#11151B] overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-display text-base font-semibold text-slate-900 dark:text-white">{{ t.rules.auditTitle }}</h3>
+        <span class="text-xs text-slate-500 dark:text-zinc-400">{{ t.rules.auditSub }}</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-sm">
+          <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400 bg-white dark:bg-[#090B0E]">
+            <tr>
+              <th class="py-3 px-6 font-medium">{{ t.rules.colDrawId }}</th>
+              <th class="py-3 px-4 font-medium">{{ t.rules.colVehicle }}</th>
+              <th class="py-3 px-4 font-medium">{{ t.rules.colDate }}</th>
+              <th class="py-3 px-4 font-medium">{{ t.rules.colPool }}</th>
+              <th class="py-3 px-4 font-medium">{{ t.rules.colWinning }}</th>
+              <th class="py-3 px-4 font-medium">{{ t.rules.colHash }}</th>
+              <th class="py-3 px-6 font-medium">{{ t.rules.colObserver }}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-200 dark:divide-zinc-800 text-slate-700 dark:text-zinc-300">
+            {% for row in audit_logs %}
+            <tr class="hover:bg-white/70 dark:hover:bg-zinc-900/50 transition-colors">
+              <td class="py-3.5 px-6 font-mono-tabular text-xs font-semibold text-slate-900 dark:text-white">{{ row.drawId }}</td>
+              <td class="py-3.5 px-4 font-medium">{{ row.vehicle }}</td>
+              <td class="py-3.5 px-4 text-xs text-slate-500 dark:text-zinc-400">{{ row.drawDate }}</td>
+              <td class="py-3.5 px-4 font-mono-tabular text-xs">{{ "{:,}".format(row.totalPool) }}</td>
+              <td class="py-3.5 px-4 font-mono-tabular font-semibold text-emerald-600 dark:text-emerald-400">{{ display_combination(row.winningTicket) }}</td>
+              <td class="py-3.5 px-4 font-mono-tabular text-xs text-slate-500 dark:text-zinc-400">{{ row.verificationHash }}</td>
+              <td class="py-3.5 px-6 text-xs">{{ row.observer }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

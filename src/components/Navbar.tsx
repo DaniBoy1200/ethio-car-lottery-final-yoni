@@ -34,12 +34,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   const [mobileOpen, setMobileOpen] = useState(false);
   const t = TRANSLATIONS[lang];
 
-  const sectionHref = (section: string) => `/?section=${section}&lang=${lang}`;
+  const sectionHref = (section: string) => `/${section}?lang=${lang}`;
 
   const navLinks = [
     { id: 'lotteries', label: t.nav.lotteries },
-    { id: 'how-it-works', label: t.nav.howItWorks },
-    { id: 'rules', label: t.nav.rules },
     { id: 'winners', label: t.nav.winners },
     { id: 'dashboard', label: t.nav.dashboard },
   ];
@@ -48,7 +46,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     <>
     <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-zinc-800/80 bg-white/95 dark:bg-[#090B0E]/95 backdrop-blur-md">
       <div
-        className="h-[2px] w-full bg-gradient-to-r from-emerald-600 via-amber-500 to-red-600"
+        className="h-[2px] w-full bg-gradient-to-r from-[#B45309] via-[#F59E0B] to-[#FACC15]"
         aria-hidden="true"
       />
       <div className="app-nav-inner mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 h-16">
@@ -87,6 +85,20 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-slate-600 dark:text-zinc-300">
+          <a
+            href={`/?lang=${lang}`}
+            onClick={(e) => {
+              e.preventDefault();
+              onSelectSection(null);
+            }}
+            className={`transition-colors whitespace-nowrap shrink-0 py-1 border-b ${
+              activeSection === null
+                ? 'text-amber-300 border-amber-400 font-semibold'
+                : 'border-transparent hover:text-white hover:border-amber-400'
+            }`}
+          >
+            {t.nav.home}
+          </a>
           {navLinks.map((link) => {
             const isCurrent =
               activeSection === link.id ||
@@ -101,8 +113,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                 }}
                 className={`transition-colors whitespace-nowrap shrink-0 py-1 border-b ${
                   isCurrent
-                    ? 'text-emerald-600 dark:text-emerald-400 border-emerald-500 font-semibold'
-                    : 'border-transparent hover:text-slate-900 dark:hover:text-white hover:border-emerald-500'
+                    ? 'text-amber-300 border-amber-400 font-semibold'
+                    : 'border-transparent hover:text-white hover:border-amber-400'
                 }`}
               >
                 {link.label}
@@ -118,23 +130,25 @@ export const Navbar: React.FC<NavbarProps> = ({
             className="inline-flex items-center gap-0.5 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#11151B] p-0.5 shrink-0"
           >
             <Globe className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 ml-1.5 mr-0.5 hidden sm:block" aria-hidden="true" />
-            {LANG_OPTIONS.map((opt) => {
+            {LANG_OPTIONS.map((opt, index) => {
               const active = opt.code === lang;
               return (
-                <button
-                  key={opt.code}
-                  type="button"
-                  onClick={() => onSelectLang(opt.code)}
-                  aria-label={opt.label}
-                  aria-pressed={active}
-                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {opt.short}
-                </button>
+                <React.Fragment key={opt.code}>
+                  {index > 0 && <span aria-hidden="true" className="px-0.5 text-zinc-600">|</span>}
+                  <button
+                    type="button"
+                    onClick={() => onSelectLang(opt.code)}
+                    aria-label={opt.label}
+                    aria-pressed={active}
+                    className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {opt.short}
+                  </button>
+                </React.Fragment>
               );
             })}
           </div>
@@ -228,6 +242,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>{t.nav.backBtn}</span>
             </a>
           )}
+          <a
+            href={`/?lang=${lang}`}
+            onClick={(e) => {
+              e.preventDefault();
+              setMobileOpen(false);
+              onSelectSection(null);
+            }}
+            className="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800/70"
+          >
+            {t.nav.home}
+          </a>
           {navLinks.map((link) => (
             <a
               key={link.id}

@@ -1,11 +1,13 @@
 import heroBannerImage from '../assets/images/hero_luxury_land_cruiser_1795673878564.jpg';
 
-export const MAX_PARTICIPANTS_PER_LOTTERY = 2400;
+export const MAX_PARTICIPANTS_PER_LOTTERY = 2000;
 export const TICKET_GRID_MAX = 2000;
 export const MIN_PICK_DIGIT = 0;
 export const MAX_PICK_DIGIT = 9;
 const SERVICE_FEE_PER_TICKET_ETB = 0;
 const PENDING_ORDER_TTL_MS = 15 * 60 * 1000;
+export const DEFAULT_LOTTERY_TERMS =
+  'Participation is limited to eligible members, and only tickets with payments confirmed by the operator are included in the draw. Telebirr and bank transfer payments remain pending until the receipt or reference is verified; unconfirmed, duplicate, or rejected payments are not eligible. Each ticket has a number from 0001 to 2000, and winners are selected through the published transparent random draw from confirmed tickets. Draw records are retained for audit. Winners are contacted using their registered details and must complete identity and eligibility verification before handover. Vehicle or prize handover and ownership transfer are arranged with the winner after verification.';
 
 export const HERO_BANNER_IMAGE = heroBannerImage;
 
@@ -33,6 +35,7 @@ export interface CarLottery {
   drawDateIso: string;
   drawDateDisplay: string;
   specs: string;
+  terms?: string;
   location: string;
   operatorEmail: string;
   status: 'active' | 'paused' | 'drawn';
@@ -89,6 +92,7 @@ export interface PurchasedTicketRecord {
     | 'Winner'
     | 'Closed'
     | 'CANCELLED';
+  country?: string;
 }
 
 export interface SmsReceiptRecord {
@@ -115,7 +119,13 @@ export interface RecentWinner {
   participantName?: string;
   initials: string;
   city: string;
+  country?: string;
   carWon: string;
+  location?: string;
+  prizeTier?: string;
+  prizeTierAm?: string;
+  prizeTitle?: string;
+  prizeTitleAm?: string;
   ticketNumber: string;
   winningTicketId?: string;
   maskedPhone?: string;
@@ -133,6 +143,7 @@ export interface AuditRecord {
   winningTicketId?: string;
   maskedPhone?: string;
   verificationHash: string;
+  prizeTier?: string;
   observer: string;
   drawTimestamp?: string;
   actorEmail?: string;
@@ -158,8 +169,45 @@ export interface OfficialLiveDrawState {
   observer?: string;
   winnerCity?: string;
   winnerImage?: string;
-  drawType?: 'ONE_SPIN';
+  country?: string;
+  location?: string;
+  prizeWinners?: OfficialPrizeWinner[];
+  drawAttempts?: OfficialDrawAttempt[];
+  drawType?: 'ONE_SPIN' | 'DIGIT_BY_DIGIT';
   officialDrawAvailable?: boolean;
+}
+
+export interface OfficialPrizeWinner {
+  place: number;
+  prizeTier: string;
+  prizeTierAm: string;
+  prizeTitle: string;
+  prizeTitleAm: string;
+  prizeValueEtb: number;
+  ticketNumber: string;
+  winningTicketId: string;
+  participantName: string;
+  maskedPhone: string;
+  country: string;
+  location?: string;
+  sequence: [number, number, number, number];
+}
+
+export interface OfficialDrawAttempt {
+  attemptNumber: number;
+  place: number;
+  prizeTier: string;
+  prizeTierAm: string;
+  sequence: [number, number, number, number];
+  ticketNumber: string;
+  outcomeStatus: 'UNREGISTERED_REDRAW' | 'REGISTERED_MATCH';
+  redrawReason?: string;
+  winningTicketId?: string;
+  participantName?: string;
+  maskedPhone?: string;
+  country?: string;
+  location?: string;
+  timestampIso: string;
 }
 
 export interface PrizeRecord {
@@ -167,10 +215,16 @@ export interface PrizeRecord {
   drawId: string;
   lotteryId: string;
   vehicle: string;
+  prizeTier?: string;
+  prizeTierAm?: string;
+  prizeTitle?: string;
+  prizeTitleAm?: string;
   prizeValueEtb: number;
   winningTicketId: string;
   winningCombination: string;
+  ticketNumber?: string;
   participantName: string;
+  country?: string;
   phoneNumber?: string;
   maskedPhone: string;
   awardedAt: string;
@@ -182,7 +236,10 @@ export interface DrawRoundResultRecord {
   drawId: string;
   lotteryId: string;
   vehicle: string;
-  roundNumber: 1 | 2 | 3;
+  roundNumber: number;
+  attemptNumber?: number;
+  prizeTier?: string;
+  prizeTierAm?: string;
   sequence: [number, number, number, number];
   combination: string;
   displayCombination: string;
@@ -190,6 +247,8 @@ export interface DrawRoundResultRecord {
   winningTicketId?: string;
   participantName?: string;
   maskedPhone?: string;
+  country?: string;
+  redrawReason?: string;
   timestampIso: string;
   timestampDisplay: string;
   lockedParticipantCount?: number;
@@ -211,6 +270,8 @@ export interface VerifiedParticipantEntry {
   ticketNumber: string;
   maskedName: string;
   carName: string;
+  country?: string;
+  location?: string;
 }
 
 export interface CustomerProfile {
@@ -223,6 +284,7 @@ export interface CustomerProfile {
   fullName?: string;
   phone?: string;
   location?: string;
+  country?: string;
   verified?: boolean;
   registeredAt?: string;
   updatedAt?: string;
@@ -542,7 +604,7 @@ export function parseCombination(
 
 export function formatTicketNumber3(index: number): string {
   const number = Math.max(1, Math.floor(Number(index) || 1));
-  return number < 1000 ? String(number).padStart(3, '0') : String(number);
+  return String(number).padStart(4, '0');
 }
 
 export function parseTicketNumber001To2000(raw: unknown): string | null {

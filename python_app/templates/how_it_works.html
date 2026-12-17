@@ -1,0 +1,52 @@
+{% extends "partials/customer_shell.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block page_content %}
+<section id="how-it-works" class="py-16 sm:py-20 bg-slate-50 dark:bg-[#090B0E] border-b border-slate-200 dark:border-zinc-800/80">
+  <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <div class="max-w-2xl mb-12">
+      <p class="text-sm font-medium text-emerald-700 dark:text-emerald-400 mb-2">{{ t.howItWorks.kicker }}</p>
+      <h2 class="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white" style="text-wrap: balance;">
+        {{ t.howItWorks.title }}
+      </h2>
+      <p class="mt-3 text-base text-slate-600 dark:text-zinc-400 leading-relaxed">{{ t.howItWorks.subtitle }}</p>
+    </div>
+
+    {% set step_icons = ['smartphone', 'ticket', 'wallet'] %}
+    {% set step_accents = ['text-emerald-600 dark:text-emerald-400', 'text-amber-600 dark:text-amber-400', 'text-red-600 dark:text-red-400'] %}
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
+      {% for item in t.howItWorks.steps %}
+      <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-6 sm:p-8 flex flex-col justify-between transition-transform duration-200 hover:-translate-y-0.5">
+        <div>
+          <div class="flex items-center justify-between mb-6">
+            <span class="font-mono-tabular text-sm font-semibold text-slate-400 dark:text-zinc-500">
+              {{ t.howItWorks.stepLabel }} {{ item.step }}
+            </span>
+            <div class="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900">
+              {{ icon(step_icons[loop.index0], 'h-5 w-5 ' + step_accents[loop.index0]) }}
+            </div>
+          </div>
+
+          <h3 class="font-display text-xl font-semibold text-slate-900 dark:text-white mb-4">
+            {{ item.step }}. {{ item.title }}
+          </h3>
+
+          <ul class="space-y-2.5 text-sm text-slate-700 dark:text-zinc-300 mb-5">
+            {% for line in item.highlights %}
+            <li class="flex items-start gap-2.5">
+              <span class="mt-1.5 h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" aria-hidden="true"></span>
+              <span>{{ line }}</span>
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+
+        <p class="pt-4 border-t border-slate-100 dark:border-zinc-800/80 text-xs sm:text-sm text-slate-500 dark:text-zinc-400 leading-relaxed">
+          {{ item.detail }}
+        </p>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endblock %}

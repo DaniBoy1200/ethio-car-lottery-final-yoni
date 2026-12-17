@@ -53,6 +53,40 @@
     return '[' + digits.join(' - ') + ']';
   }
 
+  function formatWinnerPhone(phone) {
+    var digits = String(phone || '').replace(/\D/g, '');
+    var local = digits.indexOf('251') === 0 ? digits.slice(3) : digits.charAt(0) === '0' ? digits.slice(1) : digits;
+    if (local.length < 4) return '+251 9** *** ***';
+    return '+251 ' + local.charAt(0) + '** *** ' + local.slice(-3);
+  }
+
+  function renderPrizeWinners(prizeWinners) {
+    var container = document.getElementById('live-draw-prize-winners');
+    if (!container) return;
+    container.textContent = '';
+    (Array.isArray(prizeWinners) ? prizeWinners : []).forEach(function (winner) {
+      var card = document.createElement('article');
+      card.className = 'rounded-xl border border-amber-400/40 bg-amber-500/10 p-4 space-y-3';
+      var rank = document.createElement('p');
+      rank.className = 'font-bold text-amber-200';
+      rank.textContent = winner.prizeTierAm || winner.prizeTier || '';
+      var name = document.createElement('p');
+      name.className = 'font-display text-lg font-bold text-white';
+      name.textContent = winner.participantName || 'Verified Participant';
+      var phone = document.createElement('p');
+      phone.className = 'font-mono-tabular text-sm text-zinc-200';
+      phone.textContent = formatWinnerPhone(winner.maskedPhone);
+      var location = document.createElement('p');
+      location.className = 'text-sm text-zinc-300';
+      location.textContent = [winner.country, winner.location].filter(Boolean).join(' · ') || 'Country / location not provided';
+      card.appendChild(rank);
+      card.appendChild(name);
+      card.appendChild(phone);
+      card.appendChild(location);
+      container.appendChild(card);
+    });
+  }
+
   function setStatusAlert(message, tone) {
     var el = document.getElementById('live-draw-status-alert');
     if (!el) return;
@@ -199,7 +233,7 @@
   }
 
   function formatUnregisteredMsg(template, digits) {
-    var tpl = template || 'Number {combo} is not among the 2,400 registered entries — drawing again...';
+    var tpl = template || 'Number {combo} is not among the 2,000 registered entries — drawing again...';
     return tpl.replace('{combo}', formatComboBracket(digits));
   }
 
@@ -297,24 +331,19 @@
     setRoundBanner(
       matchedHeadline,
       matchedHeadline,
-      winnerName + ' · ' + (drawData.winningTicketId || '') + ' · ' + (drawData.maskedPhone || '') + ' · ' + formatComboBracket(r3),
+      winnerName + ' · ' + formatWinnerPhone(drawData.maskedPhone),
       'official'
     );
     setStatusAlert(matchedHeadline, 'matched');
 
-    var winNameEl = document.getElementById('live-draw-win-name');
-    var winComboEl = document.getElementById('live-draw-win-combo');
-    var winTicketIdEl = document.getElementById('live-draw-win-ticket-id');
-    var winPhoneEl = document.getElementById('live-draw-win-phone');
-    var winVehicleEl = document.getElementById('live-draw-win-vehicle');
-    var winRefEl = document.getElementById('live-draw-win-ref');
-
-    if (winNameEl) winNameEl.textContent = winnerName;
-    if (winComboEl) winComboEl.textContent = formatComboDisplay(r3);
-    if (winTicketIdEl) winTicketIdEl.textContent = drawData.winningTicketId || 'TKT-00001';
-    if (winPhoneEl) winPhoneEl.textContent = drawData.maskedPhone || '+251 9** *** ***';
-    if (winVehicleEl) winVehicleEl.textContent = drawData.vehicle || '';
-    if (winRefEl) winRefEl.textContent = drawData.drawId || '';
+    renderPrizeWinners(drawData.prizeWinners || [{
+      participantName: winnerName,
+      maskedPhone: drawData.maskedPhone,
+      country: drawData.country,
+      location: drawData.location,
+      prizeTier: drawData.prizeTier,
+      prizeTierAm: drawData.prizeTierAm,
+    }]);
     if (winnerCard) winnerCard.classList.remove('hidden');
 
     if (typeof onComplete === 'function') onComplete(drawData);
@@ -415,20 +444,17 @@
       if (goldState) goldState.textContent = 'OFFICIAL WINNING DIGIT';
     }
     updatePoolStrip(null, true, labels || {});
-    setRoundBanner('OFFICIAL WINNER', 'ኦፊሴላዊ አሸናፊ', drawData.participantName + ' · ' + drawData.winningTicketId, 'official');
+    setRoundBanner('OFFICIAL WINNER', 'ኦፊሴላዊ አሸናፊ', drawData.participantName, 'official');
     setStatusAlert('CONFIRMED PAID TICKET · VERIFIED WINNER', 'matched');
 
-    var text = function (id, value) {
-      var element = document.getElementById(id);
-      if (element) element.textContent = value || '';
-    };
-    text('live-draw-win-name', drawData.participantName);
-    text('live-draw-win-combo', formatComboDisplay(digits));
-    text('live-draw-win-ticket-id', drawData.winningTicketId);
-    text('live-draw-win-phone', drawData.phoneNumber || drawData.maskedPhone);
-    text('live-draw-win-city', drawData.winnerCity || 'Location pending confirmation');
-    text('live-draw-win-vehicle', drawData.vehicle);
-    text('live-draw-win-ref', drawData.drawId);
+    renderPrizeWinners(drawData.prizeWinners || [{
+      participantName: drawData.participantName,
+      maskedPhone: drawData.maskedPhone,
+      country: drawData.country,
+      location: drawData.location,
+      prizeTier: drawData.prizeTier,
+      prizeTierAm: drawData.prizeTierAm,
+    }]);
     text(
       'live-draw-audit-meta',
       'Locked pool: ' + Number(drawData.lockedParticipantCount).toLocaleString('en-US') +
@@ -440,12 +466,134 @@
       image.alt = drawData.vehicle || 'Prize vehicle';
       image.classList.remove('hidden');
     }
-    var callLink = document.getElementById('live-draw-call-winner');
-    if (callLink) callLink.href = 'tel:' + String(drawData.phoneNumber || '').replace(/[^\d+]/g, '');
-    document.querySelectorAll('.portal-winner-contact').forEach(function (element) {
-      element.classList.remove('hidden');
-    });
     if (winnerCard) winnerCard.classList.remove('hidden');
+    if (typeof onComplete === 'function') onComplete(drawData);
+  }
+
+  async function runDigitByDigitDraw(drawData, labels, onComplete) {
+    var runToken = ++activeRunToken;
+    var attempts = Array.isArray(drawData.drawAttempts) ? drawData.drawAttempts : [];
+    var prizeWinners = Array.isArray(drawData.prizeWinners) ? drawData.prizeWinners : [];
+    if (prizeWinners.length !== 3 || attempts.length === 0) {
+      throw new Error('The server returned an incomplete three-prize digit draw.');
+    }
+
+    var winnerCard = document.getElementById('live-draw-winner-card');
+    if (winnerCard) winnerCard.classList.add('hidden');
+    currentLockedDigits = [null, null, null, null];
+    resetReels('Waiting');
+    updatePoolStrip(null, false, labels);
+    setStatusAlert('', 'idle');
+
+    var attemptDetails = document.getElementById('live-draw-attempt-details');
+    var attemptCount = document.getElementById('live-draw-attempt-count');
+    var attemptLog = document.getElementById('live-draw-attempt-log');
+    if (attemptDetails) attemptDetails.classList.remove('hidden');
+    if (attemptCount) attemptCount.textContent = attempts.length.toLocaleString('en-US');
+    if (attemptLog) {
+      attemptLog.textContent = attempts.map(function (attempt) {
+        var outcome = attempt.outcomeStatus === 'REGISTERED_MATCH'
+          ? 'WINNER · ' + (attempt.participantName || 'SOLD TICKET')
+          : (attempt.redrawReason === 'already_won' ? 'ALREADY WON · REDRAW' : 'NOT SOLD · REDRAW');
+        return '#' + attempt.attemptNumber + ' · ' + attempt.prizeTier + ' · ' +
+          attempt.ticketNumber + ' · ' + outcome;
+      }).join('\n');
+    }
+
+    var placeNames = ['Thousands / የሺህ ቤት', 'Hundreds / የመቶ ቤት', 'Tens / የአስር ቤት', 'Units / የአንድ ቤት'];
+    function showTicket(ticketNumber, locked) {
+      var value = String(ticketNumber || '0000').padStart(4, '0');
+      for (var index = 0; index < 4; index++) {
+        var valEl = document.getElementById('live-draw-val-' + index);
+        var stateEl = document.getElementById('live-draw-state-' + index);
+        if (valEl) valEl.textContent = value.charAt(index);
+        if (stateEl) stateEl.textContent = locked ? 'LOCKED' : 'ROLLING';
+        setReelStyle(index, locked ? 'locked' : 'spinning');
+      }
+      currentLockedDigits = value.split('').map(Number);
+      updatePoolStrip(null, locked, labels);
+      sync3dMachine({ lockedDigits: currentLockedDigits, phase: locked ? 'matched' : 'spinning' });
+    }
+
+    async function animateWinningTicket(ticketNumber) {
+      var value = String(ticketNumber).padStart(4, '0');
+      var revealOrder = [3, 2, 1, 0];
+      for (var position = 0; position < revealOrder.length; position++) {
+        if (runToken !== activeRunToken) return false;
+        var idx = revealOrder[position];
+        setReelStyle(idx, 'spinning');
+        var valEl = document.getElementById('live-draw-val-' + idx);
+        var stateEl = document.getElementById('live-draw-state-' + idx);
+        if (stateEl) stateEl.textContent = placeNames[idx] + ' · spinning';
+        for (var tick = 0; tick < 4; tick++) {
+          if (valEl) valEl.textContent = String(Math.floor(Math.random() * 10));
+          await sleep(35);
+        }
+        if (valEl) valEl.textContent = value.charAt(idx);
+        if (stateEl) stateEl.textContent = placeNames[idx] + ' · locked';
+        setReelStyle(idx, 'locked');
+      }
+      return true;
+    }
+
+    renderPrizeWinners(prizeWinners);
+    for (var p = 0; p < prizeWinners.length; p++) {
+      var winner = prizeWinners[p];
+      var tierAttempts = attempts.filter(function (attempt) {
+        return attempt.place === winner.place;
+      });
+      var rejected = tierAttempts.filter(function (attempt) {
+        return attempt.outcomeStatus !== 'REGISTERED_MATCH';
+      });
+      setRoundBanner(
+        winner.prizeTier + ' · ' + winner.prizeTierAm,
+        winner.prizeTitle + ' · ' + winner.prizeTitleAm,
+        rejected.length + ' unsold / already-won number(s) automatically redrawn',
+        'live'
+      );
+
+      for (var start = 0; start < rejected.length; start += 25) {
+        if (runToken !== activeRunToken) return;
+        var rejectedAttempt = rejected[Math.min(start + 24, rejected.length - 1)];
+        showTicket(rejectedAttempt.ticketNumber, false);
+        setStatusAlert(
+          'ቁጥሩ አልተቆረጠም (Number not sold) — እንደገና እየተሽከረከረ ነው... · ' +
+            'ይህ ቁጥር አልተቆረጠም — ሌላ ዕድል እንደ አዲስ ይወጣል · #' +
+            rejectedAttempt.ticketNumber,
+          'redraw'
+        );
+        await sleep(20);
+      }
+
+      var winnerAttempt = tierAttempts[tierAttempts.length - 1];
+      if (!winnerAttempt || winnerAttempt.outcomeStatus !== 'REGISTERED_MATCH') {
+        throw new Error('The draw log is missing a winning roll for ' + winner.prizeTier + '.');
+      }
+      setRoundBanner(
+        winner.prizeTier + ' · ' + winner.prizeTierAm,
+        winner.prizeTitle + ' · ' + winner.prizeTitleAm,
+        winner.participantName,
+        'official'
+      );
+      if (!(await animateWinningTicket(winner.ticketNumber))) return;
+      setStatusAlert(
+        winner.prizeTier + ' / ' + winner.prizeTierAm + ' · ' +
+          winner.prizeTitle + ' / ' + winner.prizeTitleAm + ' · ' +
+          winner.participantName,
+        'matched'
+      );
+    }
+
+    var primary = prizeWinners[0];
+    setRoundBanner(
+      'OFFICIAL DIGIT-BY-DIGIT DRAW',
+      '3 Prize Winners · 3 distinct tickets',
+      attempts.length.toLocaleString('en-US') + ' recorded attempts',
+      'official'
+    );
+    setStatusAlert('All three prize tiers have confirmed sold-ticket winners.', 'matched');
+    if (winnerCard) winnerCard.classList.remove('hidden');
+    sync3dMachine({ phase: 'matched', activeSlot: -1, isMatched: true });
     if (typeof onComplete === 'function') onComplete(drawData);
   }
 
@@ -483,10 +631,12 @@
     }
 
     var r3 = drawData.round3Sequence;
+    var prizeWinners = Array.isArray(drawData.prizeWinners) ? drawData.prizeWinners : [];
+    var primary = prizeWinners[0] || {};
     currentLockedDigits = r3.slice();
     var matchedHeadline = l.matchedHeadline || l.officialBadge || 'REGISTERED TICKET MATCHED!';
     var officialBadge = l.officialResultBadge || 'Official Operator Draw Result';
-    var winnerName = drawData.participantName || drawData.winnerFullName || 'Verified Participant';
+    var winnerName = primary.participantName || drawData.participantName || drawData.winnerFullName || 'Verified Participant';
 
     for (var i = 0; i < 4; i++) {
       var valEl = document.getElementById('live-draw-val-' + i);
@@ -508,33 +658,43 @@
     setRoundBanner(
       officialBadge,
       l.round3Label || matchedHeadline,
-      winnerName + ' · ' + (drawData.winningTicketId || '') + ' · ' + (drawData.maskedPhone || '') + ' · ' + formatComboBracket(r3),
+      winnerName + ' · ' + (primary.prizeTierAm || primary.prizeTier || ''),
       'official'
     );
     setStatusAlert(
-      matchedHeadline + ' — ' + winnerName + ' (' + (drawData.winningTicketId || '') + ') · ' + formatComboBracket(r3),
+      matchedHeadline + ' — ' + winnerName,
       'matched'
     );
 
-    var winNameEl = document.getElementById('live-draw-win-name');
-    var winComboEl = document.getElementById('live-draw-win-combo');
-    var winTicketIdEl = document.getElementById('live-draw-win-ticket-id');
-    var winPhoneEl = document.getElementById('live-draw-win-phone');
-    var winVehicleEl = document.getElementById('live-draw-win-vehicle');
-    var winRefEl = document.getElementById('live-draw-win-ref');
-
-    if (winNameEl) winNameEl.textContent = winnerName;
-    if (winComboEl) winComboEl.textContent = formatComboDisplay(r3);
-    if (winTicketIdEl) winTicketIdEl.textContent = drawData.winningTicketId || 'TKT-00001';
-    if (winPhoneEl) winPhoneEl.textContent = drawData.maskedPhone || '+251 9** *** ***';
-    if (winVehicleEl) winVehicleEl.textContent = drawData.vehicle || '';
-    if (winRefEl) winRefEl.textContent = drawData.drawId || '';
-    if (winnerCard) winnerCard.classList.remove('hidden');
+    renderPrizeWinners(prizeWinners);
+    var attemptDetails = document.getElementById('live-draw-attempt-details');
+    var attemptCount = document.getElementById('live-draw-attempt-count');
+    var attemptLog = document.getElementById('live-draw-attempt-log');
+    if (Array.isArray(drawData.drawAttempts) && attemptLog) {
+      if (attemptDetails) attemptDetails.classList.remove('hidden');
+      if (attemptCount) attemptCount.textContent = drawData.drawAttempts.length.toLocaleString('en-US');
+      attemptLog.textContent = drawData.drawAttempts.map(function (attempt) {
+        return '#' + attempt.attemptNumber + ' · ' + attempt.prizeTier + ' · ' +
+          attempt.ticketNumber + ' · ' +
+          (attempt.outcomeStatus === 'REGISTERED_MATCH' ? 'WINNER · ' + (attempt.participantName || 'SOLD TICKET') : 'NOT SOLD / ALREADY WON · REDRAW');
+      }).join('\n');
+    }
+    var stageEl = document.getElementById('live-draw-stage');
+    var isCustomerStage = stageEl && stageEl.getAttribute('data-stage-mode') === 'customer';
+    var isWinnersPortal = Boolean(document.getElementById('winners-grid'));
+    if (winnerCard) {
+      if (isCustomerStage && isWinnersPortal) {
+        winnerCard.classList.add('hidden');
+      } else {
+        winnerCard.classList.remove('hidden');
+      }
+    }
   }
 
   global.EthioLiveDraw = {
     runThreeRoundDraw: runThreeRoundDraw,
     runSingleSpinDraw: runSingleSpinDraw,
+    runDigitByDigitDraw: runDigitByDigitDraw,
     resetReels: resetReels,
     renderSpectatorState: renderSpectatorState,
   };

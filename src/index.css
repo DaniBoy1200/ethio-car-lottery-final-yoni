@@ -1,6 +1,61 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --brand-amber: #F59E0B;
+  --brand-gold: #FACC15;
+  --surface-obsidian: #090B0E;
+}
+
+[class~="bg-emerald-600"],
+[class~="bg-emerald-500"],
+[class~="bg-emerald-700"] {
+  background-color: var(--brand-amber) !important;
+  color: var(--surface-obsidian) !important;
+}
+
+[class~="hover:bg-emerald-500"]:hover,
+[class~="hover:bg-emerald-600"]:hover,
+[class~="active:bg-emerald-700"]:active {
+  background-color: var(--brand-gold) !important;
+  color: var(--surface-obsidian) !important;
+}
+
+[class*="text-emerald-"] {
+  color: var(--brand-gold) !important;
+}
+
+[class*="border-emerald-"] {
+  border-color: rgb(245 158 11 / 45%) !important;
+}
+
+[class*="hover:border-emerald-"]:hover,
+[class*="focus:border-emerald-"]:focus {
+  border-color: var(--brand-amber) !important;
+}
+
+[class*="bg-emerald-500/"],
+[class*="bg-emerald-950/"] {
+  background-color: rgb(245 158 11 / 12%) !important;
+}
+
+[class*="from-emerald-"] {
+  --tw-gradient-from: var(--brand-amber) var(--tw-gradient-from-position) !important;
+}
+
+[class*="via-amber-"] {
+  --tw-gradient-via: var(--brand-gold) var(--tw-gradient-via-position) !important;
+}
+
+[class*="to-red-"] {
+  --tw-gradient-to: var(--brand-amber) var(--tw-gradient-to-position) !important;
+}
+
+[class*="focus-visible:ring-emerald-"]:focus-visible,
+[class*="focus:ring-emerald-"]:focus {
+  --tw-ring-color: var(--brand-gold) !important;
+}
+
 @layer base {
   :root {
     --font-display: 'Outfit', system-ui, sans-serif;
@@ -211,7 +266,8 @@ html[lang="am"] p {
     gap: 0.75rem;
   }
 
-  .app-hero-actions > button {
+  .app-hero-actions > button,
+  .app-hero-actions > a {
     width: 100%;
     min-width: 0;
     white-space: normal;

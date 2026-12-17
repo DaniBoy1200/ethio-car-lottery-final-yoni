@@ -126,7 +126,10 @@ function getInitialPortalRoute(): PortalRoute {
 function getInitialSection(): string | null {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
-  const rawSec = (params.get('section') || '').trim().toLowerCase();
+  const normalizedPath = window.location.pathname.replace(/\/+$/, '');
+  const singleSegmentMatch = normalizedPath.match(/^\/([^/]+)$/);
+  const pathSection = singleSegmentMatch ? singleSegmentMatch[1].toLowerCase() : '';
+  const rawSec = (params.get('section') || pathSection || '').trim().toLowerCase();
   const sec = SECTION_ALIASES[rawSec] || rawSec;
   return sec && VALID_SECTIONS.has(sec) ? sec : null;
 }
@@ -264,7 +267,7 @@ export default function App() {
     }
   };
 
-  // Hydrate server-side Telebirr orders, 2,400-cap progress, winners, audit logs, prizes, draw results, and +251 SMS receipts
+  // Hydrate server-side Telebirr orders, 2,000-cap progress, winners, audit logs, prizes, draw results, and +251 SMS receipts
   const refreshBackendState = async () => {
     try {
       const res = await fetch('/api/state');
@@ -852,8 +855,12 @@ export default function App() {
   };
 
   const handleOpenMyTickets = () => {
-    if (activeSection && activeSection !== 'dashboard') {
+    if (activeSection !== 'dashboard') {
       handleSelectSection('dashboard');
+      window.setTimeout(() => {
+        const myTicketsEl = document.getElementById('my-tickets') || document.getElementById('dashboard');
+        if (myTicketsEl) myTicketsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 150);
       return;
     }
     const myTicketsEl = document.getElementById('my-tickets') || document.getElementById('dashboard');
@@ -863,10 +870,10 @@ export default function App() {
   };
 
   const handleOpenMessages = () => {
-    if (activeSection && activeSection !== 'dashboard') {
+    if (activeSection !== 'dashboard') {
       handleSelectSection('dashboard');
       window.setTimeout(() => {
-        const msgEl = document.getElementById('customer-messages');
+        const msgEl = document.getElementById('customer-messages') || document.getElementById('dashboard');
         if (msgEl) msgEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 150);
       return;
@@ -894,7 +901,7 @@ export default function App() {
     const validTarget = normalized && VALID_SECTIONS.has(normalized) ? normalized : null;
 
     setActiveSection(validTarget);
-    const nextUrl = validTarget ? `/?section=${validTarget}&lang=${lang}` : `/?lang=${lang}`;
+    const nextUrl = validTarget ? `/${validTarget}?lang=${lang}` : `/?lang=${lang}`;
     window.history.pushState({}, '', nextUrl);
 
     window.requestAnimationFrame(() => {
@@ -910,6 +917,10 @@ export default function App() {
   };
 
   const returnToCustomerPage = () => {
+    if (portalRoute === null) {
+      handleSelectSection(null);
+      return;
+    }
     window.history.replaceState({}, '', `/?lang=${lang}`);
     setPortalRoute(null);
     setRoleView('customer');
@@ -1192,7 +1203,7 @@ export default function App() {
         onReturnDashboard={() => {
           setTelebirrOrderId(null);
           setActiveSection('dashboard');
-          window.history.pushState({}, '', `/?section=dashboard&lang=${lang}`);
+          window.history.pushState({}, '', `/dashboard?lang=${lang}`);
           refreshBackendState();
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
@@ -1367,8 +1378,8 @@ export default function App() {
           <HeroSection
             lang={lang}
             startingTicketPriceEtb={startingTicketPriceEtb}
-            onJoinNow={() => handleOpenCheckout(publicVisibleLotteries[0])}
-            onViewLotteries={() => scrollToSection('lotteries')}
+            onViewLotteries={() => handleSelectSection('lotteries')}
+            onWatchLiveDraw={() => handleSelectSection('live-draw')}
           />
 
           <StatsStrip
@@ -1377,50 +1388,6 @@ export default function App() {
             registeredMembersCount={registeredMembersCount}
           />
 
-          <ActiveLotteries
-            lang={lang}
-            lotteries={publicVisibleLotteries}
-            savedIds={savedIds}
-            onToggleSave={handleToggleSave}
-            onJoinRaffle={(lottery) => handleOpenCheckout(lottery)}
-            isDark={isDark}
-            onToggleTheme={() => setIsDark((prev) => !prev)}
-          />
-
-          <HowItWorks lang={lang} />
-
-          <TransparentRules lang={lang} auditLogs={effectiveAuditLogs} />
-
-          <RecentWinners
-            lang={lang}
-            winners={effectiveWinners}
-            orders={effectiveUserTickets}
-            prizes={prizes}
-            drawResults={drawResults}
-            officialDraw={latestDraw}
-            verifiedParticipants={verifiedParticipants}
-          />
-
-          {customerSessionState.authenticated && customerSessionState.customer && (
-            <UserDashboard
-              lang={lang}
-              smsReceipts={smsReceipts}
-              lotteries={publicVisibleLotteries}
-              savedIds={savedIds}
-              customerSession={customerSessionState.customer}
-              customerTickets={customerSessionState}
-              onOpenAuth={handleOpenCustomerAuth}
-              onLogout={handleCustomerLogout}
-              onJoinRaffle={(lottery) => handleOpenCheckout(lottery)}
-              onToggleSave={handleToggleSave}
-              onOpenTelebirrCheckout={handleOpenTelebirrCheckout}
-              onMarkMessageRead={handleMarkCustomerMessageRead}
-            />
-          )}
-
-          <FaqSection lang={lang} />
-
-          <ContactSection lang={lang} />
         </main>
       )}
 

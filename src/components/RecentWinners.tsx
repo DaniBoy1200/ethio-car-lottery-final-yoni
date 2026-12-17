@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Award, CheckCircle2, MapPin, Search, User } from 'lucide-react';
+import { Award, CheckCircle2, Search, User } from 'lucide-react';
 import {
   DrawRoundResultRecord,
   OfficialLiveDrawState,
@@ -11,6 +11,12 @@ import {
 } from '../data/lotteries';
 import { Language, TRANSLATIONS, formatCurrency } from '../i18n/translations';
 import { LiveDrawStage, LiveMatchedWinner } from './LiveDrawStage';
+
+function formatWinnerPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  const local = digits.startsWith('251') ? digits.slice(3) : digits.startsWith('0') ? digits.slice(1) : digits;
+  return local.length >= 4 ? `+251 ${local[0]}** *** ${local.slice(-3)}` : '+251 9** *** ***';
+}
 
 interface RecentWinnersProps {
   lang: Language;
@@ -56,7 +62,9 @@ export const RecentWinners: React.FC<RecentWinnersProps> = ({
         entry.ticketNumber.toLowerCase().includes(q) ||
         entry.maskedName.toLowerCase().includes(q) ||
         entry.carName.toLowerCase().includes(q) ||
-        entry.maskedPhone.toLowerCase().includes(q)
+        entry.maskedPhone.toLowerCase().includes(q) ||
+        (entry.country || '').toLowerCase().includes(q) ||
+        (entry.location || '').toLowerCase().includes(q)
     );
   }, [verifiedParticipants, verifiedSearch]);
 
@@ -71,11 +79,19 @@ export const RecentWinners: React.FC<RecentWinnersProps> = ({
       return null;
     }
     const seq = officialDraw.round3Sequence;
+    const primaryPrize = officialDraw.prizeWinners?.[0];
     return {
       participantName: officialDraw.participantName,
-      winningCombo: `[${seq[0]} - ${seq[1]} - ${seq[2]} - ${seq[3]}]`,
+      winningCombo:
+        officialDraw.drawType === 'DIGIT_BY_DIGIT'
+          ? `#${primaryPrize?.ticketNumber || officialDraw.winningCombination}`
+          : `[${seq[0]} - ${seq[1]} - ${seq[2]} - ${seq[3]}]`,
       winningTicketId: officialDraw.winningTicketId,
       maskedPhone: officialDraw.maskedPhone,
+      country: primaryPrize?.country || officialDraw.country || '',
+      location: primaryPrize?.location || officialDraw.location || '',
+      prizeTier: primaryPrize?.prizeTierAm || primaryPrize?.prizeTier || '',
+      prizeTitle: primaryPrize?.prizeTitle || '',
       vehicle: officialDraw.vehicle,
       drawId: officialDraw.drawId,
       drawDate: officialDraw.drawDate,
@@ -128,15 +144,12 @@ export const RecentWinners: React.FC<RecentWinnersProps> = ({
                   {lt.matchedHeadline}
                 </span>
               </div>
-              <span className="font-mono-tabular text-xs font-semibold text-amber-700 dark:text-amber-300 border border-amber-400/40 bg-amber-500/10 rounded-md px-2.5 py-1">
-                {liveMatchedWinner.drawId}
-              </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
               <div>
                 <span className="block text-xs text-slate-500 dark:text-zinc-400">
-                  {lt.winnerFullNameLabel}
+                  Full Name &amp; Father's Name
                 </span>
                 <span className="mt-1 inline-block font-display text-base font-bold text-slate-900 dark:text-white">
                   {liveMatchedWinner.participantName}
@@ -144,34 +157,25 @@ export const RecentWinners: React.FC<RecentWinnersProps> = ({
               </div>
               <div>
                 <span className="block text-xs text-slate-500 dark:text-zinc-400">
-                  {lt.winningComboLabel}
-                </span>
-                <span className="mt-1 inline-block font-mono-tabular text-base font-extrabold text-amber-600 dark:text-amber-300">
-                  {liveMatchedWinner.winningCombo}
-                </span>
-              </div>
-              <div>
-                <span className="block text-xs text-slate-500 dark:text-zinc-400">
-                  {lt.winningTicketIdLabel}
-                </span>
-                <span className="mt-1 inline-block font-mono-tabular text-base font-bold text-emerald-700 dark:text-emerald-400">
-                  {liveMatchedWinner.winningTicketId}
-                </span>
-              </div>
-              <div>
-                <span className="block text-xs text-slate-500 dark:text-zinc-400">
                   {lt.maskedPhoneLabel}
                 </span>
                 <span className="mt-1 inline-block font-mono-tabular text-base font-semibold text-slate-800 dark:text-zinc-200">
-                  {liveMatchedWinner.maskedPhone}
+                  {formatWinnerPhone(liveMatchedWinner.maskedPhone)}
                 </span>
               </div>
               <div>
                 <span className="block text-xs text-slate-500 dark:text-zinc-400">
-                  {lt.vehicleLabel}
+                  Country / Location
                 </span>
                 <span className="mt-1 inline-block font-display text-base font-semibold text-slate-900 dark:text-white">
-                  {liveMatchedWinner.vehicle}
+                  {liveMatchedWinner.country || '—'}
+                  {liveMatchedWinner.location ? ` · ${liveMatchedWinner.location}` : ''}
+                </span>
+              </div>
+              <div>
+                <span className="block text-xs text-slate-500 dark:text-zinc-400">Prize Rank / Tier</span>
+                <span className="mt-1 inline-block font-display text-base font-semibold text-amber-700 dark:text-amber-300">
+                  {liveMatchedWinner.prizeTier || '—'}
                 </span>
               </div>
             </div>
@@ -203,50 +207,27 @@ export const RecentWinners: React.FC<RecentWinnersProps> = ({
                       <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
                         {displayName}
                       </h3>
-                      <p className="flex items-center gap-1 text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                        <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>{winner.city}</span>
-                      </p>
                       {winner.maskedPhone && (
                         <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                          {winner.maskedPhone}
+                          {formatWinnerPhone(winner.maskedPhone)}
                         </p>
                       )}
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                        {[winner.country, winner.location].filter(Boolean).join(' · ') || 'Country / location not provided'}
+                      </p>
                     </div>
                   </div>
 
                   <div className="space-y-3 border-t border-slate-100 dark:border-zinc-800/80 pt-4">
                     <div>
-                      <span className="block text-xs text-slate-500 dark:text-zinc-400">
-                        {t.vehicleWon}
-                      </span>
-                      <span className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                        {t.wonPrefix} {winner.carWon}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs gap-2">
-                      <div>
-                        <span className="block text-slate-500 dark:text-zinc-500">
-                          {t.winningTicket}
+                      <span className="block text-xs text-slate-500 dark:text-zinc-400">Prize Rank / Tier</span>
+                      {winner.prizeTierAm || winner.prizeTier ? (
+                        <span className="block font-semibold text-amber-700 dark:text-amber-300">
+                          {winner.prizeTierAm || winner.prizeTier}
                         </span>
-                        <span className="font-mono-tabular text-sm font-bold text-emerald-600 dark:text-emerald-400">
-                          {t.ticketPrefix} {winner.ticketNumber}
-                        </span>
-                        {winner.winningTicketId && (
-                          <span className="block font-mono-tabular text-[11px] text-amber-600 dark:text-amber-300 mt-0.5">
-                            {winner.winningTicketId}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-right">
-                        <span className="block text-slate-500 dark:text-zinc-500">
-                          {t.drawDate}
-                        </span>
-                        <span className="text-slate-700 dark:text-zinc-300 font-medium">
-                          {winner.drawDate}
-                        </span>
-                      </div>
+                      ) : (
+                        <span className="block font-semibold text-amber-700 dark:text-amber-300">—</span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -257,7 +238,6 @@ export const RecentWinners: React.FC<RecentWinnersProps> = ({
                       <Award className="h-3.5 w-3.5 text-amber-500 shrink-0" aria-hidden="true" />
                       <span>{formatCurrency(winner.prizeValueEtb, lang)}</span>
                     </span>
-                    <span className="font-mono-tabular">{winner.auditRef}</span>
                   </div>
                   {(() => {
                     const claimStatus =
@@ -345,6 +325,8 @@ export const RecentWinners: React.FC<RecentWinnersProps> = ({
                       </p>
                       <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
                         {entry.maskedPhone} · {entry.carName}
+                        {entry.country ? ` · ${entry.country}` : ''}
+                        {entry.location ? ` · ${entry.location}` : ''}
                       </p>
                     </div>
                     <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 shrink-0">

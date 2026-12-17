@@ -11,11 +11,21 @@ from typing import Any
 
 SERVICE_FEE_PER_TICKET_ETB = 0
 PENDING_HOLD_TTL_SECONDS = 24 * 60 * 60
-MAX_PARTICIPANTS_PER_LOTTERY = 2400
+MAX_PARTICIPANTS_PER_LOTTERY = 2000
 TICKET_GRID_MAX = 2000
 TOTAL_POSSIBLE_COMBINATIONS = 5040
 MIN_PICK_DIGIT = 0
 MAX_PICK_DIGIT = 9
+DEFAULT_LOTTERY_TERMS = (
+    "Participation is limited to eligible members, and only tickets with payments confirmed "
+    "by the operator are included in the draw. Telebirr and bank transfer payments remain "
+    "pending until the receipt or reference is verified; unconfirmed, duplicate, or rejected "
+    "payments are not eligible. Each ticket has a number from 0001 to 2000, and winners are "
+    "selected through the published transparent random draw from confirmed tickets. Draw "
+    "records are retained for audit. Winners are contacted using their registered details and "
+    "must complete identity and eligibility verification before handover. Vehicle or prize "
+    "handover and ownership transfer are arranged with the winner after verification."
+)
 PRIMARY_ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "danielaklilu35@gmail.com").strip().lower()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -79,7 +89,7 @@ def format_combination(digits: tuple[int, int, int, int] | list[int]) -> str:
 
 def format_ticket_number3(index: int) -> str:
     n = max(1, int(index))
-    return f"{n:03d}" if n < 1000 else str(n)
+    return f"{n:04d}"
 
 
 def parse_ticket_number_001_to_2000(raw: Any) -> str | None:
@@ -413,9 +423,15 @@ def mask_public_name(full_name: str) -> str:
 
 def build_verified_participants(db: dict[str, Any]) -> list[dict[str, Any]]:
     participants: list[dict[str, Any]] = []
+    participants_by_phone = {
+        normalize_phone_key(participant.get("compactPhone") or participant.get("phoneNumber")): participant
+        for participant in db.get("participants", [])
+        if normalize_phone_key(participant.get("compactPhone") or participant.get("phoneNumber"))
+    }
     for order in db.get("orders", []):
         if not is_paid_order(order):
             continue
+        participant = participants_by_phone.get(normalize_phone_key(order.get("phoneNumber")))
         nums = list(order.get("ticketNumbers") or [])
         idx_nums = list(order.get("ticketIndexNumbers") or [])
         ticket_ids = list(order.get("ticketIds") or [])
@@ -443,6 +459,8 @@ def build_verified_participants(db: dict[str, Any]) -> list[dict[str, Any]]:
                     "displayName": display_name,
                     "participantName": display_name,
                     "maskedPhone": masked_phone,
+                    "country": str(order.get("country") or (participant or {}).get("country") or ""),
+                    "location": str(order.get("location") or (participant or {}).get("location") or ""),
                     "paymentChannel": channel,
                     "approvedAt": approved_at,
                 }
@@ -482,6 +500,11 @@ def build_members_by_lottery(
                 re.sub(r"[\s\[\]]", "", winning_combo).replace(",", "-")
             )
 
+    participants_by_phone = {
+        normalize_phone_key(participant.get("compactPhone") or participant.get("phoneNumber")): participant
+        for participant in db.get("participants", [])
+    }
+
     for lottery in db.get("lotteries", []):
         lottery_id = str(lottery.get("id") or "")
         if not lottery_id or (lottery_ids is not None and lottery_id not in lottery_ids):
@@ -499,6 +522,7 @@ def build_members_by_lottery(
             member_key = phone_key or f"order:{order.get('id', '')}"
             member = members.get(member_key)
             if member is None:
+                participant = participants_by_phone.get(phone_key) if phone_key else None
                 stored_masked_phone = str(order.get("maskedPhone") or "")
                 member = {
                     "fullName": str(order.get("participantName") or "Verified Buyer"),
@@ -508,6 +532,8 @@ def build_members_by_lottery(
                         else mask_phone_number(phone)
                     ),
                     "phoneNumber": phone if show_full_phone else "",
+                    "country": str(order.get("country") or (participant or {}).get("country") or ""),
+                    "location": str(order.get("location") or (participant or {}).get("location") or ""),
                     "tickets": [],
                     "references": [],
                 }
@@ -546,7 +572,14 @@ def build_members_by_lottery(
         )
         search_terms = [str(lottery.get("name") or lottery.get("vehicle") or "Vehicle")]
         for member in member_rows:
-            search_terms.extend([member["fullName"], member["maskedPhone"]])
+            search_terms.extend(
+                [
+                    member["fullName"],
+                    member["maskedPhone"],
+                    member["country"],
+                    member["location"],
+                ]
+            )
             if show_full_phone:
                 search_terms.extend([member["phoneNumber"], *member["references"]])
             for ticket in member["tickets"]:
@@ -809,16 +842,25 @@ def compute_grid_sold_ticket_numbers(db: dict[str, Any], lottery: dict[str, Any]
 
 def get_lottery_registered_tickets(db: dict[str, Any], lottery_id: str) -> list[dict[str, Any]]:
     tickets: list[dict[str, Any]] = []
+    participants_by_phone = {
+        normalize_phone_key(str(participant.get("compactPhone") or participant.get("phoneNumber") or "")): participant
+        for participant in db.get("participants", [])
+        if normalize_phone_key(str(participant.get("compactPhone") or participant.get("phoneNumber") or ""))
+    }
     for order in db.get("orders", []):
         if order.get("lotteryId") != lottery_id or not is_paid_order(order):
             continue
         combos = order.get("ticketNumbers", [])
+        index_numbers = order.get("ticketIndexNumbers", [])
         ticket_ids = order.get("ticketIds", [])
         phone = str(order.get("phoneNumber", "")).strip()
+        participant = participants_by_phone.get(normalize_phone_key(phone), {})
         masked_phone = order.get("maskedPhone") or mask_phone_number(phone)
         participant_name = str(order.get("participantName") or "Verified Participant").strip()
         for idx, raw_combo in enumerate(combos):
             ticket_num = parse_ticket_number_001_to_2000(raw_combo)
+            if not ticket_num and idx < len(index_numbers):
+                ticket_num = parse_ticket_number_001_to_2000(index_numbers[idx])
             if ticket_num:
                 digits = list(ticket_number_to_distinct_digits(ticket_num))
                 combo_str = f"#{ticket_num}"
@@ -839,9 +881,15 @@ def get_lottery_registered_tickets(db: dict[str, Any], lottery_id: str) -> list[
                     "ticketId": tkt_id,
                     "combination": combo_str,
                     "digits": digits,
+                    "ticketNumber": ticket_num or "",
                     "participantName": participant_name,
                     "phoneNumber": phone,
                     "maskedPhone": masked_phone,
+                    "country": str(
+                        order.get("country")
+                        or participant.get("country")
+                    ),
+                    "location": str(order.get("location") or participant.get("location") or ""),
                 }
             )
     return tickets
@@ -861,6 +909,7 @@ def default_seed_data() -> dict[str, Any]:
                 "serviceFeeEtb": SERVICE_FEE_PER_TICKET_ETB,
                 "permitNumber": "NLB-ET-2026-0108",
                 "inspectionLocation": "Bole Showroom & Inspection Yard, Addis Ababa",
+                "terms": DEFAULT_LOTTERY_TERMS,
                 "requireFullSoldBeforeDraw": False,
                 "totalTickets": MAX_PARTICIPANTS_PER_LOTTERY,
                 "ticketsSold": 1842,
@@ -882,6 +931,7 @@ def default_seed_data() -> dict[str, Any]:
                 "serviceFeeEtb": SERVICE_FEE_PER_TICKET_ETB,
                 "permitNumber": "NLB-ET-2026-0114",
                 "inspectionLocation": "Kazanchis Inspection Hub, Addis Ababa",
+                "terms": DEFAULT_LOTTERY_TERMS,
                 "requireFullSoldBeforeDraw": False,
                 "totalTickets": MAX_PARTICIPANTS_PER_LOTTERY,
                 "ticketsSold": 2110,
@@ -904,6 +954,7 @@ def default_seed_data() -> dict[str, Any]:
                 "serviceFeeEtb": SERVICE_FEE_PER_TICKET_ETB,
                 "permitNumber": "NLB-ET-2026-0129",
                 "inspectionLocation": "Old Airport Gallery & Yard, Addis Ababa",
+                "terms": DEFAULT_LOTTERY_TERMS,
                 "requireFullSoldBeforeDraw": False,
                 "totalTickets": MAX_PARTICIPANTS_PER_LOTTERY,
                 "ticketsSold": 1490,
@@ -1262,28 +1313,34 @@ class DataStore:
             with self.db_path.open("r", encoding="utf-8") as fh:
                 data = json.load(fh)
         defaults = default_seed_data()
-        if "sms_receipts" not in data:
-            data["sms_receipts"] = defaults["sms_receipts"]
-        if "prizes" not in data:
-            data["prizes"] = defaults["prizes"]
-        if "draw_results" not in data:
-            data["draw_results"] = defaults["draw_results"]
-        if "participants" not in data:
-            data["participants"] = defaults["participants"]
-        if "operator_audit_logs" not in data:
-            data["operator_audit_logs"] = defaults["operator_audit_logs"]
-        if "operator_notifications" not in data:
-            data["operator_notifications"] = defaults["operator_notifications"]
-        if "customer_messages" not in data:
-            data["customer_messages"] = defaults["customer_messages"]
-        if "admin_notifications" not in data:
-            data["admin_notifications"] = defaults["admin_notifications"]
-        if "customer_notifications" not in data:
-            data["customer_notifications"] = defaults["customer_notifications"]
-        if "operator_applications" not in data:
-            data["operator_applications"] = defaults.get("operator_applications", [])
+        if not isinstance(data, dict):
+            return defaults
+        for key, default_value in defaults.items():
+            if not isinstance(data.get(key), type(default_value)):
+                data[key] = default_value
+            elif isinstance(default_value, list):
+                data[key] = [item for item in data[key] if isinstance(item, dict)]
         if not isinstance(data.get("draw_locks"), dict):
             data["draw_locks"] = {}
+        for lottery in data.get("lotteries", []):
+            if not isinstance(lottery, dict):
+                continue
+            if not isinstance(lottery.get("terms"), str) or not lottery["terms"].strip():
+                lottery["terms"] = DEFAULT_LOTTERY_TERMS
+            for field in ("permitNumber", "inspectionLocation", "location"):
+                if not isinstance(lottery.get(field), str):
+                    lottery[field] = ""
+            status = lottery.get("status")
+            if not isinstance(status, str) or not status.strip():
+                lottery["status"] = "active"
+            else:
+                lottery["status"] = status.strip().lower()
+            try:
+                configured_total = int(lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY))
+            except (TypeError, ValueError):
+                configured_total = MAX_PARTICIPANTS_PER_LOTTERY
+            lottery["totalTickets"] = min(max(1, configured_total), MAX_PARTICIPANTS_PER_LOTTERY)
+            lottery["startingTicketNumber"] = "0001"
         return data
 
     def _write(self, data: dict[str, Any]) -> None:

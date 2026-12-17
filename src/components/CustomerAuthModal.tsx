@@ -52,6 +52,19 @@ function normalizeEthioPhone(raw: string): string {
     : raw.trim();
 }
 
+const COMMON_COUNTRIES = [
+  'Ethiopia',
+  'UAE',
+  'Saudi Arabia',
+  'USA',
+  'UK',
+  'Canada',
+  'Kenya',
+  'Germany',
+  'Qatar',
+  'South Africa',
+];
+
 export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   lang,
   isOpen,
@@ -63,6 +76,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
   const [tab, setTab] = useState<AuthModalTab>(initialTab);
   const [fullName, setFullName] = useState('');
   const [location, setLocation] = useState('');
+  const [country, setCountry] = useState('Ethiopia');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [pin, setPin] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -98,11 +112,16 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
     setPinRequiredHighlight(false);
 
     const trimmedName = fullName.trim();
+    const trimmedCountry = country.trim();
     const trimmedPhone = phoneNumber.trim();
     const trimmedPin = pin.trim();
 
     if (tab === 'register' && trimmedName.length < 2) {
       setErrorMsg(t.invalidNameErr);
+      return;
+    }
+    if (tab === 'register' && trimmedCountry.length < 2) {
+      setErrorMsg(t.invalidCountryErr);
       return;
     }
     if (!isValidEthioPhone(trimmedPhone)) {
@@ -123,6 +142,7 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
           ? {
               fullName: trimmedName,
               location: location.trim(),
+              country: trimmedCountry,
               phoneNumber: normalizedPhone,
               pin: trimmedPin,
             }
@@ -332,6 +352,37 @@ export const CustomerAuthModal: React.FC<CustomerAuthModalProps> = ({
                     className="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] pl-10 pr-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
                   />
                 </div>
+              </div>
+            )}
+
+            {tab === 'register' && (
+              <div>
+                <label
+                  htmlFor="customer-auth-country"
+                  className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-zinc-300"
+                >
+                  {t.countryLabel}
+                </label>
+                <input
+                  id="customer-auth-country"
+                  type="text"
+                  required
+                  maxLength={80}
+                  autoComplete="country-name"
+                  list="customer-country-options"
+                  value={country}
+                  onChange={(e) => {
+                    setCountry(e.target.value);
+                    setErrorMsg('');
+                  }}
+                  placeholder={t.countryPlaceholder}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-zinc-700 dark:bg-[#090B0E] dark:text-white"
+                />
+                <datalist id="customer-country-options">
+                  {COMMON_COUNTRIES.map((countryOption) => (
+                    <option key={countryOption} value={countryOption} />
+                  ))}
+                </datalist>
               </div>
             )}
 

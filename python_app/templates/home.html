@@ -1,0 +1,114 @@
+{% extends "partials/customer_shell.html" %}
+
+{% block page_content %}
+{% if lang == "en" %}
+<section class="home-mockup" data-home-hero data-home-language="{{ lang }}" aria-label="Yoni Car Ekub home">
+  <div class="sr-only">
+    <p data-i18n="badge">Licensed in Ethiopia | Telebirr Verified | Audited Public Draws</p>
+    <h1 data-i18n="accessibleHeadline">Win Your Dream Car for a Small Ticket Price</h1>
+    <p data-i18n="subheadline">Participate in transparent, legally registered luxury car raffles across Ethiopia. Select your lucky ticket number, pay securely via Telebirr, and follow publicly audited draws live from Addis Ababa.</p>
+    <a data-i18n="joinNow" href="/lotteries?lang={{ lang }}">Join Now →</a>
+    <a data-i18n="watchLiveDraw" href="/live-draw?lang={{ lang }}">Watch Live Draw</a>
+  </div>
+  <img
+    class="home-mockup-art"
+    src="/static/hero-yoni.png"
+    alt=""
+    fetchpriority="high"
+  />
+
+  <a class="home-hit home-brand-hit" href="/?lang={{ lang }}" aria-label="Yoni Car Ekub home">
+    <span class="sr-only">Yoni Car Ekub — Guess, Win, Drive</span>
+  </a>
+
+  <nav class="home-mockup-nav" aria-label="Main navigation">
+    <a class="home-hit home-link-lotteries" href="/lotteries?lang={{ lang }}" aria-label="{{ t.nav.lotteries }}"></a>
+    <a class="home-hit home-link-how" href="/how-it-works?lang={{ lang }}" aria-label="{{ t.nav.howItWorks }}"></a>
+    <a class="home-hit home-link-rules" href="/rules?lang={{ lang }}" aria-label="{{ t.nav.rules }}"></a>
+    <a class="home-hit home-link-winners" href="/winners?lang={{ lang }}" aria-label="{{ t.nav.winners }}"></a>
+    <a class="home-hit home-link-dashboard" href="/dashboard?lang={{ lang }}" aria-label="{{ t.nav.dashboard }}"></a>
+  </nav>
+
+  <details class="home-language">
+    <summary class="home-hit home-language-toggle" aria-label="Choose language">
+      <span class="home-language-label" data-home-language-label>{{ lang|upper }}</span>
+    </summary>
+    <div class="home-language-options" aria-label="Available languages">
+      {% for opt in lang_options %}
+      <button type="button" data-toggle-lang="{{ opt.code }}" aria-label="{{ opt.label }}" aria-pressed="{{ 'true' if opt.code == lang else 'false' }}">
+        {{ opt.short }}
+      </button>
+      {% endfor %}
+    </div>
+  </details>
+
+  <button class="home-hit home-login" type="button" data-open-auth="login" aria-label="{{ t.nav.loginRegister }}"></button>
+  <a class="home-hit home-top-join" href="/lotteries?lang={{ lang }}" aria-label="{{ t.nav.joinNow }}"></a>
+  <a class="home-hit home-hero-join" href="/lotteries?lang={{ lang }}" aria-label="{{ t.hero.joinNow }} — view lotteries"></a>
+  <a class="home-hit home-watch-draw" href="/live-draw?lang={{ lang }}" aria-label="{{ t.hero.watchLiveDraw }}"></a>
+
+  <div class="home-mobile-controls">
+    <nav aria-label="Main navigation">
+      <a href="/?lang={{ lang }}">{{ t.nav.home }}</a>
+      <a href="/lotteries?lang={{ lang }}">{{ t.nav.lotteries }}</a>
+      <a href="/how-it-works?lang={{ lang }}">{{ t.nav.howItWorks }}</a>
+      <a href="/rules?lang={{ lang }}">{{ t.nav.rules }}</a>
+      <a href="/winners?lang={{ lang }}">{{ t.nav.winners }}</a>
+      <a href="/dashboard?lang={{ lang }}">{{ t.nav.dashboard }}</a>
+    </nav>
+    <div class="home-mobile-languages" aria-label="Choose language">
+      {% for opt in lang_options %}
+      <button type="button" data-toggle-lang="{{ opt.code }}" aria-label="{{ opt.label }}" aria-pressed="{{ 'true' if opt.code == lang else 'false' }}">{{ opt.short }}</button>
+      {% endfor %}
+    </div>
+    <div class="home-mobile-hero-copy">
+      <p class="home-hero-badge" data-i18n="badge">Licensed in Ethiopia | Telebirr Verified | Audited Public Draws</p>
+      <h2>
+        <span data-i18n="headlineBefore">Win Your</span>
+        <span class="highlight-gold" data-i18n="headlineHighlight">Dream Car</span>
+        <span data-i18n="headlineAfter">for a Small Ticket Price</span>
+      </h2>
+      <p class="home-hero-subheadline" data-i18n="subheadline">Participate in transparent, legally registered luxury car raffles across Ethiopia. Select your lucky ticket number, pay securely via Telebirr, and follow publicly audited draws live from Addis Ababa.</p>
+      <div class="home-hero-actions">
+        <a class="home-hero-primary" data-i18n="joinNow" href="/lotteries?lang={{ lang }}">Join Now →</a>
+        <a class="home-hero-secondary" data-i18n="watchLiveDraw" href="/live-draw?lang={{ lang }}">Watch Live Draw</a>
+      </div>
+    </div>
+    <div class="home-mobile-actions">
+      <button type="button" data-open-auth="login">{{ t.nav.loginRegister }}</button>
+      <a href="/lotteries?lang={{ lang }}">{{ t.nav.joinNow }} →</a>
+      <a href="/live-draw?lang={{ lang }}">{{ t.hero.watchLiveDraw }}</a>
+    </div>
+  </div>
+</section>
+{% else %}
+{% include "partials/navbar.html" %}
+<section class="home-hero home-hero-localized" data-home-hero data-home-language="{{ lang }}" aria-label="Yoni Car Ekub home">
+  <div class="home-hero-copy">
+    <p class="home-hero-badge" data-i18n="badge">Licensed in Ethiopia | Telebirr Verified | Audited Public Draws</p>
+    <h1 data-i18n="headline" aria-label="Win Your Dream Car for a Small Ticket Price">
+      <span data-i18n="headlineBefore">Win Your</span>
+      <span class="highlight-gold" data-i18n="headlineHighlight">Dream Car</span>
+      <span data-i18n="headlineAfter">for a Small Ticket Price</span>
+    </h1>
+    <p class="home-hero-subheadline" data-i18n="subheadline">
+      Participate in transparent, legally registered luxury car raffles across Ethiopia. Select your lucky ticket number, pay securely via Telebirr, and follow publicly audited draws live from Addis Ababa.
+    </p>
+    <div class="home-hero-actions">
+      <a class="home-hero-primary" data-i18n="joinNow" href="/lotteries?lang={{ lang }}">Join Now →</a>
+      <a class="home-hero-secondary" data-i18n="watchLiveDraw" href="/live-draw?lang={{ lang }}">Watch Live Draw</a>
+    </div>
+    <div class="home-hero-stats" aria-label="Ticket and payment details">
+      <div>
+        <span class="home-hero-stat-icon" aria-hidden="true">✦</span>
+        <span>Starting Ticket: <strong>2,100 ETB</strong></span>
+      </div>
+      <div>
+        <span class="home-hero-stat-icon" aria-hidden="true">◎</span>
+        <span>Payment Gateway: <strong>CBE &amp; Telebirr</strong></span>
+      </div>
+    </div>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

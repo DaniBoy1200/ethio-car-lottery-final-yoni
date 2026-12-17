@@ -25,6 +25,7 @@ import {
   formatCombinationBracket,
   formatPendingExpiryRemaining,
   isPaidOrder,
+  parseTicketNumber001To2000,
 } from '../data/lotteries';
 import { Language, TRANSLATIONS, formatCurrency } from '../i18n/translations';
 import { MemberDirectoryRound, MembersTicketHistory } from './MembersTicketHistory';
@@ -487,7 +488,7 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                                 {authT.declinedBadge}
                               </span>
                               <span>
-                                · {rej.carName} ({rej.ticketNumbers.join(', ')})
+                                · {rej.carName} ({rej.ticketNumbers.map(formatCombinationBracket).join(', ')})
                               </span>
                             </div>
                             {rej.rejectionReason && (
@@ -722,7 +723,9 @@ export const UserDashboard: React.FC<UserDashboardProps> = ({
                               key={num}
                               className="font-mono-tabular text-xs font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 rounded-md px-2.5 py-1"
                             >
-                              {showIdxPrefix ? `${ticketIdx} · ` : ''}
+                              {showIdxPrefix
+                                ? `${parseTicketNumber001To2000(ticketIdx) ?? ticketIdx} · `
+                                : ''}
                               {formatCombinationBracket(num)}
                             </span>
                           );

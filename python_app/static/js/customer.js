@@ -2,6 +2,17 @@
   var bootEl = document.getElementById('app-boot-data');
   var boot = bootEl ? JSON.parse(bootEl.textContent || '{}') : {};
   var lang = (boot.lang === 'am' || boot.lang === 'om') ? boot.lang : 'en';
+  var serverRenderedLang = lang;
+  var LANG_STORAGE_KEY = 'ethio_car_lottery_lang';
+  var isHomeHero = Boolean(document.querySelector('[data-home-hero]'));
+  if (isHomeHero) {
+    try {
+      var savedHeroLanguage = localStorage.getItem(LANG_STORAGE_KEY);
+      if (savedHeroLanguage === 'en' || savedHeroLanguage === 'am' || savedHeroLanguage === 'om') {
+        lang = savedHeroLanguage;
+      }
+    } catch (_) {}
+  }
   var currency = boot.currency || (lang === 'am' ? 'ብር' : 'ETB');
   var serviceFeePerTicket = 0;
   function speakCustomerGuide(step) {
@@ -37,16 +48,8 @@
   }
   var lotteries = Array.isArray(boot.lotteries) ? boot.lotteries : [];
   lotteries = lotteries.filter(function (lottery) {
-    var normalizedName = String(lottery.name || '')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, ' ')
-      .trim();
-    var isRemovedToyotaRound = String(lottery.id || '').toLowerCase() === 'land-cruiser-2024' ||
-      normalizedName.indexOf('toyota land cruiser 2024') === 0;
-    return normalizedName.indexOf('land cruiser') !== -1 &&
-      String(lottery.operatorEmail || '').trim().length > 0 &&
-      (lottery.status || 'active') === 'active' &&
-      !isRemovedToyotaRound;
+    return String(lottery.operatorEmail || '').trim().length > 0 &&
+      (lottery.status || 'active') === 'active';
   });
   var activeLotteryCounter = document.querySelector('[data-platform-stat="active-lotteries"]');
   if (activeLotteryCounter) {
@@ -79,11 +82,88 @@
   var pendingMap = boot.pendingCombinations || {};
   var takenTicketNumsMap = boot.takenTicketNumbers || {};
   var pendingTicketNumsMap = boot.pendingTicketNumbers || {};
-  var maxParticipantsCap = Number(boot.maxParticipants || 2400);
+  var maxParticipantsCap = Number(boot.maxParticipants || 2000);
   var TICKET_GRID_MAX = 2000;
-  var LANG_STORAGE_KEY = 'ethio_car_lottery_lang';
-  var THEME_STORAGE_KEY = 'ethio_car_lottery_theme';
   var SAVED_STORAGE_KEY = 'ethio_car_lottery_saved';
+  var homeHeroTranslations = {
+    en: {
+      badge: 'Licensed in Ethiopia | Telebirr Verified | Audited Public Draws',
+      headline: 'Win Your Dream Car for a Small Ticket Price',
+      accessibleHeadline: 'Win Your Dream Car for a Small Ticket Price',
+      headlineBefore: 'Win Your',
+      headlineHighlight: 'Dream Car',
+      headlineAfter: 'for a Small Ticket Price',
+      subheadline: 'Participate in transparent, legally registered luxury car raffles across Ethiopia. Select your lucky ticket number, pay securely via Telebirr, and follow publicly audited draws live from Addis Ababa.',
+      joinNow: 'Join Now →',
+      watchLiveDraw: 'Watch Live Draw'
+    },
+    am: {
+      badge: 'በኢትዮጵያ ፈቃድ ያለው | በቴሌብር የተረጋገጠ | ግልጽ እና ኦዲት የተደረገ ዕጣ',
+      headline: 'በትንሽ የቲኬት ዋጋ የሕልምዎን መኪና ያሸንፉ',
+      accessibleHeadline: 'በትንሽ የቲኬት ዋጋ የሕልምዎን መኪና ያሸንፉ',
+      headlineBefore: 'በትንሽ የቲኬት ዋጋ',
+      headlineHighlight: 'የሕልምዎን መኪና',
+      headlineAfter: 'ያሸንፉ',
+      subheadline: 'በመላው ኢትዮጵያ በሚካሄዱ ግልጽ እና ሕጋዊ የቅንጦት መኪና ዕጣዎች ይሳተፉ። የዕድል ቁጥርዎን ይምረጡ፣ በቴሌብር በአስተማማኝ ሁኔታ ይክፈሉ፣ እና ከአዲስ አበባ በቀጥታ የሚተላለፈውን ዕጣ ይከታተሉ።',
+      joinNow: 'አሁን ይቀላቀሉ →',
+      watchLiveDraw: 'የቀጥታ ዕጣውን ይመልከቱ'
+    },
+    om: {
+      badge: "Itoophiyaatti Hayyama Kan Qabu | Telebirr'n Kan Mirkanaa'e | Carraa Uummataa Odiitii Ta'e",
+      headline: "Gatii Tikeetii Xiqqaadhaan Konkolaataa Abjuu Keessanii Mo'adhaa",
+      accessibleHeadline: "Gatii Tikeetii Xiqqaadhaan Konkolaataa Abjuu Keessanii Mo'adhaa",
+      headlineBefore: 'Gatii Tikeetii Xiqqaadhaan',
+      headlineHighlight: 'Konkolaataa Abjuu Keessanii',
+      headlineAfter: "Mo'adhaa",
+      subheadline: "Carraa konkolaataa qananii iftoominaa fi seera-qabeessa ta'e guutuu Itoophiyaatti gaggeeffamu irratti hirmaadhaa. Lakkoofsa carraa keessanii filadhaa, karaa Telebirr nageenyaan kaffalaa, akkasumas carraa Finfinnee irraa kallattiin darbu hordofaa.",
+      joinNow: 'Amma Hirmaadhaa →',
+      watchLiveDraw: 'Carraa Kallattii Hordofaa'
+    }
+  };
+
+  function setLanguage(nextLang) {
+    if (!isHomeHero) return false;
+    var selectedLang = homeHeroTranslations[nextLang] ? nextLang : 'en';
+    var strings = homeHeroTranslations[selectedLang];
+    lang = selectedLang;
+    document.documentElement.lang = selectedLang;
+    var homeHero = document.querySelector('[data-home-hero]');
+    if (homeHero) homeHero.setAttribute('data-home-language', selectedLang);
+    var languageLabel = document.querySelector('[data-home-language-label]');
+    if (languageLabel) languageLabel.textContent = selectedLang.toUpperCase();
+
+    document.querySelectorAll('[data-i18n]').forEach(function (element) {
+      var key = element.getAttribute('data-i18n');
+      if (!key || key === 'headline' || !Object.prototype.hasOwnProperty.call(strings, key)) return;
+      element.textContent = strings[key];
+    });
+    var headline = document.querySelector('[data-i18n="headline"]');
+    if (headline) headline.setAttribute('aria-label', strings.headline);
+
+    document.querySelectorAll('[data-toggle-lang]').forEach(function (button) {
+      button.setAttribute('aria-pressed', button.getAttribute('data-toggle-lang') === selectedLang ? 'true' : 'false');
+    });
+    document.querySelectorAll('a[href*="lang="]').forEach(function (link) {
+      var url = new URL(link.getAttribute('href'), window.location.href);
+      if (url.origin !== window.location.origin || !url.searchParams.has('lang')) return;
+      url.searchParams.set('lang', selectedLang);
+      link.setAttribute('href', url.pathname + url.search + url.hash);
+    });
+    var currentUrl = new URL(window.location.href);
+    currentUrl.searchParams.set('lang', selectedLang);
+    window.history.replaceState({}, '', currentUrl.pathname + currentUrl.search + currentUrl.hash);
+
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, selectedLang);
+      document.cookie = LANG_STORAGE_KEY + '=' + selectedLang + '; path=/; max-age=31536000; SameSite=Lax';
+    } catch (_) {}
+    return true;
+  }
+  if (isHomeHero) {
+    window.setLanguage = setLanguage;
+    setLanguage(lang);
+    if (lang !== serverRenderedLang) window.location.reload();
+  }
   var memberRoundSearchInput = document.querySelector('[data-member-round-search]');
   var memberRoundSearchEmpty = document.querySelector('[data-member-round-search-empty]');
 
@@ -163,7 +243,7 @@
 
   function formatTicketNumber3(index) {
     var n = Math.max(1, Math.floor(Number(index || 1)));
-    return n < 1000 ? String(n).padStart(3, '0') : String(n);
+    return String(n).padStart(4, '0');
   }
 
   function parseTicketNumber001To2000(raw) {
@@ -190,6 +270,11 @@
 
   window.addEventListener('storage', function (e) {
     if (e.key === LANG_STORAGE_KEY && (e.newValue === 'en' || e.newValue === 'am' || e.newValue === 'om') && e.newValue !== lang) {
+      if (isHomeHero) {
+        setLanguage(e.newValue);
+        if (e.newValue !== serverRenderedLang) window.location.reload();
+        return;
+      }
       var u = new URL(window.location.href);
       u.searchParams.set('lang', e.newValue);
       window.location.href = u.toString();
@@ -199,6 +284,11 @@
   document.querySelectorAll('[data-toggle-lang]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       var nextLang = btn.getAttribute('data-toggle-lang') || 'en';
+      if (isHomeHero) {
+        setLanguage(nextLang);
+        if (nextLang !== serverRenderedLang) window.location.reload();
+        return;
+      }
       try {
         localStorage.setItem(LANG_STORAGE_KEY, nextLang);
         document.cookie = LANG_STORAGE_KEY + '=' + nextLang + '; path=/; max-age=31536000; SameSite=Lax';
@@ -288,9 +378,8 @@
     });
   });
 
-  if (boot.activeSection) {
-    var focusTargetId = boot.activeSection === 'live-draw' ? 'live-draw-stage' : boot.activeSection;
-    var focusEl = document.getElementById(focusTargetId);
+  if (boot.activeSection === 'live-draw') {
+    var focusEl = document.getElementById('live-draw-stage');
     if (focusEl) {
       window.requestAnimationFrame(function () {
         focusEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -360,26 +449,6 @@
   }
   updateCountdowns();
   setInterval(updateCountdowns, 1000);
-
-  // Dark / Light Theme Toggle
-  var themeBtn = document.getElementById('theme-toggle-btn');
-  var themeIconLight = document.getElementById('theme-icon-light');
-  var themeIconDark = document.getElementById('theme-icon-dark');
-  function syncThemeUI() {
-    var isDark = document.documentElement.classList.contains('dark');
-    if (themeIconLight) themeIconLight.classList.toggle('hidden', !isDark);
-    if (themeIconDark) themeIconDark.classList.toggle('hidden', isDark);
-  }
-  syncThemeUI();
-  if (themeBtn) {
-    themeBtn.addEventListener('click', function () {
-      var isDarkNow = document.documentElement.classList.toggle('dark');
-      try {
-        localStorage.setItem(THEME_STORAGE_KEY, isDarkNow ? 'dark' : 'light');
-      } catch (_) {}
-      syncThemeUI();
-    });
-  }
 
   // Saved Vehicles Bookmarks
   var savedIds = ['land-cruiser-2024'];
@@ -838,6 +907,7 @@
   var co = t.checkout || {};
   var step1NameInput = document.getElementById('checkout-participant-name');
   var step1PhoneInput = document.getElementById('ethio-phone');
+  var step1CountryInput = document.getElementById('checkout-country');
   var senderAccountInput = document.getElementById('sender-account-input');
   var txRefInput = document.getElementById('checkout-tx-ref');
   var agentCodeInput = document.getElementById('checkout-agent-code');
@@ -1080,7 +1150,7 @@
     }
     var remaining = getLotteryRemainingSlots(checkoutState.lottery);
     if (checkoutState.selectedTickets.length + 1 > remaining) {
-      showCheckoutError(co.capReachedErr || 'Maximum participant capacity (2,400) reached for this lottery.');
+      showCheckoutError(co.capReachedErr || 'Maximum participant capacity (2,000) reached for this lottery.');
       return;
     }
     checkoutState.selectedTickets.push(item.combination);
@@ -1636,6 +1706,7 @@
     if (suffixFilterEl) suffixFilterEl.value = 'all';
     checkoutState.participantName = cust.participantName || '';
     checkoutState.phone = cust.phoneNumber || '';
+    if (step1CountryInput) step1CountryInput.value = cust.country || 'Ethiopia';
     checkoutState.senderAccountNumber = '';
     clearAttachedReceipt();
     if (step1NameInput) step1NameInput.value = checkoutState.participantName;
@@ -1684,6 +1755,104 @@
     });
   });
 
+  var referralModal = document.getElementById('referral-modal');
+  var referralCodeInput = document.getElementById('referral-code-share-input');
+  var referralLinkOutput = document.getElementById('referral-link-output');
+  var referralModalStatus = document.getElementById('referral-modal-status');
+  var referralLabels = t.referrals || {};
+
+  function getReferralCode() {
+    return referralCodeInput
+      ? referralCodeInput.value.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32)
+      : '';
+  }
+
+  function updateReferralLink() {
+    if (!referralLinkOutput) return;
+    var code = getReferralCode();
+    if (!code) {
+      referralLinkOutput.value = '';
+      return;
+    }
+    var link = new URL('/', window.location.origin);
+    link.searchParams.set('lang', lang);
+    link.searchParams.set('ref', code);
+    referralLinkOutput.value = link.toString();
+  }
+
+  function closeReferralModal() {
+    if (referralModal) referralModal.classList.add('hidden');
+  }
+
+  document.querySelectorAll('[data-open-referral-modal]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      if (!referralModal) return;
+      if (referralCodeInput) {
+        referralCodeInput.value = initialAgentCode || (agentCodeInput ? agentCodeInput.value : '');
+      }
+      if (referralModalStatus) referralModalStatus.textContent = '';
+      updateReferralLink();
+      referralModal.classList.remove('hidden');
+      if (referralCodeInput) referralCodeInput.focus();
+    });
+  });
+
+  document.querySelectorAll('[data-close-referral-modal]').forEach(function (button) {
+    button.addEventListener('click', closeReferralModal);
+  });
+
+  if (referralCodeInput) {
+    referralCodeInput.addEventListener('input', function () {
+      referralCodeInput.value = referralCodeInput.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 32);
+      updateReferralLink();
+      if (referralModalStatus) referralModalStatus.textContent = '';
+    });
+  }
+
+  var copyReferralLinkButton = document.getElementById('copy-referral-link-btn');
+  if (copyReferralLinkButton) {
+    copyReferralLinkButton.addEventListener('click', function () {
+      updateReferralLink();
+      if (!referralLinkOutput || !referralLinkOutput.value) {
+        if (referralModalStatus) referralModalStatus.textContent = referralLabels.codeRequired || 'Enter a referral or agent code first.';
+        return;
+      }
+      function copied() {
+        if (referralModalStatus) referralModalStatus.textContent = referralLabels.linkCopied || 'Referral link copied.';
+      }
+      function copyFailed() {
+        if (referralModalStatus) referralModalStatus.textContent = referralLabels.copyFailed || 'Could not copy the referral link. Please copy it manually.';
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(referralLinkOutput.value).then(copied).catch(copyFailed);
+      } else {
+        referralLinkOutput.focus();
+        referralLinkOutput.select();
+        if (document.execCommand('copy')) copied();
+        else copyFailed();
+      }
+    });
+  }
+
+  var joinWithReferralButton = document.getElementById('join-with-referral-btn');
+  if (joinWithReferralButton) {
+    joinWithReferralButton.addEventListener('click', function () {
+      var code = getReferralCode();
+      if (!code) {
+        if (referralModalStatus) referralModalStatus.textContent = referralLabels.codeRequired || 'Enter a referral or agent code first.';
+        return;
+      }
+      initialAgentCode = code;
+      checkoutState.agentCode = code;
+      try {
+        sessionStorage.setItem('yoni_ref_code', code);
+      } catch (_) {}
+      if (agentCodeInput) agentCodeInput.value = code;
+      closeReferralModal();
+      openCheckout(lotteries[0] && lotteries[0].id);
+    });
+  }
+
   if (closeCheckoutBtn) closeCheckoutBtn.addEventListener('click', closeCheckout);
   if (togglePickerBtn) {
     togglePickerBtn.addEventListener('click', function () {
@@ -1727,7 +1896,7 @@
     showCheckoutError('');
     var remaining = getLotteryRemainingSlots(checkoutState.lottery);
     if (remaining <= 0) {
-      showCheckoutError(co.capReachedErr || 'Maximum participant capacity (2,400) reached for this lottery.');
+      showCheckoutError(co.capReachedErr || 'Maximum participant capacity (2,000) reached for this lottery.');
       return;
     }
     var maxQty = getMaxAllowedQty(checkoutState.lottery);
@@ -1758,7 +1927,7 @@
       if (qtyValue) qtyValue.textContent = '1';
       var remaining = getLotteryRemainingSlots(checkoutState.lottery);
       if (remaining <= 0) {
-        showCheckoutError(co.capReachedErr || 'Maximum participant capacity (2,400) reached for this lottery.');
+        showCheckoutError(co.capReachedErr || 'Maximum participant capacity (2,000) reached for this lottery.');
         return;
       }
       var catalog = buildTicketGridCatalog();
@@ -1904,6 +2073,12 @@
         if (step1NameInput) step1NameInput.focus();
         return;
       }
+      var cleanCountry = (step1CountryInput ? step1CountryInput.value : '').trim();
+      if (cleanCountry.length < 2) {
+        showCheckoutError((ca && ca.invalidCountryErr) || 'Please enter your Country / Region.');
+        if (step1CountryInput) step1CountryInput.focus();
+        return;
+      }
       var rawPhone = (step1PhoneInput ? step1PhoneInput.value : checkoutState.phone || '').trim();
       var cleanedPhone = rawPhone.replace(/\s+/g, '');
       if (!/^(\+251|0)[79]\d{8}$/.test(cleanedPhone)) {
@@ -1927,6 +2102,7 @@
           body: JSON.stringify({
             phoneNumber: rawPhone,
             participantName: cleanName,
+            country: cleanCountry,
           }),
         });
         var data = await res.json().catch(function () { return {}; });
@@ -2183,7 +2359,11 @@
       record.ticketIndexNumbers.some(function (tidx, i) {
         return String(tidx || '').replace(/^#/, '') !== String((record.ticketNumbers || [])[i] || '').replace(/^#/, '');
       });
-    var idxPrefix = hasDistinctIdx ? record.ticketIndexNumbers.join(', ') + ' · ' : '';
+    var idxPrefix = hasDistinctIdx
+      ? record.ticketIndexNumbers.map(function (num) {
+          return parseTicketNumber001To2000(num) || String(num);
+        }).join(', ') + ' · '
+      : '';
     setElText(
       'confirmed-tickets',
       idxPrefix + (record.ticketNumbers || []).map(formatComboDisplay).join(', ')
@@ -2302,11 +2482,11 @@
   if (confirmedDashBtn) {
     confirmedDashBtn.addEventListener('click', function () {
       closeCheckout();
-      if (boot.activeSection && boot.activeSection !== 'dashboard') {
-        window.location.href = '/?section=dashboard&lang=' + lang;
+      var dash = document.getElementById('dashboard');
+      if (dash) {
+        dash.scrollIntoView({ behavior: 'smooth' });
       } else {
-        var dash = document.getElementById('dashboard');
-        if (dash) dash.scrollIntoView({ behavior: 'smooth' });
+        window.location.href = '/dashboard?lang=' + lang;
       }
     });
   }
@@ -2319,6 +2499,16 @@
   // -------------------------------------------------------------------------
   var ldLabels = t.liveDraw || {};
   var customerStageEl = document.getElementById('live-draw-stage');
+
+  function maskWinnerName(rawName) {
+    var clean = String(rawName || '').trim();
+    if (!clean) return 'Verified Winner';
+    if (clean.indexOf('*') !== -1) return clean;
+    var parts = clean.split(/\s+/).filter(Boolean);
+    var first = parts[0] ? parts[0].charAt(0).toUpperCase() + '*****' : 'W*****';
+    var last = parts.length > 1 ? ' ' + parts[parts.length - 1].charAt(0).toUpperCase() + '.' : '';
+    return first + last;
+  }
 
   function renderLiveMatchedWinnerCard(doneData) {
     var existingLive = document.getElementById('live-matched-winner-card');
@@ -2336,13 +2526,29 @@
       return;
     }
 
-    var comboStr = '[' + doneData.round3Sequence.join(' - ') + ']';
-    var wName = doneData.participantName || 'Verified Participant';
-    var wTicketId = doneData.winningTicketId || 'TKT-00001';
-    var wPhone = doneData.maskedPhone || '+251 9** *** ***';
-    var wVehicle = doneData.vehicle || '';
-    var wRef = doneData.drawId || 'LIVE-OFFICIAL';
-    var wDate = doneData.drawDate || 'Live Draw';
+    var alreadyRendered = Array.from(grid.querySelectorAll('[data-draw-id]')).some(function (node) {
+      return node.getAttribute('data-draw-id') === String(doneData.drawId || '');
+    });
+    if (alreadyRendered) {
+      return;
+    }
+
+    var prizeWinners = Array.isArray(doneData.prizeWinners) ? doneData.prizeWinners : [];
+    var primary = prizeWinners[0] || doneData;
+    var wName = maskWinnerName(primary.maskedName || primary.participantName || doneData.participantName || 'Verified Participant');
+    var phoneDigits = String(primary.maskedPhone || doneData.maskedPhone || '').replace(/\D/g, '');
+    var localPhone =
+      phoneDigits.indexOf('251') === 0
+        ? phoneDigits.slice(3)
+        : phoneDigits.charAt(0) === '0'
+          ? phoneDigits.slice(1)
+          : phoneDigits;
+    var wPhone = localPhone.length >= 4 ? '+251 ' + localPhone.charAt(0) + '** *** ' + localPhone.slice(-3) : (primary.maskedPhone || doneData.maskedPhone || '+251 9** *** ***');
+    var wRegion = primary.region || primary.location || doneData.region || doneData.location || doneData.winnerCity || 'Addis Ababa';
+    var wCountry = primary.country || doneData.country || '';
+    var wtLabels = t.winners || {};
+    var wTicket = primary.ticketNumber || doneData.winningCombinationDisplay || doneData.winningCombination || '';
+    var wPrizeVal = primary.prizeValueEtb != null ? formatCurrency(primary.prizeValueEtb) : '';
     var matchedBadge = ldLabels.matchedHeadline || 'REGISTERED TICKET MATCHED!';
     var initials =
       wName
@@ -2355,6 +2561,7 @@
 
     var card = document.createElement('article');
     card.id = 'live-matched-winner-card';
+    card.setAttribute('data-draw-id', String(doneData.drawId || ''));
     card.className =
       'rounded-xl border-2 border-amber-400/70 bg-gradient-to-b from-amber-500/10 via-white to-white dark:via-[#11151B] dark:to-[#11151B] p-6 flex flex-col justify-between shadow-lg';
 
@@ -2389,64 +2596,32 @@
     topWrap.appendChild(headerRow);
 
     var detailsBox = document.createElement('div');
-    detailsBox.className = 'space-y-3 border-t border-slate-100 dark:border-zinc-800/80 pt-4';
+    detailsBox.className = 'space-y-2 border-t border-slate-100 dark:border-zinc-800/80 pt-4 text-xs';
 
-    var vehicleBox = document.createElement('div');
-    var vehicleLbl = document.createElement('span');
-    vehicleLbl.className = 'block text-xs text-slate-500 dark:text-zinc-400';
-    vehicleLbl.textContent = (t.winners && t.winners.vehicleWon) || 'Vehicle Won';
-    var vehicleVal = document.createElement('span');
-    vehicleVal.className = 'font-display text-base font-semibold text-slate-900 dark:text-white';
-    vehicleVal.textContent = wVehicle;
-    vehicleBox.appendChild(vehicleLbl);
-    vehicleBox.appendChild(vehicleVal);
-    detailsBox.appendChild(vehicleBox);
+    var vehicleEl = document.createElement('p');
+    vehicleEl.className = 'font-display text-base font-semibold text-slate-900 dark:text-white';
+    vehicleEl.textContent = doneData.vehicle || primary.prizeTitle || '';
+    detailsBox.appendChild(vehicleEl);
 
-    var metaRow = document.createElement('div');
-    metaRow.className = 'flex items-center justify-between text-xs gap-2';
+    var metaEl = document.createElement('p');
+    metaEl.className = 'font-mono-tabular text-slate-600 dark:text-zinc-300';
+    metaEl.textContent = (wtLabels.colDrawId || 'Draw ID') + ': ' + doneData.drawId + (wTicket ? ' · ' + formatComboDisplay(wTicket) : '');
+    detailsBox.appendChild(metaEl);
 
-    var ticketCol = document.createElement('div');
-    var ticketLbl = document.createElement('span');
-    ticketLbl.className = 'block text-slate-500 dark:text-zinc-500';
-    ticketLbl.textContent = (t.winners && t.winners.winningTicket) || 'Winning Ticket';
-    var comboVal = document.createElement('span');
-    comboVal.className = 'font-mono-tabular text-sm font-bold text-emerald-600 dark:text-emerald-400';
-    comboVal.textContent = comboStr;
-    var ticketIdVal = document.createElement('span');
-    ticketIdVal.className = 'block font-mono-tabular text-[11px] text-amber-600 dark:text-amber-400 mt-0.5';
-    ticketIdVal.textContent = wTicketId;
-    ticketCol.appendChild(ticketLbl);
-    ticketCol.appendChild(comboVal);
-    ticketCol.appendChild(ticketIdVal);
+    var regionEl = document.createElement('p');
+    regionEl.className = 'text-slate-600 dark:text-zinc-300';
+    regionEl.textContent = (wtLabels.regionLabel || 'Region') + ': ' + ([wRegion, wCountry].filter(Boolean).join(' · ') || 'Addis Ababa');
+    detailsBox.appendChild(regionEl);
 
-    var dateCol = document.createElement('div');
-    dateCol.className = 'text-right';
-    var dateLbl = document.createElement('span');
-    dateLbl.className = 'block text-slate-500 dark:text-zinc-500';
-    dateLbl.textContent = (t.winners && t.winners.drawDate) || 'Draw Date';
-    var dateVal = document.createElement('span');
-    dateVal.className = 'text-slate-700 dark:text-zinc-300 font-medium';
-    dateVal.textContent = wDate;
-    dateCol.appendChild(dateLbl);
-    dateCol.appendChild(dateVal);
+    if (wPrizeVal) {
+      var prizeValEl = document.createElement('p');
+      prizeValEl.className = 'font-mono-tabular font-semibold text-amber-700 dark:text-amber-300';
+      prizeValEl.textContent = (wtLabels.prizeValueLabel || 'Prize Value') + ': ' + wPrizeVal;
+      detailsBox.appendChild(prizeValEl);
+    }
 
-    metaRow.appendChild(ticketCol);
-    metaRow.appendChild(dateCol);
-    detailsBox.appendChild(metaRow);
     topWrap.appendChild(detailsBox);
     card.appendChild(topWrap);
-
-    var footerRow = document.createElement('div');
-    footerRow.className =
-      'mt-5 pt-3 border-t border-slate-100 dark:border-zinc-800/80 flex items-center justify-between text-xs text-amber-600 dark:text-amber-400 font-semibold';
-    var footerTicket = document.createElement('span');
-    footerTicket.textContent = wTicketId;
-    var footerRef = document.createElement('span');
-    footerRef.className = 'font-mono-tabular';
-    footerRef.textContent = wRef;
-    footerRow.appendChild(footerTicket);
-    footerRow.appendChild(footerRef);
-    card.appendChild(footerRow);
 
     grid.insertBefore(card, grid.firstChild);
   }
@@ -2542,6 +2717,8 @@
   var authSwitchCta = document.getElementById('auth-switch-cta');
   var authFullNameWrap = document.getElementById('auth-fullname-wrap');
   var authFullNameInput = document.getElementById('customer-auth-fullname');
+  var authCountryWrap = document.getElementById('auth-country-wrap');
+  var authCountryInput = document.getElementById('customer-auth-country');
   var authLocationWrap = document.getElementById('auth-location-wrap');
   var authLocationInput = document.getElementById('customer-auth-location');
   var authPhoneInput = document.getElementById('customer-auth-phone');
@@ -2623,6 +2800,8 @@
     }
     if (authFullNameWrap) authFullNameWrap.classList.toggle('hidden', !isReg);
     if (authFullNameInput) authFullNameInput.required = isReg;
+    if (authCountryWrap) authCountryWrap.classList.toggle('hidden', !isReg);
+    if (authCountryInput) authCountryInput.required = isReg;
     if (authLocationWrap) authLocationWrap.classList.toggle('hidden', !isReg);
     if (authPinInput) authPinInput.required = true;
     if (authPinHint) authPinHint.classList.toggle('hidden', !isReg);
@@ -2851,7 +3030,7 @@
           rHead.className = 'flex items-center justify-between gap-2 text-xs';
           var rId = document.createElement('span');
           rId.className = 'font-mono-tabular font-bold text-red-700 dark:text-red-300';
-          rId.textContent = String(ro.id || '') + ' · ' + (Array.isArray(ro.ticketNumbers) ? ro.ticketNumbers.map(function (n) { return '#' + String(n); }).join(', ') : '');
+          rId.textContent = String(ro.id || '') + ' · ' + (Array.isArray(ro.ticketNumbers) ? ro.ticketNumbers.map(function (n) { return '#' + formatComboDisplay(n).replace(/^#/, ''); }).join(', ') : '');
           var rStatus = document.createElement('span');
           rStatus.className = 'rounded border border-red-500/40 bg-red-500/10 px-1.5 py-0.5 text-[10px] font-bold text-red-700 dark:text-red-300';
           rStatus.textContent = ro.status === 'FAILED' ? (ca.declinedBadge || 'Declined') : String(ro.status || (ca.declinedBadge || 'Declined'));
@@ -3249,11 +3428,17 @@
       e.preventDefault();
       showAuthError('', null);
       var nameVal = (authFullNameInput ? authFullNameInput.value : '').trim();
+      var countryVal = (authCountryInput ? authCountryInput.value : '').trim();
       var phoneVal = (authPhoneInput ? authPhoneInput.value : '').trim();
       var pinVal = (authPinInput ? authPinInput.value : '').trim();
 
       if (authTab === 'register' && nameVal.length < 2) {
         showAuthError(ca.invalidNameErr || 'Please enter your full name (at least 2 characters).', null);
+        return;
+      }
+      if (authTab === 'register' && countryVal.length < 2) {
+        showAuthError(ca.invalidCountryErr || 'Please enter your Country / Region.', null);
+        if (authCountryInput) authCountryInput.focus();
         return;
       }
       if (!isValidEthioMobile(phoneVal)) {
@@ -3279,6 +3464,7 @@
           ? {
               fullName: nameVal,
               location: authLocationInput ? authLocationInput.value.trim() : '',
+              country: countryVal,
               phoneNumber: normalizedPhone,
               pin: pinVal,
             }

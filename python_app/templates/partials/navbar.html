@@ -1,7 +1,7 @@
 {% from "partials/icons.html" import icon %}
 {% set is_cust_authed = customer_session and customer_session.authenticated and customer_session.customer %}
 <header class="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-zinc-800/80 bg-white/95 dark:bg-[#090B0E]/95 backdrop-blur-md">
-  <div class="h-[2px] w-full bg-gradient-to-r from-emerald-600 via-amber-500 to-red-600" aria-hidden="true"></div>
+  <div class="h-[2px] w-full bg-gradient-to-r from-[#B45309] via-[#F59E0B] to-[#FACC15]" aria-hidden="true"></div>
   <div class="nav-header-inner mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8 h-16">
     <div class="nav-brand flex items-center gap-3 shrink-0">
       {% if active_section %}
@@ -28,20 +28,23 @@
       </a>
     </div>
 
-    <nav class="hidden lg:flex items-center gap-5 text-sm font-medium text-slate-600 dark:text-zinc-300">
+    <nav class="hidden lg:flex items-center gap-3.5 xl:gap-5 text-xs xl:text-sm font-medium text-slate-600 dark:text-zinc-300">
       {% set nav_links = [
-        ('lotteries', t.nav.lotteries),
-        ('how-it-works', t.nav.howItWorks),
-        ('rules', t.nav.rules),
-        ('winners', t.nav.winners),
-        ('dashboard', t.nav.dashboard),
+        ('lotteries', t.nav.lotteries, '/lotteries?lang=' ~ lang),
+        ('how-it-works', t.nav.howItWorks, '/how-it-works?lang=' ~ lang),
+        ('rules', t.nav.rules, '/rules?lang=' ~ lang),
+        ('winners', t.nav.winners, '/winners?lang=' ~ lang),
+        ('dashboard', t.nav.dashboard, '/dashboard?lang=' ~ lang),
       ] %}
-      {% for sec_id, sec_label in nav_links %}
+      <a
+        href="/?lang={{ lang }}"
+        class="transition-colors whitespace-nowrap shrink-0 py-1 border-b {{ 'text-amber-700 dark:text-amber-300 border-amber-500 dark:border-amber-400 font-semibold' if not active_section else 'border-transparent hover:text-slate-900 dark:hover:text-white hover:border-amber-400' }}"
+      >{{ t.nav.home }}</a>
+      {% for sec_id, sec_label, sec_href in nav_links %}
         {% set is_nav_active = (active_section == sec_id) or (sec_id == 'winners' and active_section == 'live-draw') %}
         <a
-          href="/?section={{ sec_id }}&lang={{ lang }}"
-          data-nav-section="{{ sec_id }}"
-          class="transition-colors whitespace-nowrap shrink-0 py-1 border-b {{ 'text-emerald-600 dark:text-emerald-400 border-emerald-500 font-semibold' if is_nav_active else 'border-transparent hover:text-slate-900 dark:hover:text-white hover:border-emerald-500' }}"
+          href="{{ sec_href }}"
+          class="transition-colors whitespace-nowrap shrink-0 py-1 border-b {{ 'text-amber-700 dark:text-amber-300 border-amber-500 dark:border-amber-400 font-semibold' if is_nav_active else 'border-transparent hover:text-slate-900 dark:hover:text-white hover:border-amber-400' }}"
         >
           {{ sec_label }}
         </a>
@@ -57,6 +60,7 @@
         {{ icon('globe', 'h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 ml-1.5 mr-0.5 hidden sm:block') }}
         {% for opt in lang_options %}
           {% set is_lang_active = opt.code == lang %}
+          {% if not loop.first %}<span aria-hidden="true" class="px-0.5 text-zinc-600">|</span>{% endif %}
           <button
             type="button"
             data-toggle-lang="{{ opt.code }}"
@@ -149,10 +153,10 @@
         <span>{{ t.nav.backBtn }}</span>
       </a>
     {% endif %}
-    {% for sec_id, sec_label in nav_links %}
+    <a href="/?lang={{ lang }}" class="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800/70">{{ t.nav.home }}</a>
+    {% for sec_id, sec_label, sec_href in nav_links %}
       <a
-        href="/?section={{ sec_id }}&lang={{ lang }}"
-        data-nav-section="{{ sec_id }}"
+        href="{{ sec_href }}"
         class="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800/70"
       >
         {{ sec_label }}

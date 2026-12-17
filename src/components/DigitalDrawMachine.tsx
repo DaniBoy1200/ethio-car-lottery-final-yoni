@@ -1,10 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { AuditRecord, PrizeRecord, RecentWinner } from '../data/lotteries';
 
 export interface LockedDrawParticipant {
   ticketId: string;
+  ticketNumber: string;
   combination: string;
   participantName: string;
   maskedPhone: string;
+  country: string;
+  location: string;
 }
 
 export interface LockedDrawPool {
@@ -24,15 +28,63 @@ export interface LiveDrawResult {
   drawTimestamp: string;
   winningCombination: string;
   winningTicketId: string;
+  country: string;
   participantName: string;
   phoneNumber: string;
   maskedPhone: string;
+  location: string;
   winnerCity: string;
   winnerImage: string;
   lockedParticipantCount: number;
   actorEmail: string;
   verificationHash?: string;
   round3Sequence?: [number, number, number, number];
+  drawAttempts: DrawAttemptResult[];
+  prizeWinners: PrizeWinnerResult[];
+  roundResults: DrawAttemptResult[];
+  winnerRecord?: RecentWinner;
+  winnerRecords?: RecentWinner[];
+  auditRecord?: AuditRecord;
+  auditRecords?: AuditRecord[];
+  prizeRecord?: PrizeRecord;
+  prizeRecords?: PrizeRecord[];
+}
+
+export interface DrawAttemptResult {
+  attemptNumber: number;
+  place: number;
+  prizeTier: string;
+  prizeTierAm: string;
+  sequence: [number, number, number, number];
+  ticketNumber: string;
+  outcomeStatus: 'UNREGISTERED_REDRAW' | 'REGISTERED_MATCH';
+  redrawReason?: string;
+  winningTicketId?: string;
+  participantName?: string;
+  maskedPhone?: string;
+  country?: string;
+}
+
+export interface PrizeWinnerResult {
+  place: number;
+  prizeTier: string;
+  prizeTierAm: string;
+  prizeTitle: string;
+  prizeTitleAm: string;
+  prizeValueEtb: number;
+  ticketNumber: string;
+  winningTicketId: string;
+  participantName: string;
+  maskedPhone: string;
+  country: string;
+  location?: string;
+  sequence: [number, number, number, number];
+}
+
+function formatWinnerPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  const local = digits.startsWith('251') ? digits.slice(3) : digits.startsWith('0') ? digits.slice(1) : digits;
+  return local.length >= 4 ? `+251 ${local[0]}** *** ${local.slice(-3)}` : '+251 9** *** ***';
 }
 
 interface DigitalDrawMachineProps {
@@ -47,20 +99,19 @@ interface DigitalDrawMachineProps {
   onSendSms: (lockId: string, ticketId: string) => Promise<void>;
 }
 
-const spinDurationPerReel = 1250;
-
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 function downloadParticipants(pool: LockedDrawPool) {
   const rows = [
-    ['Ticket ID', 'Participant', 'Phone', 'Ticket Number'],
+    ['Ticket ID', 'Participant', 'Phone', 'Country / Region', 'Ticket Number'],
     ...pool.participants.map((person) => [
       person.ticketId,
       person.participantName,
       person.maskedPhone,
-      person.combination,
+      person.country || '',
+      person.ticketNumber || person.combination,
     ]),
   ];
   const csv = rows
@@ -77,10 +128,7 @@ function downloadParticipants(pool: LockedDrawPool) {
 export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
   lotteryId,
   vehicle,
-  image,
   onLock,
-  winnerCity,
-  observer,
   onDraw,
   onBackup,
   onSendSms,
@@ -96,6 +144,7 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
   const [showWinner, setShowWinner] = useState(false);
   const [backupUsed, setBackupUsed] = useState(false);
   const [smsSent, setSmsSent] = useState(false);
+  const [drawStatus, setDrawStatus] = useState('');
   const audioContextRef = useRef<AudioContext | null>(null);
 
   useEffect(() => {
@@ -106,6 +155,7 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
     setShowWinner(false);
     setBackupUsed(false);
     setSmsSent(false);
+    setDrawStatus('');
     setError('');
   }, [lotteryId]);
 
@@ -170,41 +220,58 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
   };
 
   const animateWinner = async (winner: LiveDrawResult) => {
-    const raw = winner.winningCombination.replace(/[^\d]/g, '');
-    const finalDigits =
-      winner.round3Sequence?.length === 4
-        ? winner.round3Sequence
-        : (raw.slice(-4).split('').map(Number) as [number, number, number, number]);
-    if (finalDigits.length !== 4) throw new Error('The server returned an invalid winning ticket number.');
+    if (winner.prizeWinners?.length !== 3 || !winner.drawAttempts?.length) {
+      throw new Error('The server returned an incomplete three-prize digit draw.');
+    }
     setShowWinner(false);
-    setDigits([0, 0, 0, 0]);
     setLockedReels(0);
     const { context, oscillator } = await playSounds();
-    let ticking = true;
-    let stoppedReels = 0;
-    let tick = 0;
-    const interval = window.setInterval(() => {
-      if (!ticking) return;
-      tick = (tick + 1) % 10;
-      setDigits((current) =>
-        current.map((_, index) =>
-          index >= stoppedReels ? (tick + index * 3) % 10 : current[index]
-        ) as [number, number, number, number]
+    const revealOrder = [3, 2, 1, 0];
+    for (const prizeWinner of winner.prizeWinners) {
+      const tierAttempts = winner.drawAttempts.filter(
+        (attempt) => attempt.place === prizeWinner.place
       );
-    }, 55);
+      const rejectedAttempts = tierAttempts.filter(
+        (attempt) => attempt.outcomeStatus !== 'REGISTERED_MATCH'
+      );
+      for (let start = 0; start < rejectedAttempts.length; start += 25) {
+        const rejected = rejectedAttempts[Math.min(start + 24, rejectedAttempts.length - 1)];
+        setDigits(rejected.sequence);
+        setLockedReels(0);
+        setDrawStatus(
+          (rejected.redrawReason === 'already_won'
+            ? `Ticket already won · drawing again · #${rejected.ticketNumber}`
+            : `ቁጥሩ አልተቆረጠም (Number not sold) — እንደገና እየተሽከረከረ ነው... · ` +
+              `ይህ ቁጥር አልተቆረጠም — ሌላ ዕድል እንደ አዲስ ይወጣል · #${rejected.ticketNumber}`)
+        );
+        await wait(20);
+      }
 
-    for (let reel = 0; reel < 4; reel += 1) {
-      await wait(spinDurationPerReel);
-      setDigits((current) => {
-        const next = [...current] as [number, number, number, number];
-        next[reel] = finalDigits[reel];
-        return next;
-      });
-      setLockedReels(reel + 1);
-      stoppedReels = reel + 1;
+      setDigits([0, 0, 0, 0]);
+      setLockedReels(0);
+      setDrawStatus(`${prizeWinner.prizeTier} · ${prizeWinner.prizeTitle}`);
+      for (let index = 0; index < revealOrder.length; index += 1) {
+        const digitIndex = revealOrder[index];
+        for (let tick = 0; tick < 4; tick += 1) {
+          setDigits((current) => {
+            const next = [...current] as [number, number, number, number];
+            next[digitIndex] = Math.floor(Math.random() * 10);
+            return next;
+          });
+          await wait(35);
+        }
+        setDigits((current) => {
+          const next = [...current] as [number, number, number, number];
+          next[digitIndex] = prizeWinner.sequence[digitIndex];
+          return next;
+        });
+        setLockedReels(index + 1);
+      }
+      setDrawStatus(
+        `${prizeWinner.prizeTier} / ${prizeWinner.prizeTierAm} · ${prizeWinner.prizeTitle} / ${prizeWinner.prizeTitleAm} · ` +
+          `${prizeWinner.participantName} · #${prizeWinner.ticketNumber}`
+      );
     }
-    ticking = false;
-    window.clearInterval(interval);
     oscillator?.stop();
     playChime(context);
     if (context) {
@@ -213,7 +280,94 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
         if (audioContextRef.current === context) audioContextRef.current = null;
       }, 600);
     }
+    setDrawStatus(`Three distinct prize winners · ${winner.drawAttempts.length.toLocaleString()} recorded attempts`);
     setResult(winner);
+    setShowWinner(true);
+  };
+
+  const animateBackupWinner = async (response: LiveDrawResult) => {
+    const digitsOnly = response.winningCombination.replace(/\D/g, '');
+    if (!/^\d{1,4}$/.test(digitsOnly)) {
+      throw new Error('The server returned an invalid backup ticket number.');
+    }
+    const ticketNumber = digitsOnly.padStart(4, '0');
+    const sequence = ticketNumber.split('').map(Number) as [number, number, number, number];
+    const participant = pool?.participants.find(
+      (item) => item.ticketId === response.winningTicketId
+    );
+    const participantName = response.participantName || participant?.participantName || 'Winner';
+    const maskedPhone = response.maskedPhone || participant?.maskedPhone || '';
+    const country = response.country || participant?.country || '';
+    const backupResult: LiveDrawResult = {
+      ...response,
+      winningCombination: ticketNumber,
+      participantName,
+      maskedPhone,
+      country,
+      drawAttempts: [
+        {
+          attemptNumber: 1,
+          place: 3,
+          prizeTier: 'Backup winner',
+          prizeTierAm: 'ተጠባባቂ አሸናፊ',
+          sequence,
+          ticketNumber,
+          outcomeStatus: 'REGISTERED_MATCH',
+          winningTicketId: response.winningTicketId,
+          participantName,
+          maskedPhone,
+          country,
+        },
+      ],
+      prizeWinners: [
+        {
+          place: 3,
+          prizeTier: 'Backup winner',
+          prizeTierAm: 'ተጠባቂ አሸናፊ',
+          prizeTitle: 'Backup selection',
+          prizeTitleAm: 'ተጠባቂ ምርጫ',
+          prizeValueEtb: 0,
+          ticketNumber,
+          winningTicketId: response.winningTicketId,
+          participantName,
+          maskedPhone,
+          country,
+          sequence,
+        },
+      ],
+      roundResults: [],
+    };
+
+    setShowWinner(false);
+    setDigits([0, 0, 0, 0]);
+    setLockedReels(0);
+    const { context, oscillator } = await playSounds();
+    for (const digitIndex of [3, 2, 1, 0]) {
+      for (let tick = 0; tick < 4; tick += 1) {
+        setDigits((current) => {
+          const next = [...current] as [number, number, number, number];
+          next[digitIndex] = Math.floor(Math.random() * 10);
+          return next;
+        });
+        await wait(35);
+      }
+      setDigits((current) => {
+        const next = [...current] as [number, number, number, number];
+        next[digitIndex] = sequence[digitIndex];
+        return next;
+      });
+      setLockedReels((current) => current + 1);
+    }
+    oscillator?.stop();
+    playChime(context);
+    if (context) {
+      window.setTimeout(() => {
+        void context.close();
+        if (audioContextRef.current === context) audioContextRef.current = null;
+      }, 600);
+    }
+    setDrawStatus(`Backup winner · ${participantName} · #${ticketNumber}`);
+    setResult(backupResult);
     setShowWinner(true);
   };
 
@@ -236,9 +390,8 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
     setBusy(true);
     setError('');
     try {
-      const winner = await onBackup(pool.lockId);
-      setShowWinner(false);
-      await animateWinner(winner);
+      const backup = await onBackup(pool.lockId);
+      await animateBackupWinner(backup);
       setBackupUsed(true);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Unable to select a backup winner.');
@@ -247,7 +400,12 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
     }
   };
 
-  const winnerPhone = result?.phoneNumber || '';
+  const placeLabels = [
+    'የሺህ ቤት (1000s)',
+    'የመቶ ቤት (100s)',
+    'የአስር ቤት (10s)',
+    'የአንድ ቤት (1s)',
+  ];
   const sendWinnerSms = async () => {
     if (!pool || !result || busy || smsSent) return;
     setBusy(true);
@@ -267,7 +425,7 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-widest text-amber-400">
-            Digital Draw Engine · 1-Spin Grand Draw
+            Digit-by-Digit Draw · Three Prize Tiers
           </p>
           <h3 className="mt-1 font-display text-2xl font-black">{vehicle}</h3>
         </div>
@@ -281,7 +439,7 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
           <div
             key={index}
             className={`rounded-2xl border p-4 text-center shadow-[0_0_24px_rgba(16,185,129,0.12)] ${
-              index < lockedReels
+              index >= 4 - lockedReels && lockedReels > 0
                 ? 'border-amber-400 bg-amber-500/10 text-amber-300'
                 : busy
                   ? 'border-emerald-400 bg-emerald-950/30 text-emerald-300'
@@ -289,7 +447,7 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
             }`}
           >
             <span className="block text-[10px] uppercase tracking-widest text-zinc-500">
-              Reel {index + 1}
+              {placeLabels[index]}
             </span>
             <span className="font-mono-tabular text-6xl font-black tabular-nums sm:text-7xl">
               {digit}
@@ -317,8 +475,13 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
             Celebration chime
           </label>
         </div>
-        <span className="text-xs text-zinc-400">1st digit → 2nd digit → 3rd digit → 4th digit</span>
+        <span className="text-xs text-zinc-400">Reveal order: Units → Tens → Hundreds → Thousands</span>
       </div>
+      {drawStatus && (
+        <p role="status" aria-live="polite" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm font-semibold text-amber-200">
+          {drawStatus}
+        </p>
+      )}
 
       {!pool ? (
         <button
@@ -355,7 +518,8 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
                   <th className="p-2">Ticket ID</th>
                   <th className="p-2">Participant</th>
                   <th className="p-2">Phone</th>
-                  <th className="p-2">Number</th>
+                  <th className="p-2">Country / Region</th>
+                  <th className="p-2">Ticket Number</th>
                 </tr>
               </thead>
               <tbody>
@@ -364,7 +528,8 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
                     <td className="p-2 font-mono">{person.ticketId}</td>
                     <td className="p-2">{person.participantName}</td>
                     <td className="p-2">{person.maskedPhone}</td>
-                    <td className="p-2 font-mono">{person.combination}</td>
+                    <td className="p-2">{person.country || '—'}</td>
+                    <td className="p-2 font-mono">{person.ticketNumber || person.combination}</td>
                   </tr>
                 ))}
               </tbody>
@@ -401,72 +566,71 @@ export const DigitalDrawMachine: React.FC<DigitalDrawMachineProps> = ({
               <h2 id="official-winner-title" style={{ fontSize: 'clamp(1.5rem, 4vw, 3rem)' }} className="font-display font-black text-amber-300">
                 OFFICIAL WINNER / ኦፊሴላዊ አሸናፊ
               </h2>
-              <span className="font-mono text-sm text-amber-200">{result.drawId}</span>
             </header>
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_2fr]">
-              {result.winnerImage || image ? (
-                <img
-                  src={result.winnerImage || image}
-                  alt={result.vehicle}
-                  className="max-h-80 w-full rounded-2xl border border-amber-400/40 object-cover"
-                />
-              ) : null}
-              <div className="space-y-5">
-                <div>
-                  <p className="text-xs uppercase tracking-widest text-zinc-400">Winner's Full Name</p>
-                  <p style={{ fontSize: 'clamp(2rem, 5.5vw, 4.5rem)', overflowWrap: 'anywhere' }} className="mt-1 font-display font-black text-white">
-                    {result.participantName}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs uppercase tracking-widest text-zinc-400">Winning Ticket</p>
-                  <p style={{ fontSize: 'clamp(2.5rem, 8vw, 6rem)' }} className="mt-1 font-mono font-black text-amber-300">
-                    {result.winningCombination}
-                  </p>
-                  <p className="mt-1 font-mono text-2xl font-bold text-emerald-300">
-                    {result.winningTicketId}
-                  </p>
-                </div>
-                <p className="text-lg font-semibold text-white">{result.winnerCity}</p>
-                <p className="font-display text-xl text-white">{result.vehicle}</p>
-                <div className="rounded-xl border border-zinc-700 bg-black/20 p-4">
-                  <p className="text-xs text-zinc-400">Winner phone · operator view</p>
-                  <p className="mt-1 font-mono text-xl font-bold text-white">{winnerPhone}</p>
-                </div>
-                <div className="flex flex-wrap gap-3">
-                  <a
-                    href={`tel:${winnerPhone.replace(/[^\d+]/g, '')}`}
-                    className="rounded-xl bg-emerald-500 px-5 py-3 font-bold text-zinc-950"
-                  >
-                    Call Winner Live
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => void sendWinnerSms()}
-                    disabled={busy || smsSent}
-                    className="rounded-xl border border-zinc-600 px-5 py-3 font-bold text-white disabled:opacity-50"
-                  >
-                    {smsSent ? 'Winner SMS Sent' : 'Send Winner SMS'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || backupUsed}
-                    onClick={() => void chooseBackup()}
-                    className="rounded-xl border border-amber-400/60 px-5 py-3 font-bold text-amber-200 disabled:opacity-50"
-                  >
-                    Draw Backup Winner
-                  </button>
-                </div>
-                {error && (
-                  <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
-                    {error}
-                  </p>
-                )}
-              </div>
+            <div className="grid gap-4 md:grid-cols-3">
+              {result.prizeWinners.map((prizeWinner) => (
+                <article key={prizeWinner.place} className="space-y-3 rounded-xl border border-amber-400/40 bg-amber-500/10 p-4">
+                  <p className="font-bold text-amber-200">{prizeWinner.prizeTierAm || prizeWinner.prizeTier}</p>
+                  <div>
+                    <p className="text-xs text-zinc-400">Full Name &amp; Father's Name</p>
+                    <p className="mt-1 font-display text-lg font-bold text-white">{prizeWinner.participantName}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-zinc-400">Masked phone</p>
+                    <p className="mt-1 font-mono text-sm text-zinc-200">{formatWinnerPhone(prizeWinner.maskedPhone)}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs text-zinc-400">Country / Location</p>
+                    <p className="mt-1 text-sm text-zinc-200">
+                      {[prizeWinner.country, prizeWinner.location].filter(Boolean).join(' · ') || 'Not provided'}
+                    </p>
+                  </div>
+                </article>
+              ))}
             </div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => void sendWinnerSms()}
+                disabled={busy || smsSent}
+                className="rounded-xl border border-zinc-600 px-5 py-3 font-bold text-white disabled:opacity-50"
+              >
+                {smsSent ? 'Winner SMS Sent' : 'Send Winner SMS'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || backupUsed}
+                onClick={() => void chooseBackup()}
+                className="rounded-xl border border-amber-400/60 px-5 py-3 font-bold text-amber-200 disabled:opacity-50"
+              >
+                Draw Backup Winner
+              </button>
+            </div>
+            {error && (
+              <p role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-200">
+                {error}
+              </p>
+            )}
             <footer className="border-t border-amber-400/20 pt-3 text-xs text-zinc-400">
-              Locked tickets: {result.lockedParticipantCount.toLocaleString()} · Drawn: {result.drawTimestamp} · Operator/admin: {result.actorEmail} · Witness: {observer} · {winnerCity}
+              {result.drawAttempts.length.toLocaleString()} attempts logged
             </footer>
+            <details className="rounded-lg border border-zinc-700 bg-black/20">
+              <summary className="cursor-pointer p-3 text-sm font-semibold text-zinc-200">
+                Complete roll history ({result.drawAttempts.length.toLocaleString()} attempts)
+              </summary>
+              <ol className="max-h-64 overflow-auto border-t border-zinc-700 p-3 font-mono text-xs text-zinc-300">
+                {result.drawAttempts.map((attempt) => (
+                  <li key={attempt.attemptNumber}>
+                    #{attempt.attemptNumber} · {attempt.prizeTier} · {attempt.ticketNumber} ·{' '}
+                    {attempt.outcomeStatus === 'REGISTERED_MATCH'
+                      ? `WINNER · ${attempt.participantName || 'SOLD TICKET'}`
+                      : attempt.redrawReason === 'already_won'
+                        ? 'ALREADY WON · REDRAW'
+                        : 'NOT SOLD · REDRAW'}
+                  </li>
+                ))}
+              </ol>
+            </details>
             <button
               type="button"
               onClick={() => setShowWinner(false)}

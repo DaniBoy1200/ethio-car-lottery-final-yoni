@@ -28,6 +28,7 @@ import {
 import {
   AuditRecord,
   CarLottery,
+  DEFAULT_LOTTERY_TERMS,
   DrawRoundResultRecord,
   MAX_PARTICIPANTS_PER_LOTTERY,
   OperatorAuditLogEntry,
@@ -44,6 +45,7 @@ import {
   formatPendingExpiryRemaining,
   isPaidOrder,
   parseMarketValueInput,
+  parseTicketNumber001To2000,
 } from '../data/lotteries';
 import { LANG_OPTIONS, Language, TRANSLATIONS, formatCurrency } from '../i18n/translations';
 import yoniLogo from '../assets/images/yoni-car-raffle-logo.png';
@@ -179,12 +181,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   const [newMarketValue, setNewMarketValue] = useState('');
   const [newTicketPrice, setNewTicketPrice] = useState('');
   const [newTotalTickets, setNewTotalTickets] = useState('');
-  const [newPermitNumber, setNewPermitNumber] = useState('');
-  const [newInspectionLocation, setNewInspectionLocation] = useState('');
   const [newRequireFullSold, setNewRequireFullSold] = useState(false);
   const [newDrawDate, setNewDrawDate] = useState('');
   const [newSpecs, setNewSpecs] = useState('');
-  const [newLocation, setNewLocation] = useState('');
   const [createError, setCreateError] = useState('');
 
   const [editingLottery, setEditingLottery] = useState<CarLottery | null>(null);
@@ -193,8 +192,6 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   const [editOperatorEmail, setEditOperatorEmail] = useState('');
   const [editTicketPrice, setEditTicketPrice] = useState('');
   const [editTotalTickets, setEditTotalTickets] = useState('');
-  const [editPermitNumber, setEditPermitNumber] = useState('');
-  const [editInspectionLocation, setEditInspectionLocation] = useState('');
   const [editRequireFullSold, setEditRequireFullSold] = useState(false);
   const [editStatus, setEditStatus] = useState<'active' | 'paused' | 'drawn'>('active');
   const [editError, setEditError] = useState('');
@@ -386,16 +383,13 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     setNewTrim('');
     setNewCategory('');
     setNewCarModelYear('');
-    setNewStartingTicket('');
+    setNewStartingTicket('0001');
     setNewMarketValue('');
     setNewTicketPrice('');
-    setNewTotalTickets('');
-    setNewPermitNumber('');
-    setNewInspectionLocation('');
+    setNewTotalTickets(String(MAX_PARTICIPANTS_PER_LOTTERY));
     setNewRequireFullSold(false);
     setNewDrawDate('');
     setNewSpecs('');
-    setNewLocation('');
     setCreateError('');
   };
 
@@ -407,16 +401,13 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     setNewTrim(car.trim);
     setNewCategory(car.category);
     setNewCarModelYear(car.carModelYear || '');
-    setNewStartingTicket(car.startingTicketNumber || '001');
+    setNewStartingTicket('0001');
     setNewMarketValue(car.marketValueDisplay || String(car.marketValueEtb));
     setNewTicketPrice(String(car.ticketPriceEtb));
-    setNewTotalTickets(String(car.totalTickets));
-    setNewPermitNumber(car.permitNumber || '');
-    setNewInspectionLocation(car.inspectionLocation || car.location || '');
+    setNewTotalTickets(String(MAX_PARTICIPANTS_PER_LOTTERY));
     setNewRequireFullSold(Boolean(car.requireFullSoldBeforeDraw));
     setNewDrawDate('');
     setNewSpecs(car.specs);
-    setNewLocation(car.location);
     setCreateError('');
     setShowCreateModal(true);
   };
@@ -435,11 +426,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     const ticketPriceEtb = Math.round(Number(newTicketPrice));
     const totalTickets = Math.round(Number(newTotalTickets));
     const specs = newSpecs.trim();
-    const permitNumber = newPermitNumber.trim();
-    const inspectionLocation =
-      newInspectionLocation.trim() || newLocation.trim() || 'Bole Inspection Yard, Addis Ababa';
     const requireFullSoldBeforeDraw = Boolean(newRequireFullSold);
-    const location = newLocation.trim() || 'Bole Showroom, Addis Ababa';
     const operatorEmail = operatorSession?.email || user?.email || 'operator@yonicarekub.com';
 
     if (name.length < 2 || trim.length < 2 || category.length < 2 || carModelYear.length < 2) {
@@ -470,11 +457,6 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
       setCreateError('Please choose a scheduled draw date and time.');
       return;
     }
-    if (specs.length < 2) {
-      setCreateError('Please enter lottery description and terms.');
-      return;
-    }
-
     setActionBusy(true);
     const slug = `${name
       .toLowerCase()
@@ -499,15 +481,12 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
           marketValueDisplay,
           marketValueEtb,
           ticketPriceEtb,
-          permitNumber,
-          inspectionLocation,
           requireFullSoldBeforeDraw,
           totalTickets,
           drawDateLocal: newDrawDate,
           drawDateIso,
           drawDateDisplay: displayDate,
           specs,
-          location,
           operatorEmail,
           image: DEFAULT_SHOWROOM_IMAGE,
         }),
@@ -532,15 +511,13 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
             marketValueEtb,
             ticketPriceEtb,
             serviceFeeEtb: createdLottery.serviceFeeEtb,
-            permitNumber,
-            inspectionLocation,
             requireFullSoldBeforeDraw,
             totalTickets,
             ticketsSold: 0,
             drawDateIso,
             drawDateDisplay: displayDate,
             specs,
-            location,
+            terms: DEFAULT_LOTTERY_TERMS,
             operatorEmail,
             status: 'active',
             createdAt: serverTimestamp(),
@@ -569,9 +546,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     setEditDrawDate(toLocalDateTimeInput(lottery.drawDateIso));
     setEditOperatorEmail(lottery.operatorEmail || effectiveOperatorEmail || '');
     setEditTicketPrice(String(lottery.ticketPriceEtb));
-    setEditTotalTickets(String(lottery.totalTickets));
-    setEditPermitNumber(lottery.permitNumber || '');
-    setEditInspectionLocation(lottery.inspectionLocation || '');
+    setEditTotalTickets(String(Math.min(lottery.totalTickets, MAX_PARTICIPANTS_PER_LOTTERY)));
     setEditRequireFullSold(Boolean(lottery.requireFullSoldBeforeDraw));
     setEditStatus(lottery.status ?? 'active');
     setEditError('');
@@ -587,8 +562,6 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
       : editingLottery.operatorEmail || effectiveOperatorEmail || '';
     const parsedPrice = Number(editTicketPrice);
     const parsedTotal = Number(editTotalTickets);
-    const cleanPermit = editPermitNumber.trim();
-    const cleanInspection = editInspectionLocation.trim();
 
     if (cleanName.length < 2 || cleanName.length > 120) {
       setEditError('Vehicle name must be between 2 and 120 characters.');
@@ -602,9 +575,12 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
       setEditError('Ticket price must be greater than 0 ETB.');
       return;
     }
-    if (!Number.isFinite(parsedTotal) || parsedTotal < Math.max(1, editingLottery.ticketsSold)) {
+    if (
+      !Number.isFinite(parsedTotal) ||
+      parsedTotal < Math.min(Math.max(1, editingLottery.ticketsSold), MAX_PARTICIPANTS_PER_LOTTERY)
+    ) {
       setEditError(
-        `${t.limitTooLowErr} (${editingLottery.ticketsSold.toLocaleString('en-US')}).`
+        `${t.limitTooLowErr} (${Math.min(editingLottery.ticketsSold, MAX_PARTICIPANTS_PER_LOTTERY).toLocaleString('en-US')}).`
       );
       return;
     }
@@ -634,8 +610,6 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
           drawDateDisplay,
           operatorEmail: cleanEmail,
           ticketPriceEtb: Math.round(parsedPrice),
-          permitNumber: cleanPermit,
-          inspectionLocation: cleanInspection,
           requireFullSoldBeforeDraw: editRequireFullSold,
           totalTickets: Math.round(parsedTotal),
           status: editStatus,
@@ -654,8 +628,6 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
             drawDateDisplay,
             operatorEmail: cleanEmail,
             ticketPriceEtb: Math.round(parsedPrice),
-            permitNumber: cleanPermit,
-            inspectionLocation: cleanInspection,
             requireFullSoldBeforeDraw: editRequireFullSold,
             totalTickets: Math.round(parsedTotal),
             status: editStatus,
@@ -833,7 +805,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
         LiveDrawResult & {
           detail?: string;
           winnerRecord?: RecentWinner;
+          winnerRecords?: RecentWinner[];
           auditRecord?: AuditRecord;
+          auditRecords?: AuditRecord[];
         }
       >;
 
@@ -848,34 +822,37 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
       const drawId = apiData.drawId!;
       const winnerRecord = apiData.winnerRecord;
       const auditRecord = apiData.auditRecord;
+      const winnerRecords = apiData.winnerRecords?.length
+        ? apiData.winnerRecords
+        : winnerRecord ? [winnerRecord] : [];
+      const auditRecords = apiData.auditRecords?.length
+        ? apiData.auditRecords
+        : auditRecord ? [auditRecord] : [];
 
-      if (user && user.emailVerified && winnerRecord && auditRecord) {
+      if (user && user.emailVerified && winnerRecords.length && auditRecords.length) {
         try {
           const batch = writeBatch(db);
-          batch.set(doc(db, 'auditLogs', auditRecord.drawId), {
-            drawId: auditRecord.drawId,
-            vehicle: auditRecord.vehicle,
-            drawDate: auditRecord.drawDate,
-            totalPool: auditRecord.totalPool,
-            winningTicket: auditRecord.winningTicket,
-            lockedParticipantCount: apiData.lockedParticipantCount,
-            drawTimestamp: apiData.drawTimestamp,
-            actorEmail: apiData.actorEmail,
-            verificationHash: auditRecord.verificationHash,
-            observer: auditRecord.observer,
-            createdAt: serverTimestamp(),
+          auditRecords.forEach((record, index) => {
+            batch.set(doc(db, 'auditLogs', `${record.drawId}-${index + 1}`), {
+              drawId: record.drawId,
+              vehicle: record.vehicle,
+              drawDate: record.drawDate,
+              totalPool: record.totalPool,
+              winningTicket: record.winningTicket,
+              lockedParticipantCount: apiData.lockedParticipantCount,
+              drawTimestamp: apiData.drawTimestamp,
+              actorEmail: apiData.actorEmail,
+              verificationHash: record.verificationHash,
+              observer: record.observer,
+              prizeTier: record.prizeTier,
+              createdAt: serverTimestamp(),
+            });
           });
-          batch.set(doc(db, 'winners', winnerRecord.id), {
-            id: winnerRecord.id,
-            maskedName: winnerRecord.maskedName,
-            initials: winnerRecord.initials,
-            city: winnerRecord.city,
-            carWon: winnerRecord.carWon,
-            ticketNumber: winnerRecord.ticketNumber,
-            drawDate: winnerRecord.drawDate,
-            prizeValueEtb: winnerRecord.prizeValueEtb,
-            auditRef: winnerRecord.auditRef,
-            createdAt: serverTimestamp(),
+          winnerRecords.forEach((record) => {
+            batch.set(doc(db, 'winners', record.id), {
+              ...record,
+              createdAt: serverTimestamp(),
+            });
           });
           if (hasRemoteLotteries) {
             batch.update(doc(db, 'lotteries', target.id), {
@@ -885,14 +862,14 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
           }
           await batch.commit();
         } catch (err) {
-          handleFirestoreError(err, OperationType.WRITE, `auditLogs/${auditRecord.drawId}`);
+          handleFirestoreError(err, OperationType.WRITE, `auditLogs/${auditRecords[0].drawId}`);
         }
       }
 
       await onRefreshBackendState?.();
 
       setStatusBanner(
-        `Draw ${drawId} completed: ${target.name} · ${apiData.lockedParticipantCount} tickets locked · Winner ${apiData.winningTicketId}.`
+        `Draw ${drawId} completed: ${target.name} · ${apiData.lockedParticipantCount} tickets locked · ${apiData.prizeWinners?.length || 0} prize winners · ${(apiData.drawAttempts?.length || 0).toLocaleString()} rolls logged.`
       );
 
       return apiData as LiveDrawResult;
@@ -1203,7 +1180,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                         </td>
                         <td className="py-3.5 px-4 font-mono-tabular text-xs">
                           {car.ticketsSold.toLocaleString('en-US')} /{' '}
-                          {car.totalTickets.toLocaleString('en-US')}
+                          {Math.min(car.totalTickets, MAX_PARTICIPANTS_PER_LOTTERY).toLocaleString('en-US')}
                         </td>
                         <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-zinc-400">
                           {car.drawDateDisplay}
@@ -1449,7 +1426,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                                   String(ord.ticketNumbers[i] || '').replace(/^#/, '')
                               ) && (
                                 <span className="block font-semibold text-emerald-700 dark:text-emerald-400">
-                                  {ord.ticketIndexNumbers.join(', ')}
+                                  {ord.ticketIndexNumbers
+                                    .map((idx) => parseTicketNumber001To2000(idx) ?? idx)
+                                    .join(', ')}
                                 </span>
                               )}
                             <span>{ord.ticketNumbers.map(formatCombinationBracket).join(', ')}</span>
@@ -1825,7 +1804,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                     type="text"
                     required
                     value={newStartingTicket}
-                    onChange={(e) => setNewStartingTicket(e.target.value)}
+                    readOnly
                     placeholder={t.startingTicketPlaceholder}
                     className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 font-mono-tabular text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
                   />
@@ -1905,58 +1884,6 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label
-                  htmlFor="company-new-location"
-                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
-                >
-                  {t.showroomLocationLabel}
-                </label>
-                <input
-                  id="company-new-location"
-                  type="text"
-                  value={newLocation}
-                  onChange={(e) => setNewLocation(e.target.value)}
-                  placeholder={t.showroomLocationPlaceholder}
-                  className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label
-                    htmlFor="company-new-permit-number"
-                    className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
-                  >
-                    {t.permitNumberLabel}
-                  </label>
-                  <input
-                    id="company-new-permit-number"
-                    type="text"
-                    value={newPermitNumber}
-                    onChange={(e) => setNewPermitNumber(e.target.value)}
-                    placeholder={t.permitNumberPlaceholder}
-                    className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 font-mono-tabular text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="company-new-inspection-location"
-                    className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
-                  >
-                    {t.inspectionLocationLabel}
-                  </label>
-                  <input
-                    id="company-new-inspection-location"
-                    type="text"
-                    value={newInspectionLocation}
-                    onChange={(e) => setNewInspectionLocation(e.target.value)}
-                    placeholder={t.inspectionLocationPlaceholder}
-                    className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
               <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
                 <input
                   type="checkbox"
@@ -1966,24 +1893,6 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                 />
                 <span>{t.requireFullSoldLabel}</span>
               </label>
-
-              <div>
-                <label
-                  htmlFor="company-new-specs"
-                  className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5"
-                >
-                  {t.lotteryTermsLabel}
-                </label>
-                <textarea
-                  id="company-new-specs"
-                  rows={2}
-                  required
-                  value={newSpecs}
-                  onChange={(e) => setNewSpecs(e.target.value)}
-                  placeholder={t.lotteryTermsPlaceholder}
-                  className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
-                />
-              </div>
 
               <div className="flex items-center justify-end gap-2.5 pt-2">
                 <button
@@ -2130,7 +2039,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                   <input
                     type="number"
                     required
-                    min={Math.max(1, editingLottery.ticketsSold)}
+                    min={Math.min(Math.max(1, editingLottery.ticketsSold), MAX_PARTICIPANTS_PER_LOTTERY)}
                     max={MAX_PARTICIPANTS_PER_LOTTERY}
                     value={editTotalTickets}
                     onChange={(e) => setEditTotalTickets(e.target.value)}
@@ -2139,31 +2048,6 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400 font-mono-tabular">
                     {t.soldTicketsHint}: {editingLottery.ticketsSold.toLocaleString('en-US')}
                   </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">
-                    {t.permitNumberLabel}
-                  </label>
-                  <input
-                    type="text"
-                    value={editPermitNumber}
-                    onChange={(e) => setEditPermitNumber(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 font-mono-tabular text-sm text-slate-900 dark:text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">
-                    {t.inspectionLocationLabel}
-                  </label>
-                  <input
-                    type="text"
-                    value={editInspectionLocation}
-                    onChange={(e) => setEditInspectionLocation(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white"
-                  />
                 </div>
               </div>
 

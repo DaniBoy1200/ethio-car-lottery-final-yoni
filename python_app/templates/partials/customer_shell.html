@@ -1,0 +1,615 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block content %}
+<div class="min-h-screen flex flex-col w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 dark:bg-[#090B0E] dark:text-zinc-100">
+
+  {# Role-switching controls strictly inside /admin?view=customer — never rendered on public / #}
+  {% if admin_preview %}
+  <div class="bg-[#0B0E14] border-b border-emerald-500/30 text-zinc-200">
+    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-2 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <span class="font-medium text-emerald-400">{{ t.portal.adminTitle }}</span>
+      <div class="flex items-center gap-1 rounded-lg border border-zinc-700 bg-[#090B0E] p-1" aria-label="{{ t.portal.roleSwitcher }}">
+        <a href="/admin?view=admin&lang={{ lang }}" class="rounded-md px-2.5 py-1 font-medium text-zinc-300 hover:text-white transition-colors">{{ t.portal.roleAdmin }}</a>
+        <a href="/admin?view=company&lang={{ lang }}" class="rounded-md px-2.5 py-1 font-medium text-zinc-300 hover:text-white transition-colors">{{ t.portal.roleCompany }}</a>
+        <a href="/admin?view=customer&lang={{ lang }}" class="rounded-md px-2.5 py-1 font-semibold bg-emerald-600 text-white transition-colors">{{ t.portal.roleCustomer }}</a>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {# Unauthorized Portal Redirect Notice #}
+  {% if unauthorized %}
+  <div id="unauthorized-banner" class="bg-red-950/90 border-b border-red-500/40 text-red-100">
+    <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm">
+      <div class="flex items-center gap-2">
+        {{ icon('alert-triangle', 'h-4 w-4 text-red-400 shrink-0') }}
+        <span>{{ t.portal.unauthorizedRedirect }}</span>
+      </div>
+      <button type="button" id="dismiss-unauthorized-btn" aria-label="Dismiss notice" class="rounded p-1 hover:bg-red-900/60 transition-colors cursor-pointer">
+        {{ icon('x', 'h-4 w-4') }}
+      </button>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if active_section %}
+  {% include "partials/navbar.html" %}
+  {% endif %}
+
+  <main class="flex-1">
+    {% block page_content %}{% endblock %}
+  </main>
+
+  {% include "partials/footer.html" %}
+
+  {# Referral Modal #}
+  <div id="referral-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="referral-modal-title">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-zinc-800 dark:bg-[#11151B]">
+      <div class="flex items-start justify-between gap-4">
+        <h2 id="referral-modal-title" class="font-display text-xl font-bold text-slate-900 dark:text-white">{{ t.referrals.modalTitle }}</h2>
+        <button type="button" data-close-referral-modal aria-label="Close referral dialog" class="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 dark:hover:bg-zinc-800">{{ icon('x', 'h-5 w-5') }}</button>
+      </div>
+      <label for="referral-code-share-input" class="mt-5 block text-sm font-medium text-slate-700 dark:text-zinc-300">{{ t.checkout.agentCodeLabel }}</label>
+      <input id="referral-code-share-input" type="text" maxlength="32" autocomplete="off" class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-mono-tabular text-sm uppercase text-slate-900 dark:border-zinc-700 dark:bg-[#090B0E] dark:text-white" />
+      <label for="referral-link-output" class="mt-4 block text-xs font-medium text-slate-600 dark:text-zinc-400">{{ t.referrals.copyLink }}</label>
+      <input id="referral-link-output" type="url" readonly class="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono-tabular text-xs text-slate-700 dark:border-zinc-800 dark:bg-[#090B0E] dark:text-zinc-300" />
+      <p id="referral-modal-status" class="mt-2 min-h-5 text-xs text-slate-600 dark:text-zinc-400" aria-live="polite"></p>
+      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <button type="button" id="copy-referral-link-btn" class="rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-4 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{{ t.referrals.copyLink }}</button>
+        <button type="button" id="join-with-referral-btn" class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">{{ t.referrals.joinWithCode }}</button>
+      </div>
+    </div>
+  </div>
+
+  {# 3-Step Complete Your Purchase Checkout Modal #}
+  <div id="checkout-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="purchase-modal-title">
+    <div class="relative w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] shadow-2xl overflow-hidden my-auto">
+      <div class="h-[3px] w-full bg-gradient-to-r from-[#B45309] via-[#F59E0B] to-[#FACC15]"></div>
+
+      <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 px-6 py-4">
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 id="purchase-modal-title" class="font-display text-lg sm:text-xl font-bold text-slate-900 dark:text-white">{{ t.checkout.completeTitle }}</h2>
+            <span id="checkout-step-counter" class="rounded-md bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 font-mono-tabular text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">{{ t.checkout.stepOfLabel.replace('{step}', '1') }}</span>
+          </div>
+          <p id="checkout-subtitle" class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5"></p>
+        </div>
+        <button type="button" id="close-checkout-btn" aria-label="Close purchase checkout" class="flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 dark:border-zinc-800 text-slate-500 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer">
+          {{ icon('x', 'h-5 w-5') }}
+        </button>
+      </div>
+
+      <div class="border-b border-slate-100 dark:border-zinc-800/80 bg-slate-50 dark:bg-[#0D1015] px-6 py-3">
+        <div class="grid grid-cols-3 gap-2 text-xs">
+          <div data-step-pill="details" class="step-pill flex items-center justify-center gap-1 py-2 px-1 rounded-md text-center font-medium whitespace-nowrap truncate bg-emerald-600 text-white">
+            <span>{{ t.checkout.step1Label }}</span><button type="button" data-voice-guide="choose" class="text-[11px]" aria-label="Listen to choose number guidance">🔊</button>
+          </div>
+          <div data-step-pill="payment" class="step-pill flex items-center justify-center gap-1 py-2 px-1 rounded-md text-center font-medium whitespace-nowrap truncate text-slate-500 dark:text-zinc-500">
+            <span>{{ t.checkout.step2Label }}</span><button type="button" data-voice-guide="pay" class="text-[11px]" aria-label="Listen to payment guidance">🔊</button>
+          </div>
+          <div data-step-pill="confirmed" class="step-pill py-2 px-2 rounded-md text-center font-medium whitespace-nowrap truncate text-slate-500 dark:text-zinc-500">{{ t.checkout.step3Label }}</div>
+        </div>
+      </div>
+
+      <div class="p-6 max-h-[76vh] overflow-y-auto space-y-5">
+        <div id="checkout-vehicle-bar" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-3.5">
+          <div class="text-xs text-slate-600 dark:text-zinc-400">{{ t.checkout.selectedVehicle }}</div>
+          <select id="checkout-lottery-select" aria-label="{{ t.checkout.selectedVehicle }}" class="rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-3 py-1.5 text-sm font-medium text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none cursor-pointer">
+            {% for item in lotteries %}
+            <option value="{{ item.id }}">{{ item.name }} ({{ format_currency(item.ticketPriceEtb) }})</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div id="checkout-error-box" role="alert" class="hidden rounded-lg border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300"></div>
+
+        {# Step 1 of 3: Ticket Summary, Number Picker & Buyer Details #}
+        <form id="buyer-details-form" class="space-y-5">
+          <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p id="step1-lottery-name" class="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400"></p>
+                <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-zinc-300">
+                  <span>{{ t.checkout.summaryTicketsCount }}: <strong id="reserved-count" class="font-mono-tabular text-slate-900 dark:text-white">0</strong></span>
+                  <span>{{ t.checkout.capHint }}: <strong id="checkout-pool-capacity" class="font-mono-tabular text-slate-900 dark:text-white">0 / 2,000</strong></span>
+                </div>
+              </div>
+              <div class="text-right shrink-0 space-y-0.5">
+                <div class="flex items-center justify-end gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                  <span>{{ t.checkout.baseSubtotalLabel }}:</span>
+                  <span id="step1-base-subtotal" class="font-mono-tabular font-semibold text-slate-800 dark:text-zinc-200">0 {{ t.currency }}</span>
+                </div>
+                <div class="pt-0.5 border-t border-slate-200 dark:border-zinc-800">
+                  <span class="block text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.exactTotalDueLabel }}</span>
+                  <span id="step1-total-price" class="font-mono-tabular text-lg font-bold text-emerald-600 dark:text-emerald-400">0 {{ t.currency }}</span>
+                </div>
+                <span id="reserved-fee-note" class="hidden"></span>
+              </div>
+            </div>
+
+            <div class="border-t border-slate-200 dark:border-zinc-800 pt-3 flex flex-wrap items-center justify-between gap-3">
+              <div class="flex-1 min-w-[200px]">
+                <span class="block text-[11px] text-slate-500 dark:text-zinc-400 mb-1.5">{{ t.checkout.summaryChosenNumbers }}</span>
+                <div id="reserved-list-pills" class="flex flex-wrap items-center gap-1.5 font-mono-tabular text-xs font-semibold text-slate-900 dark:text-white">
+                  <span class="text-slate-500 dark:text-zinc-400 font-normal">{{ t.checkout.noneSelected }}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <div class="text-right mr-1">
+                  <span class="block text-[10px] text-slate-500 dark:text-zinc-400">{{ t.checkout.holdLabel }}</span>
+                  <span id="checkout-hold-timer" class="font-mono-tabular text-xs font-semibold text-amber-600 dark:text-amber-400">10:00</span>
+                </div>
+                <button type="button" id="toggle-ticket-picker-btn" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-3 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:border-emerald-500 cursor-pointer">
+                  {{ t.checkout.hideTicketGrid }}
+                </button>
+              </div>
+            </div>
+
+            <p class="text-[11px] text-amber-700 dark:text-amber-300/90 flex items-center gap-1.5 pt-1 border-t border-slate-200/70 dark:border-zinc-800/80">
+              {{ icon('clock', 'h-3.5 w-3.5 shrink-0') }}
+              <span>{{ t.checkout.pendingHoldExpiryNote }}</span>
+            </p>
+          </div>
+
+          <div id="ticket-picker-panel" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="flex items-center justify-between sm:justify-start gap-2.5">
+                <span class="text-xs font-medium text-slate-700 dark:text-zinc-300">{{ t.checkout.quantityLabel }}</span>
+                <div class="inline-flex items-center rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] overflow-hidden">
+                  <button type="button" id="qty-minus-btn" aria-label="{{ t.checkout.decreaseQty }}" class="flex h-11 w-11 items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer">
+                    {{ icon('minus', 'h-4 w-4') }}
+                  </button>
+                  <span id="qty-value" class="min-w-[2.5rem] text-center font-mono-tabular text-sm font-bold text-slate-900 dark:text-white">1</span>
+                  <button type="button" id="qty-plus-btn" aria-label="{{ t.checkout.increaseQty }}" class="flex h-11 w-11 items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer">
+                    {{ icon('plus', 'h-4 w-4') }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="quick-pick-btn" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer whitespace-nowrap">
+                  {{ icon('dices', 'h-4 w-4') }}
+                  <span id="quick-pick-label">Pick a Lucky Number for Me</span>
+                </button>
+
+                <div class="inline-flex rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] p-0.5 text-xs">
+                  <button type="button" id="grid-filter-all" data-grid-filter="all" class="rounded-md px-2.5 py-2 font-medium transition-colors cursor-pointer bg-slate-900 text-white dark:bg-zinc-800 dark:text-white">{{ t.checkout.filterAllTickets }}</button>
+                  <button type="button" id="grid-filter-avail" data-grid-filter="available" class="rounded-md px-2.5 py-2 font-medium transition-colors cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white">{{ t.checkout.filterAvailableOnly }}</button>
+                </div>
+              </div>
+            </div>
+
+            {# Quick Bundle Buttons + Exact Number Search + Ending Digit Filter #}
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center">
+              <div class="sm:col-span-6 flex flex-wrap items-center gap-1.5">
+                <span class="text-[11px] font-semibold text-slate-600 dark:text-zinc-400 mr-0.5">{{ t.checkout.quickBundleLabel }}:</span>
+                <button type="button" data-quick-bundle="1" class="quick-bundle-btn rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] hover:border-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer">{{ t.checkout.bundle1 }}</button>
+                <button type="button" data-quick-bundle="3" class="quick-bundle-btn rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] hover:border-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer">{{ t.checkout.bundle3 }}</button>
+                <button type="button" data-quick-bundle="5" class="quick-bundle-btn rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] hover:border-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer">{{ t.checkout.bundle5 }}</button>
+                <button type="button" data-quick-bundle="10" class="quick-bundle-btn rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] hover:border-emerald-500 px-2.5 py-1 text-xs font-semibold text-slate-800 dark:text-zinc-200 cursor-pointer">{{ t.checkout.bundle10 }}</button>
+              </div>
+              <div class="sm:col-span-3 relative">
+                {{ icon('search', 'pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400') }}
+                <input id="ticket-exact-search" type="text" inputmode="numeric" maxlength="4" placeholder="{{ t.checkout.digitFilterPlaceholder }}" aria-label="{{ t.checkout.digitFilterLabel }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] pl-8 pr-2.5 py-1.5 font-mono-tabular text-xs text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+              </div>
+              <div class="sm:col-span-3">
+                <select id="ticket-suffix-filter" aria-label="{{ t.checkout.digitFilterLabel }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-zinc-200 focus:border-emerald-500 focus:outline-none cursor-pointer">
+                  <option value="all">{{ t.checkout.suffixFilterAll }}</option>
+                  {% for d in range(10) %}
+                  <option value="{{ d }}">{{ t.checkout.suffixEndingIn }} {{ d }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-2.5 text-xs" aria-label="Ticket grid legend">
+              <div class="flex items-center gap-2 font-medium text-slate-700 dark:text-zinc-200">
+                <span class="inline-flex h-5 w-5 items-center justify-center rounded border border-emerald-500/60 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">{{ icon('ticket', 'h-3 w-3') }}</span>
+                <span>{{ t.checkout.legendAvailable }}</span>
+              </div>
+              <div class="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-300">
+                <span class="inline-flex h-5 w-5 items-center justify-center rounded border border-amber-500 bg-amber-400 text-zinc-950">{{ icon('check', 'h-3 w-3') }}</span>
+                <span>{{ t.checkout.legendSelected }}</span>
+              </div>
+              <div class="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-300">
+                <span class="inline-flex h-5 w-5 items-center justify-center rounded border border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-400">{{ icon('clock', 'h-3 w-3') }}</span>
+                <span>{{ t.checkout.legendPending }}</span>
+              </div>
+              <div class="flex items-center gap-2 font-medium text-rose-700 dark:text-rose-300">
+                <span class="inline-flex h-5 w-5 items-center justify-center rounded border border-rose-500/50 bg-rose-500/15 text-rose-600 dark:text-rose-400">{{ icon('ban', 'h-3 w-3') }}</span>
+                <span>{{ t.checkout.legendSold }}</span>
+              </div>
+            </div>
+
+            <div id="ticket-range-bar" class="hidden flex flex-wrap items-center gap-1.5"></div>
+
+            <div id="ticket-grid-empty" class="hidden rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
+              {{ t.checkout.noTicketsMatchFilter }}
+            </div>
+
+            <div id="ticket-grid-container" class="grid grid-cols-5 md:grid-cols-8 xl:grid-cols-12 gap-2.5 max-h-56 overflow-y-auto pr-1"></div>
+
+            <div class="flex items-center justify-between gap-2 pt-1 text-xs">
+              <button type="button" id="grid-prev-btn" class="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-3 py-1.5 font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer">
+                {{ icon('chevron-left', 'h-3.5 w-3.5') }}
+                <span>{{ t.checkout.prevPage }}</span>
+              </button>
+              <span id="grid-page-info" class="font-mono-tabular text-slate-600 dark:text-zinc-400">{{ t.checkout.pageLabel }} 1 {{ t.checkout.ofLabel }} 1</span>
+              <button type="button" id="grid-next-btn" class="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-3 py-1.5 font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer">
+                <span>{{ t.checkout.nextPage }}</span>
+                {{ icon('chevron-right', 'h-3.5 w-3.5') }}
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5">
+                <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
+                  {{ icon('smartphone', 'h-4 w-4') }}
+                </div>
+                <h3 class="font-display text-base font-semibold text-slate-900 dark:text-white">{{ t.checkout.buyerDetailsTitle }}</h3>
+              </div>
+              <span id="checkout-autofill-badge" class="hidden inline-flex items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                {{ icon('check-circle-2', 'h-3.5 w-3.5 shrink-0') }}
+                <span>{{ t.customerAuth.autoFilledHint }}</span>
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="checkout-participant-name" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.checkout.fullNameLabel }}</label>
+                <input id="checkout-participant-name" type="text" required minlength="2" maxlength="120" placeholder="{{ t.checkout.fullNameInputPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+              </div>
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <label for="ethio-phone" class="block text-sm font-medium text-slate-700 dark:text-zinc-300">{{ t.checkout.mobileLabel }}</label>
+                  <button type="button" id="telegram-share-phone-btn" class="hidden text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer">{{ t.checkout.sharePhoneBtn }}</button>
+                </div>
+                <input id="ethio-phone" type="tel" required value="+251 911 482 910" placeholder="{{ t.checkout.phoneInputPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 font-mono-tabular text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+                <p id="checkout-phone-locked-hint" class="hidden mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">{{ t.customerAuth.accountPhoneLockedHint }}</p>
+                <p id="telegram-phone-notice" class="hidden mt-1 text-[11px] text-emerald-600 dark:text-emerald-400"></p>
+              </div>
+              <div>
+                <label for="checkout-country" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.customerAuth.countryLabel }}</label>
+                <input id="checkout-country" type="text" required maxlength="80" autocomplete="country-name" list="checkout-country-options" value="Ethiopia" placeholder="{{ t.customerAuth.countryPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+                <datalist id="checkout-country-options">
+                  <option value="Ethiopia"></option><option value="UAE"></option><option value="Saudi Arabia"></option><option value="USA"></option><option value="UK"></option><option value="Canada"></option><option value="Kenya"></option><option value="Germany"></option><option value="Qatar"></option><option value="South Africa"></option>
+                </datalist>
+              </div>
+            </div>
+          </div>
+
+          <button type="submit" id="step1-continue-btn" class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 min-h-[48px] px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer">
+            <span id="step1-continue-label">{{ t.checkout.continueNextBtn }}</span>
+            {{ icon('arrow-right', 'h-4 w-4') }}
+          </button>
+        </form>
+
+        {# Step 2 of 3: Payment Receiving Cards & Proof of Payment Upload #}
+        <form id="payment-proof-form" class="hidden space-y-5">
+          <div class="flex items-start gap-3">
+            <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
+              {{ icon('building-2', 'h-5 w-5') }}
+            </div>
+            <div>
+              <h3 class="font-display text-lg font-semibold text-slate-900 dark:text-white">{{ t.checkout.paymentProofTitle }}</h3>
+              <p class="text-sm text-slate-600 dark:text-zinc-400">{{ t.checkout.paymentProofDesc }}</p>
+            </div>
+          </div>
+
+          <div class="rounded-lg border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/25 px-4 py-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div id="step2-order-brief" class="text-xs text-slate-700 dark:text-zinc-300"></div>
+              <div class="text-right">
+                <span class="block text-[10px] uppercase tracking-wider text-slate-500 dark:text-zinc-400">{{ t.checkout.exactTotalDueLabel }}</span>
+                <div id="step2-total-payable" class="font-mono-tabular text-base font-bold text-emerald-700 dark:text-emerald-300"></div>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-emerald-500/20 text-[11px] text-slate-600 dark:text-zinc-300">
+              <span>{{ t.checkout.baseSubtotalLabel }}: <strong id="step2-base-subtotal" class="font-mono-tabular">0 {{ t.currency }}</strong></span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">{{ t.checkout.telebirrReceiveTitle }}</span>
+                <button type="button" id="copy-telebirr-btn" class="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-emerald-500 cursor-pointer">
+                  {{ icon('copy', 'h-3.5 w-3.5') }}
+                  <span id="copy-telebirr-label">{{ t.checkout.copyBtn }}</span>
+                </button>
+              </div>
+              <div>
+                <span class="block text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.mobileLabel }}</span>
+                <span id="receive-telebirr-phone" class="font-mono-tabular text-base font-bold text-slate-900 dark:text-white">{{ receiving_accounts.telebirr.phone }}</span>
+              </div>
+              <div>
+                <span class="block text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.recipientNameLabel }}</span>
+                <span id="receive-telebirr-name" class="text-xs font-semibold text-slate-800 dark:text-zinc-200">{{ receiving_accounts.telebirr.recipientName }}</span>
+              </div>
+            </div>
+
+            <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">{{ t.checkout.cbeReceiveTitle }}</span>
+                <button type="button" id="copy-cbe-btn" class="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-emerald-500 cursor-pointer">
+                  {{ icon('copy', 'h-3.5 w-3.5') }}
+                  <span id="copy-cbe-label">{{ t.checkout.copyBtn }}</span>
+                </button>
+              </div>
+              <div>
+                <span class="block text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.accountNumberLabel }}</span>
+                <span id="receive-cbe-account" class="font-mono-tabular text-base font-bold text-slate-900 dark:text-white">{{ receiving_accounts.cbe.accountNumber }}</span>
+              </div>
+              <div>
+                <span class="block text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.recipientNameLabel }}</span>
+                <span id="receive-cbe-name" class="text-xs font-semibold text-slate-800 dark:text-zinc-200">{{ receiving_accounts.cbe.recipientName }}</span>
+              </div>
+            </div>
+          </div>
+
+          {# Payment Channel + Required Transaction Ref / FT ID #}
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <span class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.checkout.paymentChannelLabel }}</span>
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" data-payment-channel="Telebirr" class="payment-channel-btn rounded-lg border border-emerald-500 bg-emerald-600 px-3 py-2.5 text-xs font-semibold text-white cursor-pointer transition-colors">
+                  {{ t.checkout.channelTelebirr }}
+                </button>
+                <button type="button" data-payment-channel="CBE" class="payment-channel-btn rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-xs font-semibold text-slate-700 dark:text-zinc-300 cursor-pointer transition-colors">
+                  {{ t.checkout.channelCbe }}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label for="checkout-tx-ref" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.checkout.transactionRefLabel }}</label>
+              <input id="checkout-tx-ref" type="text" required minlength="3" maxlength="64" placeholder="{{ t.checkout.transactionRefPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-2.5 font-mono-tabular text-sm uppercase text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+              <p class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.transactionRefHint }}</p>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.checkout.proofOfPaymentLabel }}</label>
+            <input id="receipt-file-input" type="file" accept="image/png,image/jpeg" class="sr-only" />
+
+            <div id="receipt-dropzone" role="button" tabindex="0" class="rounded-xl border-2 border-dashed border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] hover:border-emerald-500 p-6 text-center transition-colors cursor-pointer">
+              <div class="mx-auto flex h-11 w-11 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 mb-3">
+                {{ icon('upload', 'h-5 w-5') }}
+              </div>
+              <p class="text-sm font-semibold text-slate-900 dark:text-white">{{ t.checkout.uploadReceiptCta }}</p>
+              <p class="mt-1 text-xs text-slate-500 dark:text-zinc-400">{{ t.checkout.uploadReceiptHint }}</p>
+            </div>
+
+            <div id="receipt-preview-card" class="hidden rounded-xl border border-emerald-500/40 bg-emerald-500/5 p-3.5 flex items-center gap-3.5">
+              <img id="receipt-preview-img" src="" alt="Payment receipt preview" class="h-16 w-16 rounded-lg object-cover border border-slate-200 dark:border-zinc-700 shrink-0" />
+              <div class="flex-1 min-w-0">
+                <p id="receipt-file-name" class="text-sm font-semibold text-slate-900 dark:text-white truncate"></p>
+                <p id="receipt-file-size" class="font-mono-tabular text-xs text-slate-500 dark:text-zinc-400 mt-0.5"></p>
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  <button type="button" id="change-receipt-btn" class="rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-emerald-500 cursor-pointer">{{ t.checkout.changeReceiptBtn }}</button>
+                  <button type="button" id="clear-receipt-btn" class="inline-flex items-center gap-1 rounded-md border border-red-300 dark:border-red-900/60 px-2.5 py-1 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer">
+                    {{ icon('trash-2', 'h-3 w-3') }}
+                    <span>{{ t.checkout.clearReceiptBtn }}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div role="note" class="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+            {{ icon('alert-triangle', 'h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400') }}
+            <div>
+              <p class="font-semibold">{{ t.checkout.fullPaymentWarningTitle }}</p>
+              <p class="mt-0.5 text-amber-700/90 dark:text-amber-200/80">{{ t.checkout.fullPaymentWarningDesc }}</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label for="sender-account-input" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.checkout.senderAccountLabel }}</label>
+              <input id="sender-account-input" type="text" maxlength="64" placeholder="{{ t.checkout.senderAccountPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 font-mono-tabular text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+              <p class="mt-1.5 text-xs text-slate-500 dark:text-zinc-400">{{ t.checkout.senderAccountReminder }}</p>
+            </div>
+            <div>
+              <label for="checkout-agent-code" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.checkout.agentCodeLabel }}</label>
+              <input id="checkout-agent-code" type="text" maxlength="32" placeholder="{{ t.checkout.agentCodePlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 font-mono-tabular text-sm uppercase text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+            {{ icon('lock', 'h-3.5 w-3.5 text-emerald-500 shrink-0') }}
+            <span>{{ t.checkout.securedNote }}</span>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <button type="button" id="step2-back-btn" class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 min-h-[48px] px-4 py-3 text-sm font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">
+              {{ icon('arrow-left', 'h-4 w-4') }}
+              <span>{{ t.checkout.backBtn }}</span>
+            </button>
+            <button type="submit" id="step2-submit-btn" class="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-70 min-h-[48px] px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer">
+              {{ icon('shield-check', 'h-4 w-4') }}
+              <span id="step2-submit-label">{{ t.checkout.continueNextBtn }}</span>
+              {{ icon('arrow-right', 'h-4 w-4') }}
+            </button>
+          </div>
+        </form>
+
+        {# Step 3 of 3: Pending Admin Approval Confirmation #}
+        <div id="checkout-step-confirmed" class="hidden space-y-5 text-center py-2">
+          <div class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400">
+            {{ icon('check-circle-2', 'h-8 w-8') }}
+          </div>
+          <div>
+            <div class="inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:text-amber-300 mb-2">
+              {{ icon('clock', 'h-3.5 w-3.5') }}
+              <span>{{ t.checkout.pendingApprovalBadge }}</span>
+            </div>
+            <h3 class="font-display text-2xl font-bold text-slate-900 dark:text-white">{{ t.checkout.pendingApprovalTitle }}</h3>
+            <p class="mt-1.5 text-sm text-slate-600 dark:text-zinc-400 max-w-md mx-auto">{{ t.checkout.pendingApprovalDesc }}</p>
+          </div>
+
+          <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-5 text-left space-y-2.5 text-sm">
+            <div class="flex justify-between gap-4">
+              <span class="text-slate-500 dark:text-zinc-400">{{ t.checkout.participantLabel }}</span>
+              <span id="confirmed-participant" class="font-semibold text-slate-900 dark:text-white"></span>
+            </div>
+            <div class="flex justify-between gap-4">
+              <span class="text-slate-500 dark:text-zinc-400">{{ t.checkout.orderRef }}</span>
+              <span id="confirmed-order-id" class="font-mono-tabular font-semibold text-slate-900 dark:text-white"></span>
+            </div>
+            <div class="flex justify-between gap-4">
+              <span class="text-slate-500 dark:text-zinc-400">{{ t.checkout.vehicleRaffle }}</span>
+              <span id="confirmed-car-name" class="font-medium text-slate-900 dark:text-white"></span>
+            </div>
+            <div class="flex justify-between gap-4">
+              <span class="text-slate-500 dark:text-zinc-400">{{ t.checkout.confirmedTickets }}</span>
+              <span id="confirmed-tickets" class="font-mono-tabular font-semibold text-right text-amber-600 dark:text-amber-400"></span>
+            </div>
+            <div id="confirmed-sender-row" class="hidden flex justify-between gap-4">
+              <span class="text-slate-500 dark:text-zinc-400">{{ t.checkout.senderAccountSummaryLabel }}</span>
+              <span id="confirmed-sender-val" class="font-mono-tabular text-slate-900 dark:text-white"></span>
+            </div>
+            <div id="confirmed-receipt-row" class="hidden flex items-center justify-between gap-4 pt-1">
+              <span class="text-slate-500 dark:text-zinc-400">{{ t.checkout.uploadedReceiptLabel }}</span>
+              <a id="confirmed-receipt-link" href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 font-mono-tabular text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
+                <img id="confirmed-receipt-thumb" src="" alt="Uploaded receipt" class="h-9 w-9 rounded object-cover border border-slate-300 dark:border-zinc-700" />
+                <span id="confirmed-receipt-name" class="truncate max-w-[160px]"></span>
+              </a>
+            </div>
+            <div class="flex justify-between pt-2 border-t border-slate-200 dark:border-zinc-800">
+              <span class="font-medium text-slate-700 dark:text-zinc-300">{{ t.checkout.totalPayable }}</span>
+              <span id="confirmed-total-paid" class="font-mono-tabular font-bold text-slate-900 dark:text-white"></span>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-3">
+            <button type="button" id="confirmed-view-dash-btn" class="flex-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 min-h-[48px] px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer">{{ t.checkout.viewDashboard }}</button>
+            <button type="button" id="confirmed-back-btn" class="rounded-lg border border-slate-300 dark:border-zinc-700 min-h-[48px] px-5 py-3 text-sm font-medium text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer">{{ t.checkout.backLotteries }}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{# Customer Login / Register Modal #}
+<div id="customer-auth-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="customer-auth-title">
+  <div class="relative w-full max-w-md rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] shadow-2xl overflow-hidden my-auto">
+    <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 px-6 py-4 bg-slate-50 dark:bg-[#0D1015]">
+      <div class="flex items-center gap-2.5">
+        <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+          {{ icon('user-check', 'h-4 w-4') }}
+        </div>
+        <div>
+          <p class="text-[11px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">{{ t.brand }}</p>
+          <h2 id="customer-auth-title" class="font-display text-lg font-bold text-slate-900 dark:text-white">{{ t.customerAuth.modalTitle }}</h2>
+        </div>
+      </div>
+      <button type="button" id="close-customer-auth-btn" aria-label="Close modal" class="rounded-lg p-2 text-slate-500 dark:text-zinc-400 hover:bg-slate-200/70 dark:hover:bg-zinc-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer">
+        {{ icon('x', 'h-5 w-5') }}
+      </button>
+    </div>
+
+    <div class="p-6 space-y-5">
+      <div id="cust-auth-prompt" class="hidden rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs font-semibold text-amber-800 dark:text-amber-200 flex items-center gap-2">
+        {{ icon('lock', 'h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400') }}
+        <span id="cust-auth-prompt-text">{{ t.customerAuth.authRequiredNotice }}</span>
+      </div>
+
+      <div id="auth-tab-list" role="tablist" class="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-100 dark:bg-[#090B0E] p-1">
+        <button type="button" id="auth-tab-login" data-auth-tab="login" class="inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors cursor-pointer bg-emerald-600 text-white shadow-sm">
+          {{ icon('user-check', 'h-4 w-4') }}
+          <span>{{ t.customerAuth.loginTab }}</span>
+        </button>
+        <button type="button" id="auth-tab-register" data-auth-tab="register" class="inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white">
+          {{ icon('user-plus', 'h-4 w-4') }}
+          <span>{{ t.customerAuth.registerTab }}</span>
+        </button>
+      </div>
+
+      <p id="auth-subtitle" class="text-xs sm:text-sm text-slate-600 dark:text-zinc-400 leading-relaxed">{{ t.customerAuth.loginSubtitle }}</p>
+
+      <div id="auth-error-box" role="alert" class="hidden rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs sm:text-sm text-amber-800 dark:text-amber-200 space-y-2">
+        <p id="auth-error-text"></p>
+        <button type="button" id="auth-switch-cta" class="hidden inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-white transition-colors cursor-pointer"></button>
+      </div>
+
+      <form id="customer-auth-form" class="space-y-4">
+        <div id="auth-fullname-wrap" class="hidden">
+          <label for="customer-auth-fullname" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.customerAuth.fullNameLabel }}</label>
+          <input id="customer-auth-fullname" type="text" maxlength="120" placeholder="{{ t.customerAuth.fullNamePlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div id="auth-country-wrap" class="hidden">
+          <label for="customer-auth-country" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.customerAuth.countryLabel }}</label>
+          <input id="customer-auth-country" type="text" maxlength="80" autocomplete="country-name" list="auth-country-options" value="Ethiopia" placeholder="{{ t.customerAuth.countryPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+          <datalist id="auth-country-options">
+            <option value="Ethiopia"></option><option value="UAE"></option><option value="Saudi Arabia"></option><option value="USA"></option><option value="UK"></option><option value="Canada"></option><option value="Kenya"></option><option value="Germany"></option><option value="Qatar"></option><option value="South Africa"></option>
+          </datalist>
+        </div>
+
+        <div id="auth-location-wrap" class="hidden">
+          <label for="customer-auth-location" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.customerAuth.locationLabel }}</label>
+          <input id="customer-auth-location" type="text" maxlength="160" autocomplete="address-level2" placeholder="{{ t.customerAuth.locationPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label for="customer-auth-phone" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.customerAuth.phoneLabel }}</label>
+          <input id="customer-auth-phone" type="tel" required placeholder="{{ t.customerAuth.phonePlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 font-mono-tabular text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div>
+          <label for="customer-auth-pin" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.customerAuth.pinLabel }}</label>
+          <input id="customer-auth-pin" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4}" minlength="4" maxlength="4" required placeholder="{{ t.customerAuth.pinLoginPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 font-mono-tabular text-sm tracking-widest text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+          <p id="auth-pin-hint" class="hidden mt-1.5 text-[11px] text-slate-500 dark:text-zinc-400">{{ t.customerAuth.pinRegisterHint }}</p>
+        </div>
+
+        <button type="submit" id="auth-submit-btn" class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-5 py-3.5 text-sm font-semibold text-white transition-colors cursor-pointer">
+          <span id="auth-submit-label">{{ t.customerAuth.loginBtn }}</span>
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script id="app-boot-data" type="application/json">
+{{ {
+  "lang": lang,
+  "currency": t.currency,
+  "activeSection": active_section,
+  "serviceFeePerTicket": service_fee_per_ticket,
+  "maxParticipants": max_participants_cap,
+  "lotteries": lotteries,
+  "takenCombinations": taken_combinations_map,
+  "pendingCombinations": pending_combinations_map,
+  "takenTicketNumbers": taken_ticket_numbers_map,
+  "pendingTicketNumbers": pending_ticket_numbers_map,
+  "liveDrawShowcase": live_draw_showcase,
+  "smsReceipts": sms_receipts,
+  "receivingAccounts": receiving_accounts,
+  "customerSession": customer_session,
+  "verifiedParticipants": verified_participants,
+  "t": {
+    "nav": t.nav,
+    "customerAuth": t.customerAuth,
+    "lotteries": t.lotteries,
+    "dashboard": t.dashboard,
+    "contact": t.contact,
+    "checkout": t.checkout,
+    "portal": t.portal,
+    "liveDraw": t.liveDraw,
+    "winners": t.winners,
+    "footer": t.footer
+  }
+}|tojson }}
+</script>
+{% endblock %}
+
+{% block scripts %}
+<script type="module" src="/static/js/ball_machine_3d.js"></script>
+<script src="/static/js/live_draw.js"></script>
+<script src="/static/js/qr_ticket_card.js"></script>
+<script src="/static/js/customer.js?v=7"></script>
+{% endblock %}

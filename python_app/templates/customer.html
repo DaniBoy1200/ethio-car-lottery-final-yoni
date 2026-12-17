@@ -54,28 +54,40 @@
     {# 1. Hero & 2. Stats Strip (hidden when ?section= is active) #}
     {% if not active_section %}
     <section id="top" class="customer-hero relative w-full max-w-full overflow-hidden bg-[#090B0E] text-white">
-      <div class="relative min-h-[560px] lg:min-h-[640px] w-full max-w-full flex items-center">
+      <div class="relative min-h-[600px] lg:min-h-[680px] w-full max-w-full flex items-center">
         <img
           src="{{ hero_banner_image }}"
           alt="Luxury 2024 Toyota Land Cruiser and executive SUVs showcased in an architectural pavilion"
           class="absolute inset-0 h-full w-full max-w-full box-border object-cover object-center"
         />
-        <div class="absolute inset-0 bg-gradient-to-r from-[#090B0E] via-[#090B0E]/82 to-[#090B0E]/35" aria-hidden="true"></div>
+        <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_76%_78%,rgba(245,158,11,0.2),transparent_38%)]" aria-hidden="true"></div>
+        <div class="absolute inset-0 bg-gradient-to-r from-[#090B0E] via-[#090B0E]/90 to-[#090B0E]/45" aria-hidden="true"></div>
         <div class="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-[#090B0E] to-transparent" aria-hidden="true"></div>
 
+        <div class="pointer-events-none absolute bottom-5 right-4 z-[2] hidden w-[58%] items-end justify-center gap-1 sm:flex lg:bottom-8 lg:right-8" aria-label="Featured cars">
+          <div class="absolute bottom-1 left-[12%] right-[12%] h-10 rounded-full bg-amber-400/20 blur-2xl" aria-hidden="true"></div>
+          <img src="/static/images/car_land_cruiser_2024_1795673879265.jpg" alt="Toyota Land Cruiser" class="relative h-40 w-[34%] object-contain drop-shadow-[0_12px_30px_rgba(245,158,11,0.18)] lg:h-56" />
+          <img src="/static/images/car_hyundai_tucson_2024_1795673880237.jpg" alt="Hyundai Tucson" class="relative z-10 h-48 w-[38%] object-contain drop-shadow-[0_12px_34px_rgba(250,204,21,0.2)] lg:h-64" />
+          <img src="/static/images/car_mercedes_gle_2024_1795673880580.jpg" alt="Mercedes-Benz GLE" class="relative h-40 w-[34%] object-contain drop-shadow-[0_12px_30px_rgba(245,158,11,0.18)] lg:h-56" />
+        </div>
+
         <div class="customer-hero-content relative z-10 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
-          <div class="max-w-2xl">
-            <p class="text-xs sm:text-sm font-medium tracking-wide text-amber-400 mb-4 flex flex-wrap items-center gap-2">
-              {{ icon('shield-check', 'h-4 w-4 text-emerald-400 shrink-0') }}
+          <div class="max-w-2xl lg:max-w-[54%]">
+            <p class="mb-5 inline-flex flex-wrap items-center gap-2 rounded-full border border-amber-300/25 bg-black/35 px-4 py-2 text-[11px] sm:text-xs font-semibold tracking-wide text-amber-100 shadow-[0_0_30px_rgba(245,158,11,0.1)] backdrop-blur-md">
+              {{ icon('shield-check', 'h-4 w-4 text-amber-300 shrink-0') }}
               <span>{{ t.hero.badge1 }}</span>
-              <span aria-hidden="true" class="text-zinc-500">·</span>
+              <span aria-hidden="true" class="text-amber-500/60">|</span>
               <span>{{ t.hero.badge2 }}</span>
-              <span aria-hidden="true" class="text-zinc-500">·</span>
+              <span aria-hidden="true" class="text-amber-500/60">|</span>
               <span>{{ t.hero.badge3 }}</span>
             </p>
 
-            <h1 class="font-display font-bold tracking-tight text-white leading-[1.08] mb-5" style="font-size: clamp(2.25rem, 4vw, 3.75rem); text-wrap: balance;">
+            <h1 class="font-display font-bold tracking-tight text-white leading-[1.08] mb-5" style="font-size: clamp(2.4rem, 4.7vw, 4.5rem); text-wrap: balance;">
+              {% if lang == 'en' %}
+              Win Your <span class="bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-500 bg-clip-text text-transparent">Dream Car</span> for a Small Ticket Price
+              {% else %}
               {{ t.hero.headline }}
+              {% endif %}
             </h1>
 
             <p class="text-base sm:text-lg text-zinc-300 leading-relaxed max-w-xl mb-8">
@@ -83,14 +95,15 @@
             </p>
 
             <div class="customer-hero-actions flex flex-wrap items-center gap-4">
-              <button type="button" data-open-checkout class="inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 px-6 py-3.5 text-sm sm:text-base font-semibold text-white transition-all duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400">
+              <a href="/lotteries?lang={{ lang }}" class="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#F59E0B] to-[#FACC15] px-6 py-3.5 text-sm sm:text-base font-bold text-[#11100B] shadow-[0_8px_30px_rgba(245,158,11,0.25)] transition-all duration-150 hover:brightness-110 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300">
                 <span>{{ t.hero.joinNow }}</span>
                 {{ icon('arrow-right', 'h-4 w-4') }}
-              </button>
+              </a>
 
-              <button type="button" data-scroll-to="lotteries" class="inline-flex items-center justify-center rounded-lg border border-zinc-600 bg-zinc-900/70 hover:bg-zinc-800 hover:border-zinc-500 px-6 py-3.5 text-sm sm:text-base font-medium text-white backdrop-blur-sm transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
-                {{ t.hero.viewLotteries }}
-              </button>
+              <a href="/live-draw?lang={{ lang }}" class="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-400/25 bg-[#11151B]/80 px-6 py-3.5 text-sm sm:text-base font-semibold text-zinc-100 shadow-lg backdrop-blur-md transition-colors duration-150 hover:border-amber-300/45 hover:bg-[#191D24] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
+                {{ icon('play-circle', 'h-4 w-4 text-amber-300') }}
+                {{ t.hero.watchLiveDraw }}
+              </a>
             </div>
 
             <div class="mt-10 pt-6 border-t border-zinc-800/80 grid grid-cols-1 sm:grid-cols-2 gap-5 sm:gap-8 max-w-2xl text-sm">
@@ -112,40 +125,40 @@
       </div>
     </section>
 
-    <section aria-label="Platform Statistics" class="border-y border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0D1015]">
-      <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-zinc-800">
-          <div class="py-7 sm:px-6 first:sm:pl-0">
-            <p class="text-xs font-medium text-slate-500 dark:text-zinc-400">{{ t.stats.membersLabel }}</p>
-            <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+    <section aria-label="Platform Statistics" class="relative z-10 -mt-2 border-y border-amber-300/10 bg-[#090B0E] px-4 pb-8">
+      <div class="mx-auto max-w-7xl rounded-2xl border border-amber-200/10 bg-gradient-to-br from-[#17191D]/95 to-[#0D1015]/95 px-4 shadow-[0_18px_50px_rgba(0,0,0,0.4)] backdrop-blur-xl sm:px-6 lg:px-8">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-amber-100/10">
+          <div class="py-6 sm:px-6 first:sm:pl-0">
+            <p class="text-xs font-medium text-zinc-400">{{ t.stats.membersLabel }}</p>
+            <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-amber-300">
               {% if registered_members_count is defined %}
               <span class="font-mono-tabular" data-counter-target="{{ registered_members_count }}" data-counter-suffix="">{{ "{:,}".format(registered_members_count) }}</span>
               {% else %}
               <span class="font-mono-tabular">--</span>
               {% endif %}
             </p>
-            <p class="mt-1 text-xs text-slate-500 dark:text-zinc-500">{{ t.stats.membersSub }}</p>
+            <p class="mt-1 text-xs text-zinc-500">{{ t.stats.membersSub }}</p>
           </div>
-          <div class="py-7 sm:px-6">
-            <p class="text-xs font-medium text-slate-500 dark:text-zinc-400">{{ t.stats.carsLabel }}</p>
-            <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <div class="py-6 sm:px-6">
+            <p class="text-xs font-medium text-zinc-400">{{ t.stats.carsLabel }}</p>
+            <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-amber-300">
               <span class="font-mono-tabular" data-counter-target="{{ cars_awarded_count|default(2) }}" data-counter-suffix="">{{ cars_awarded_count|default(2) }}</span>
             </p>
-            <p class="mt-1 text-xs text-slate-500 dark:text-zinc-500">{{ t.stats.carsSub }}</p>
+            <p class="mt-1 text-xs text-zinc-500">{{ t.stats.carsSub }}</p>
           </div>
-          <div class="py-7 sm:px-6">
-            <p class="text-xs font-medium text-slate-500 dark:text-zinc-400">{{ t.stats.prizeLabel }}</p>
-            <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <div class="py-6 sm:px-6">
+            <p class="text-xs font-medium text-zinc-400">{{ t.stats.prizeLabel }}</p>
+            <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-amber-300">
               <span class="font-mono-tabular" data-counter-target="{{ total_prize_value_etb|default(1000000) }}" data-counter-suffix=" {{ t.currency }}">{{ format_currency(total_prize_value_etb|default(1000000)) }}</span>
             </p>
-            <p class="mt-1 text-xs text-slate-500 dark:text-zinc-500">{{ t.stats.prizeSub }}</p>
+            <p class="mt-1 text-xs text-zinc-500">{{ t.stats.prizeSub }}</p>
           </div>
-          <div class="py-7 sm:px-6 last:sm:pr-0">
-            <p class="text-xs font-medium text-slate-500 dark:text-zinc-400">{{ t.stats.activeLabel }}</p>
-            <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+          <div class="py-6 sm:px-6 last:sm:pr-0">
+            <p class="text-xs font-medium text-zinc-400">{{ t.stats.activeLabel }}</p>
+            <p class="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-amber-300">
               <span class="font-mono-tabular" data-platform-stat="active-lotteries" data-counter-target="{{ lotteries|length }}" data-counter-suffix="">{{ lotteries|length }}</span>
             </p>
-            <p class="mt-1 text-xs text-slate-500 dark:text-zinc-500">{{ t.stats.activeSub }}</p>
+            <p class="mt-1 text-xs text-zinc-500">{{ t.stats.activeSub }}</p>
           </div>
         </div>
       </div>
@@ -165,16 +178,6 @@
             <p class="mt-2.5 text-base text-slate-600 dark:text-zinc-400">{{ t.lotteries.subtitle }}</p>
           </div>
 
-          <button type="button" id="theme-toggle-btn" class="inline-flex items-center gap-2 self-start md:self-auto rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-4 py-2.5 text-sm font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer whitespace-nowrap shrink-0">
-            <span id="theme-icon-light" class="inline-flex items-center gap-2">
-              {{ icon('sun', 'h-4 w-4 text-amber-400') }}
-              <span>{{ t.lotteries.lightMode }}</span>
-            </span>
-            <span id="theme-icon-dark" class="hidden inline-flex items-center gap-2">
-              {{ icon('moon', 'h-4 w-4 text-slate-700') }}
-              <span>{{ t.lotteries.darkMode }}</span>
-            </span>
-          </button>
         </div>
 
         <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 mb-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -269,7 +272,7 @@
                     <span>{{ car.drawDateDisplay }}</span>
                     {% if car.startingTicketNumber %}
                     <span aria-hidden="true">·</span>
-                    <span class="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">#{{ car.startingTicketNumber }}+</span>
+                    <span class="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">#0001+</span>
                     {% endif %}
                   </div>
                 </div>
@@ -280,6 +283,10 @@
                 <p class="text-sm text-slate-600 dark:text-zinc-400 mt-1">
                   {{ car.trim }}{% if car.carModelYear %} · {{ car.carModelYear }}{% endif %}
                 </p>
+                <details class="mt-3 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] px-3 py-2">
+                  <summary class="cursor-pointer text-xs font-semibold text-emerald-700 dark:text-emerald-400">{{ t.terms }}</summary>
+                  <p class="mt-2 text-xs leading-relaxed text-slate-600 dark:text-zinc-400">{{ car.terms or default_lottery_terms }}</p>
+                </details>
 
                 {% if car.permitNumber or car.inspectionLocation %}
                 <div class="mt-3 flex flex-col gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-[11px] text-slate-600 dark:text-zinc-400">
@@ -367,6 +374,25 @@
             </div>
           </article>
           {% endfor %}
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if active_section == 'lotteries' %}
+    <section id="join-referrals" class="border-b border-slate-200 bg-white py-12 dark:border-zinc-800/80 dark:bg-[#090B0E]">
+      <div class="mx-auto flex max-w-7xl flex-col gap-6 px-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+        <div class="max-w-2xl">
+          <h2 class="font-display text-2xl font-bold text-slate-900 dark:text-white">{{ t.referrals.title }}</h2>
+          <p class="mt-2 text-sm text-slate-600 dark:text-zinc-400">{{ t.referrals.description }}</p>
+        </div>
+        <div class="flex flex-wrap gap-3">
+          <button type="button" data-open-checkout class="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500">
+            {{ t.nav.joinNow }}
+          </button>
+          <button type="button" data-open-referral-modal class="inline-flex items-center justify-center rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-5 py-3 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300">
+            {{ t.referrals.shareButton }}
+          </button>
         </div>
       </div>
     </section>
@@ -632,7 +658,10 @@
                 {% set is_match = row.outcomeStatus == 'REGISTERED_MATCH' %}
                 <tr class="customer-result-row" data-outcome="{{ row.outcomeStatus }}">
                   <td class="py-3 px-5 font-mono-tabular text-xs font-semibold text-slate-900 dark:text-white">{{ row.drawId }}</td>
-                  <td class="py-3 px-4 font-mono-tabular text-xs font-semibold text-slate-700 dark:text-zinc-300">R{{ row.roundNumber }}</td>
+                  <td class="py-3 px-4 font-mono-tabular text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                    R{{ row.roundNumber }}{% if row.attemptNumber %} · #{{ row.attemptNumber }}{% endif %}
+                    {% if row.prizeTierAm %}<span class="block text-[10px] text-slate-500">{{ row.prizeTierAm }}</span>{% endif %}
+                  </td>
                   <td class="py-3 px-4 text-xs text-slate-700 dark:text-zinc-200">{{ row.vehicle }}</td>
                   <td class="py-3 px-4 font-mono-tabular text-xs font-bold text-amber-600 dark:text-amber-300">{{ row.displayCombination }}</td>
                   <td class="py-3 px-4 text-xs">
@@ -642,7 +671,7 @@
                   </td>
                   <td class="py-3 px-4 font-mono-tabular text-xs text-slate-600 dark:text-zinc-300">
                     {% if row.winningTicketId %}
-                      {{ row.winningTicketId }}{{ ' · ' + row.participantName if row.participantName else '' }}
+                      #{{ row.combination }} · {{ row.winningTicketId }}{{ ' · ' + row.participantName if row.participantName else '' }}{{ ' · ' + row.country if row.country else '' }}
                     {% else %}
                       —
                     {% endif %}
@@ -686,7 +715,7 @@
             {% for vp in verified_participants %}
             <div
               class="verified-participant-row rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 flex items-center justify-between gap-3"
-              data-vp-search="{{ (vp.ticketNumber + ' ' + vp.participantName + ' ' + vp.maskedPhone + ' ' + vp.carName + ' ' + vp.orderId)|lower }}"
+              data-vp-search="{{ (vp.ticketNumber + ' ' + vp.participantName + ' ' + vp.maskedPhone + ' ' + vp.carName + ' ' + (vp.country or '') + ' ' + (vp.location or '') + ' ' + vp.orderId)|lower }}"
             >
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
@@ -698,6 +727,7 @@
                 </div>
                 <p class="text-xs font-semibold text-slate-900 dark:text-white truncate mt-1">{{ vp.participantName }}</p>
                 <p class="text-[11px] text-slate-500 dark:text-zinc-400 truncate">{{ vp.carName }}</p>
+                <p class="text-[11px] text-slate-500 dark:text-zinc-400 truncate">{{ vp.country or 'Country not provided' }}{% if vp.location %} · {{ vp.location }}{% endif %}</p>
               </div>
               <div class="text-right shrink-0">
                 <span class="block font-mono-tabular text-xs font-medium text-slate-700 dark:text-zinc-300">{{ vp.maskedPhone }}</span>
@@ -712,7 +742,7 @@
     {% endif %}
 
     {# 7. Customer Dashboard #}
-    {% if not active_section or active_section == 'dashboard' %}
+    {% if active_section == 'dashboard' %}
     {% set paid_statuses = ['PAID', 'Confirmed', 'Draw Scheduled', 'Winner'] %}
     {% set total_tickets_count = namespace(val=0) %}
     {% set total_spent = namespace(val=0) %}
@@ -877,7 +907,7 @@
           </div>
           <div class="relative max-w-xl">
             {{ icon('search', 'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400') }}
-            <input type="search" data-member-round-search placeholder="Search members by name, ticket number, or phone..." aria-label="Search members and rounds" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2.5 text-sm text-slate-900 dark:text-white" />
+            <input type="search" data-member-round-search placeholder="Search members by name, ticket number, or country..." aria-label="Search members and rounds" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2.5 text-sm text-slate-900 dark:text-white" />
           </div>
           {% if members_by_lottery %}
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -915,17 +945,17 @@
                 <button type="button" data-close-member-directory aria-label="Close member directory" class="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer">{{ icon('x', 'h-5 w-5') }}</button>
               </div>
               <div class="border-b border-slate-200 dark:border-zinc-800 p-4">
-                <input type="search" data-member-search placeholder="Search by member name, ticket number, or phone..." aria-label="Search members" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-sm text-slate-900 dark:text-white" />
+                <input type="search" data-member-search placeholder="Search by member name, ticket number, country, or location..." aria-label="Search members" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-sm text-slate-900 dark:text-white" />
               </div>
               <div class="overflow-y-auto p-4">
                 {% if round.members %}
                 <div class="grid grid-cols-1 gap-3 sm:grid-cols-2" data-member-directory-list>
                   {% for member in round.members %}
-                  <article data-member-directory-row data-member-search="{{ (member.fullName + ' ' + member.maskedPhone + ' ' + (member.tickets|map(attribute='number')|join(' ')))|lower }}" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4">
+                  <article data-member-directory-row data-member-search="{{ (member.fullName + ' ' + member.maskedPhone + ' ' + (member.country or '') + ' ' + (member.location or '') + ' ' + (member.tickets|map(attribute='number')|join(' ')))|lower }}" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4">
                     <div class="flex items-start justify-between gap-3">
                       <div class="min-w-0">
                         <h5 class="truncate text-sm font-bold text-slate-900 dark:text-white">{{ member.fullName }}</h5>
-                        <p class="mt-1 font-mono-tabular text-xs text-slate-500 dark:text-zinc-400">{{ member.maskedPhone }}</p>
+                        <p class="mt-1 font-mono-tabular text-xs text-slate-500 dark:text-zinc-400">{{ member.maskedPhone }}{% if member.country %} · {{ member.country }}{% endif %}{% if member.location %} · {{ member.location }}{% endif %}</p>
                       </div>
                       <span class="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">{{ member.tickets|length }} tickets</span>
                     </div>
@@ -1020,7 +1050,7 @@
                     {% for num in rec.ticketNumbers %}
                     {% set tidx = rec.ticketIndexNumbers[loop.index0] if rec.ticketIndexNumbers and loop.index0 < rec.ticketIndexNumbers|length else '' %}
                     {% set show_idx = tidx and (tidx|replace('#', '') != num|string|replace('#', '')) %}
-                    <span class="font-mono-tabular text-xs font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 rounded-md px-2.5 py-1">{{ (tidx + ' · ') if show_idx else '' }}{{ display_combination(num) }}</span>
+                    <span class="font-mono-tabular text-xs font-semibold text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 rounded-md px-2.5 py-1">{{ (format_ticket_number3(tidx|int) + ' · ') if show_idx else '' }}{{ display_combination(num) }}</span>
                     {% endfor %}
                   </div>
                   {% if rec.senderAccountNumber or rec.receiptUrl %}
@@ -1155,11 +1185,28 @@
         </div>
       </div>
     </section>
+    {% else %}
+    <section id="dashboard" class="py-16 sm:py-20 bg-white dark:bg-[#0D1015] border-b border-slate-200 dark:border-zinc-800/80">
+      <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div class="rounded-2xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#11151B] p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <p class="text-sm text-slate-600 dark:text-zinc-300">
+            {{ t.customerAuth.signInToViewTickets }}
+          </p>
+          <button
+            type="button"
+            data-open-auth="login"
+            class="inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {{ t.nav.loginRegister }}
+          </button>
+        </div>
+      </div>
+    </section>
     {% endif %}
     {% endif %}
 
     {# 8. FAQ #}
-    {% if not active_section or active_section == 'faq' %}
+    {% if active_section == 'faq' %}
     <section id="faq" class="py-16 sm:py-20 bg-slate-50 dark:bg-[#090B0E] border-b border-slate-200 dark:border-zinc-800/80">
       <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
         <div class="mb-10">
@@ -1194,7 +1241,7 @@
     {% endif %}
 
     {# 9. Contact Section #}
-    {% if not active_section or active_section == 'contact' %}
+    {% if active_section == 'contact' %}
     <section id="contact" class="py-16 sm:py-20 bg-white dark:bg-[#0D1015] border-b border-slate-200 dark:border-zinc-800/80">
       <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
@@ -1296,9 +1343,27 @@
   {% include "partials/footer.html" %}
 
   {# 3-Step Complete Your Purchase Checkout Modal #}
+  <div id="referral-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="referral-modal-title">
+    <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-zinc-800 dark:bg-[#11151B]">
+      <div class="flex items-start justify-between gap-4">
+        <h2 id="referral-modal-title" class="font-display text-xl font-bold text-slate-900 dark:text-white">{{ t.referrals.modalTitle }}</h2>
+        <button type="button" data-close-referral-modal aria-label="Close referral dialog" class="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 dark:hover:bg-zinc-800">{{ icon('x', 'h-5 w-5') }}</button>
+      </div>
+      <label for="referral-code-share-input" class="mt-5 block text-sm font-medium text-slate-700 dark:text-zinc-300">{{ t.checkout.agentCodeLabel }}</label>
+      <input id="referral-code-share-input" type="text" maxlength="32" autocomplete="off" class="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-mono-tabular text-sm uppercase text-slate-900 dark:border-zinc-700 dark:bg-[#090B0E] dark:text-white" />
+      <label for="referral-link-output" class="mt-4 block text-xs font-medium text-slate-600 dark:text-zinc-400">{{ t.referrals.copyLink }}</label>
+      <input id="referral-link-output" type="url" readonly class="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-mono-tabular text-xs text-slate-700 dark:border-zinc-800 dark:bg-[#090B0E] dark:text-zinc-300" />
+      <p id="referral-modal-status" class="mt-2 min-h-5 text-xs text-slate-600 dark:text-zinc-400" aria-live="polite"></p>
+      <div class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <button type="button" id="copy-referral-link-btn" class="rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-4 py-2.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{{ t.referrals.copyLink }}</button>
+        <button type="button" id="join-with-referral-btn" class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">{{ t.referrals.joinWithCode }}</button>
+      </div>
+    </div>
+  </div>
+
   <div id="checkout-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="purchase-modal-title">
     <div class="relative w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] shadow-2xl overflow-hidden my-auto">
-      <div class="h-[3px] w-full bg-gradient-to-r from-emerald-600 via-amber-500 to-red-600"></div>
+      <div class="h-[3px] w-full bg-gradient-to-r from-[#B45309] via-[#F59E0B] to-[#FACC15]"></div>
 
       <div class="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 px-6 py-4">
         <div>
@@ -1345,7 +1410,7 @@
                 <p id="step1-lottery-name" class="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400"></p>
                 <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-zinc-300">
                   <span>{{ t.checkout.summaryTicketsCount }}: <strong id="reserved-count" class="font-mono-tabular text-slate-900 dark:text-white">0</strong></span>
-                  <span>{{ t.checkout.capHint }}: <strong id="checkout-pool-capacity" class="font-mono-tabular text-slate-900 dark:text-white">0 / 2,400</strong></span>
+                  <span>{{ t.checkout.capHint }}: <strong id="checkout-pool-capacity" class="font-mono-tabular text-slate-900 dark:text-white">0 / 2,000</strong></span>
                 </div>
               </div>
               <div class="text-right shrink-0 space-y-0.5">
@@ -1503,6 +1568,13 @@
                 <input id="ethio-phone" type="tel" required value="+251 911 482 910" placeholder="{{ t.checkout.phoneInputPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 font-mono-tabular text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
                 <p id="checkout-phone-locked-hint" class="hidden mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">{{ t.customerAuth.accountPhoneLockedHint }}</p>
                 <p id="telegram-phone-notice" class="hidden mt-1 text-[11px] text-emerald-600 dark:text-emerald-400"></p>
+              </div>
+              <div>
+                <label for="checkout-country" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.customerAuth.countryLabel }}</label>
+                <input id="checkout-country" type="text" required maxlength="80" autocomplete="country-name" list="checkout-country-options" value="Ethiopia" placeholder="{{ t.customerAuth.countryPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+                <datalist id="checkout-country-options">
+                  <option value="Ethiopia"></option><option value="UAE"></option><option value="Saudi Arabia"></option><option value="USA"></option><option value="UK"></option><option value="Canada"></option><option value="Kenya"></option><option value="Germany"></option><option value="Qatar"></option><option value="South Africa"></option>
+                </datalist>
               </div>
             </div>
           </div>
@@ -1766,6 +1838,14 @@
         <div id="auth-fullname-wrap" class="hidden">
           <label for="customer-auth-fullname" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.customerAuth.fullNameLabel }}</label>
           <input id="customer-auth-fullname" type="text" maxlength="120" placeholder="{{ t.customerAuth.fullNamePlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+
+        <div id="auth-country-wrap" class="hidden">
+          <label for="customer-auth-country" class="block text-sm font-medium text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.customerAuth.countryLabel }}</label>
+          <input id="customer-auth-country" type="text" maxlength="80" autocomplete="country-name" list="auth-country-options" value="Ethiopia" placeholder="{{ t.customerAuth.countryPlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-4 py-3 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+          <datalist id="auth-country-options">
+            <option value="Ethiopia"></option><option value="UAE"></option><option value="Saudi Arabia"></option><option value="USA"></option><option value="UK"></option><option value="Canada"></option><option value="Kenya"></option><option value="Germany"></option><option value="Qatar"></option><option value="South Africa"></option>
+          </datalist>
         </div>
 
         <div id="auth-location-wrap" class="hidden">

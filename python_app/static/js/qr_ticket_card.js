@@ -411,7 +411,10 @@
     ctx.textAlign = 'center';
     ctx.fillText('PAID · CONFIRMED', width - 154, 77);
 
-    var ticketNumber = String(ticket.ticketNumber || '').replace(/^#/, '');
+    var rawTicketNumber = String(ticket.ticketNumber || '').replace(/^#/, '');
+    var ticketNumber = /^\d{1,4}$/.test(rawTicketNumber)
+      ? rawTicketNumber.padStart(4, '0')
+      : rawTicketNumber;
     var ticketId = String(ticket.ticketId || ticket.orderId || '');
     var orderId = String(ticket.orderId || '');
     var txRef = String(ticket.transactionRef || ticket.telebirrRef || '');

@@ -16,14 +16,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = { darkMode: 'class' };
-      (function () {
-        var savedTheme = localStorage.getItem('ethio_car_lottery_theme');
-        if (savedTheme === 'light') {
-          document.documentElement.classList.remove('dark');
-        } else {
-          document.documentElement.classList.add('dark');
-        }
-      })();
+      document.documentElement.classList.add('dark');
     </script>
     <script type="importmap">
       {
@@ -33,9 +26,9 @@
         }
       }
     </script>
-    <link rel="stylesheet" href="/static/css/styles.css" />
+    <link rel="stylesheet" href="/static/css/styles.css?v=midnight-gold-9" />
   </head>
-  <body class="bg-slate-50 text-slate-900 dark:bg-[#090B0E] dark:text-zinc-100 antialiased selection:bg-emerald-600 selection:text-white">
+  <body class="bg-slate-50 text-slate-900 dark:bg-[#070D19] dark:text-white antialiased selection:bg-amber-500 selection:text-[#070D19]">
     {% block content %}{% endblock %}
     {% block scripts %}{% endblock %}
   </body>

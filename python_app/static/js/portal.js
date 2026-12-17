@@ -1065,7 +1065,7 @@
   }
 
   // Create Lottery Form
-  var maxCap = Number(boot.maxParticipants || 2400);
+  var maxCap = Number(boot.maxParticipants || 2000);
   var createForm = document.getElementById('create-lottery-form');
   var createErrorBox = document.getElementById('create-lottery-error');
 
@@ -1118,11 +1118,11 @@
       setVal('new-trim', btn.getAttribute('data-trim') || '');
       setVal('new-category', btn.getAttribute('data-category') || '');
       setVal('new-model-year', btn.getAttribute('data-model-year') || '');
-      setVal('new-starting-ticket', btn.getAttribute('data-starting-ticket') || '001');
+      setVal('new-starting-ticket', '0001');
       setVal('new-market-value', btn.getAttribute('data-market-value') || '');
       setVal('new-ticket-price', btn.getAttribute('data-ticket-price') || '');
       setVal('new-service-fee', btn.getAttribute('data-service-fee') || '0');
-      setVal('new-total-tickets', btn.getAttribute('data-total-tickets') || '');
+      setVal('new-total-tickets', String(Math.min(Number(btn.getAttribute('data-total-tickets') || maxCap), maxCap)));
       setVal('new-permit-number', btn.getAttribute('data-permit-number') || '');
       setVal('new-inspection-location', btn.getAttribute('data-inspection-location') || '');
       setVal('new-location', btn.getAttribute('data-location') || '');
@@ -1163,8 +1163,10 @@
       var permitVal = permitEl ? permitEl.value.trim() : '';
       var inspectionEl = document.getElementById('new-inspection-location');
       var inspectionVal = inspectionEl ? inspectionEl.value.trim() : '';
-      var locationVal = document.getElementById('new-location').value.trim() || 'Bole Showroom, Addis Ababa';
-      var specsVal = document.getElementById('new-specs').value.trim();
+      var locationEl = document.getElementById('new-location');
+      var locationVal = locationEl ? locationEl.value.trim() : '';
+      var specsEl = document.getElementById('new-specs');
+      var specsVal = specsEl ? specsEl.value.trim() : '';
       var clonedFromEl = document.getElementById('new-cloned-from-id');
       var clonedFromVal = clonedFromEl ? clonedFromEl.value.trim() : '';
       var fullSoldEl = document.getElementById('new-require-full-sold');
@@ -1198,11 +1200,6 @@
         showCreateError('Please choose a scheduled draw date and time.');
         return;
       }
-      if (specsVal.length < 2) {
-        showCreateError('Please enter lottery description and terms.');
-        return;
-      }
-
       var payload = {
         name: nameVal,
         trim: trimVal,
@@ -1214,12 +1211,12 @@
         ticketPriceEtb: Math.round(ticketPriceVal),
         totalTickets: Math.round(totalTktVal),
         drawDateLocal: drawDateVal,
-        permitNumber: permitVal,
-        inspectionLocation: inspectionVal || locationVal,
         requireFullSoldBeforeDraw: fullSoldVal,
-        location: locationVal,
-        specs: specsVal,
       };
+      if (permitVal) payload.permitNumber = permitVal;
+      if (inspectionVal) payload.inspectionLocation = inspectionVal;
+      if (locationVal) payload.location = locationVal;
+      if (specsVal) payload.specs = specsVal;
       if (serviceFeeEl) payload.serviceFeeEtb = Math.round(serviceFeeVal);
       if (clonedFromVal) payload.clonedFromLotteryId = clonedFromVal;
       var opEl = document.getElementById('new-operator-email');
@@ -1260,7 +1257,7 @@
       var permitNumber = btn.getAttribute('data-permit-number') || '';
       var inspectionLocation = btn.getAttribute('data-inspection-location') || '';
       var requireFullSold = btn.getAttribute('data-require-full-sold') === '1';
-      var totalTickets = btn.getAttribute('data-total-tickets') || '1000';
+      var totalTickets = Math.min(Number(btn.getAttribute('data-total-tickets') || maxCap), maxCap);
       var ticketsSold = Number(btn.getAttribute('data-tickets-sold') || '0');
       var status = btn.getAttribute('data-status') || 'active';
 
@@ -1282,8 +1279,8 @@
       var editLockEl = document.getElementById('edit-require-full-sold');
       if (editLockEl) editLockEl.checked = requireFullSold;
       var totalEl = document.getElementById('edit-total-tickets');
-      totalEl.value = totalTickets;
-      totalEl.min = String(Math.max(1, ticketsSold));
+      totalEl.value = String(totalTickets);
+      totalEl.min = String(Math.min(Math.max(1, ticketsSold), maxCap));
       document.getElementById('edit-sold-hint-value').textContent = ticketsSold.toLocaleString('en-US');
       document.getElementById('edit-status').value = status;
 
@@ -1337,7 +1334,7 @@
         showEditError('Service fee must be 0 ETB or greater.');
         return;
       }
-      if (!Number.isFinite(totalTickets) || totalTickets < Math.max(1, ticketsSold)) {
+      if (!Number.isFinite(totalTickets) || totalTickets < Math.min(Math.max(1, ticketsSold), maxCap)) {
         showEditError((boot.limitTooLowErr || 'Total ticket limit cannot be lower than already sold tickets') + ' (' + ticketsSold.toLocaleString('en-US') + ').');
         return;
       }
@@ -1361,12 +1358,12 @@
           drawDateLocal: drawDateLocal,
           operatorEmail: operatorEmail,
           ticketPriceEtb: Math.round(ticketPriceEtb),
-          permitNumber: permitNumber,
-          inspectionLocation: inspectionLocation,
           requireFullSoldBeforeDraw: requireFullSoldBeforeDraw,
           totalTickets: Math.round(totalTickets),
           status: status,
         };
+        if (editPermitEl) updatePayload.permitNumber = permitNumber;
+        if (editInspEl) updatePayload.inspectionLocation = inspectionLocation;
         if (editFeeEl) updatePayload.serviceFeeEtb = Math.round(serviceFeeEtb);
         await apiRequest('/api/lotteries/' + encodeURIComponent(id), 'PUT', updatePayload);
         vehicleDetailsSaved = true;
@@ -1532,10 +1529,11 @@
         var stageEl = document.getElementById('live-draw-stage');
         if (stageEl) stageEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
         if (!window.EthioLiveDraw) throw new Error('Live draw stage failed to load.');
-        await window.EthioLiveDraw.runSingleSpinDraw(res, ld, function (result) {
+        await window.EthioLiveDraw.runDigitByDigitDraw(res, ld, function (result) {
           showBanner(
             'Official Draw ' + result.drawId + ' · ' + result.lockedParticipantCount.toLocaleString('en-US') +
-            ' locked tickets · Winner: ' + result.participantName + ' · ' + result.winningTicketId
+            ' locked tickets · ' + result.prizeWinners.length + ' prize winners · ' +
+            result.drawAttempts.length.toLocaleString('en-US') + ' recorded attempts'
           );
         });
         var backupBtn = document.getElementById('draw-backup-winner-btn');
@@ -1839,7 +1837,7 @@
   var offlineSelectedTickets = [];
 
   function padTicket3(num) {
-    return String(num).padStart(3, '0');
+    return String(num).padStart(4, '0');
   }
 
   function showOfflineError(msg) {

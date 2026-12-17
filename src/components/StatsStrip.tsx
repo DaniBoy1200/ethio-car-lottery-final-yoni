@@ -104,19 +104,19 @@ export const StatsStrip: React.FC<StatsStripProps> = ({
   return (
     <section
       aria-label="Platform Statistics"
-      className="border-y border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0D1015]"
+      className="relative z-10 -mt-2 border-y border-amber-300/10 bg-[#090B0E] px-4 pb-8"
     >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-zinc-800">
+      <div className="mx-auto max-w-7xl rounded-2xl border border-amber-200/10 bg-gradient-to-br from-[#17191D]/95 to-[#0D1015]/95 px-4 shadow-[0_18px_50px_rgba(0,0,0,0.4)] backdrop-blur-xl sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-amber-100/10">
           {stats.map((stat) => (
-            <div key={stat.label} className="py-7 sm:px-6 first:sm:pl-0 last:sm:pr-0">
-              <p className="text-xs font-medium text-slate-500 dark:text-zinc-400">
+            <div key={stat.label} className="py-6 sm:px-6 first:sm:pl-0 last:sm:pr-0">
+              <p className="text-xs font-medium text-zinc-400">
                 {stat.label}
               </p>
-              <p className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+              <p className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-amber-300">
                 <AnimatedCounter target={stat.target} suffix={stat.suffix} />
               </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-zinc-500">
+              <p className="mt-1 text-xs text-zinc-500">
                 {stat.sublabel}
               </p>
             </div>

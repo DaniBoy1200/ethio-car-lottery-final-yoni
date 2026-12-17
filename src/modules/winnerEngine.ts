@@ -58,10 +58,7 @@ export function verifyDrawnCombination(
     };
   }
   const canonical = formatCombinationCanonical(parsed);
-  let pool = getEligiblePoolTickets(orders, lotteryId, prizes, winners);
-  if (pool.length === 0) {
-    pool = getEligiblePoolTickets(orders, undefined, prizes, winners);
-  }
+  const pool = getEligiblePoolTickets(orders, lotteryId, prizes, winners);
   const matched = pool.find((entry) => entry.combination === canonical) ?? null;
 
   return {
@@ -101,11 +98,14 @@ export function confirmDrawWinner(params: {
     prizes,
     winners
   );
-  const entry = drawSequence.matchedEntry ?? verification.matchedEntry;
-  if (!entry) {
+  const entry = verification.matchedEntry;
+  if (!verification.verified || !entry) {
     throw new Error(
       'Drawn combination could not be verified against eligible non-repeat-winner tickets.'
     );
+  }
+  if (drawSequence.matchedEntry && drawSequence.matchedEntry.ticketId !== entry.ticketId) {
+    throw new Error('Drawn entry does not match the confirmed ticket number.');
   }
 
   const now = new Date();

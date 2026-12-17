@@ -8,6 +8,11 @@ import type { NextFunction, Request, Response } from 'express';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
+import {
+  drawDigitByDigitWinners,
+  type DigitDrawAttempt,
+  type DigitByDigitDraw,
+} from './src/modules/digitByDigitDraw';
 
 dotenv.config();
 
@@ -22,7 +27,9 @@ const MAX_RECEIPT_SIZE_BYTES = 10 * 1024 * 1024;
 const RECEIPT_FILENAME_RE = /^receipt-[a-f0-9-]+\.(png|jpg|jpeg)$/i;
 
 const SERVICE_FEE_PER_TICKET_ETB = 0;
-const MAX_PARTICIPANTS_PER_LOTTERY = 2400;
+const DEFAULT_LOTTERY_TERMS =
+  'Participation is limited to eligible members, and only tickets with payments confirmed by the operator are included in the draw. Telebirr and bank transfer payments remain pending until the receipt or reference is verified; unconfirmed, duplicate, or rejected payments are not eligible. Each ticket has a number from 0001 to 2000, and winners are selected through the published transparent random draw from confirmed tickets. Draw records are retained for audit. Winners are contacted using their registered details and must complete identity and eligibility verification before handover. Vehicle or prize handover and ownership transfer are arranged with the winner after verification.';
+const MAX_PARTICIPANTS_PER_LOTTERY = 2000;
 const TICKET_GRID_MAX = 2000;
 const MIN_PICK_DIGIT = 0;
 const MAX_PICK_DIGIT = 9;
@@ -117,6 +124,7 @@ interface LotteryRow {
   drawDateIso: string;
   drawDateDisplay: string;
   specs: string;
+  terms?: string;
   location: string;
   operatorEmail: string;
   status: 'active' | 'paused' | 'drawn';
@@ -165,6 +173,8 @@ interface OrderRow {
   ticketIndexNumbers?: string[];
   purchasedAt: string;
   paidAt?: string;
+  country?: string;
+  location?: string;
   paymentStatus: 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED';
   status: 'PENDING' | 'PAID' | 'FAILED' | 'Confirmed' | 'Draw Scheduled' | 'Winner' | 'Closed' | 'CANCELLED';
 }
@@ -193,7 +203,13 @@ interface WinnerRow {
   participantName?: string;
   initials: string;
   city: string;
+  country?: string;
+  location?: string;
   carWon: string;
+  prizeTier?: string;
+  prizeTierAm?: string;
+  prizeTitle?: string;
+  prizeTitleAm?: string;
   ticketNumber: string;
   winningTicketId?: string;
   maskedPhone?: string;
@@ -215,6 +231,7 @@ interface AuditLogRow {
   drawTimestamp?: string;
   actorEmail?: string;
   lockedParticipantCount?: number;
+  prizeTier?: string;
 }
 
 interface LatestDrawRow {
@@ -236,7 +253,11 @@ interface LatestDrawRow {
   observer?: string;
   winnerCity?: string;
   winnerImage?: string;
-  drawType?: 'ONE_SPIN';
+  drawType?: 'ONE_SPIN' | 'DIGIT_BY_DIGIT';
+  country?: string;
+  location?: string;
+  prizeWinners?: Array<Record<string, unknown>>;
+  drawAttempts?: DigitDrawAttempt[];
 }
 
 type PrizeClaimStatus = 'Assigned' | 'Verification Pending' | 'Handed Over';
@@ -246,10 +267,17 @@ interface PrizeRow {
   drawId: string;
   lotteryId: string;
   vehicle: string;
+  prizeTier?: string;
+  prizeTierAm?: string;
+  prizeTitle?: string;
+  prizeTitleAm?: string;
   prizeValueEtb: number;
   winningTicketId: string;
   winningCombination: string;
+  ticketNumber?: string;
   participantName: string;
+  country?: string;
+  location?: string;
   phoneNumber?: string;
   maskedPhone: string;
   awardedAt: string;
@@ -264,6 +292,9 @@ interface DrawResultRow {
   lotteryId: string;
   vehicle: string;
   roundNumber: 1 | 2 | 3;
+  attemptNumber?: number;
+  prizeTier?: string;
+  prizeTierAm?: string;
   sequence: [number, number, number, number];
   combination: string;
   displayCombination: string;
@@ -271,6 +302,9 @@ interface DrawResultRow {
   winningTicketId?: string;
   participantName?: string;
   maskedPhone?: string;
+  country?: string;
+  location?: string;
+  redrawReason?: string;
   timestampIso: string;
   timestampDisplay: string;
   lockedParticipantCount?: number;
@@ -284,11 +318,14 @@ interface RegisteredPoolEntry {
   vehicle: string;
   drawDateDisplay: string;
   ticketId: string;
+  ticketNumber: string;
   combination: string;
   digits: [number, number, number, number];
   participantName: string;
   phoneNumber: string;
   maskedPhone: string;
+  country: string;
+  location: string;
 }
 
 interface DrawLockRow {
@@ -310,6 +347,7 @@ interface ParticipantRow {
   maskedPhone: string;
   participantName: string;
   location?: string;
+  country?: string;
   pinHash?: string;
   sessionVersion?: number;
   disabledAt?: string;
@@ -505,7 +543,7 @@ function formatCanonical(d: [number, number, number, number]): string {
 
 function formatTicketNumber3Server(index: number): string {
   const n = Math.max(1, Math.floor(Number(index) || 1));
-  return n < 1000 ? String(n).padStart(3, '0') : String(n);
+  return String(n).padStart(4, '0');
 }
 
 function parseTicketNumber001To2000Server(raw: unknown): string | null {
@@ -796,7 +834,7 @@ function sanitizeOperatorApplication(op: OperatorApplicationRow) {
 function getOperatorPortalUrl(req: Request): string {
   const configured = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (configured && /^https?:\/\//i.test(configured)) {
-    return `${configured}/?portal=company`;
+    return `${configured}/company`;
   }
   const proto = String(req.header('x-forwarded-proto') || req.protocol || 'https')
     .split(',')[0]
@@ -807,7 +845,7 @@ function getOperatorPortalUrl(req: Request): string {
   if (!host) {
     throw new Error('Public host is unavailable for the operator portal URL.');
   }
-  return `${proto}://${host}/?portal=company`;
+  return `${proto}://${host}/company`;
 }
 
 function escapeHtml(raw: string): string {
@@ -933,6 +971,7 @@ function sanitizeParticipant(p: ParticipantRow) {
     maskedPhone: p.maskedPhone,
     participantName: p.participantName,
     location: p.location || '',
+    country: p.country || '',
     hasPin: Boolean(p.pinHash),
     verified: p.verified,
     registeredAt: p.registeredAt,
@@ -1115,6 +1154,11 @@ function maskPublicName(name: string | undefined): string {
 }
 
 function buildVerifiedParticipants(state: StoreState) {
+  const participantsByPhone = new Map<string, ParticipantRow>();
+  for (const participant of state.participants || []) {
+    const phoneKey = normalizePhoneKey(participant.compactPhone || participant.phoneNumber);
+    if (phoneKey) participantsByPhone.set(phoneKey, participant);
+  }
   const rows: Array<{
     orderId: string;
     lotteryId: string;
@@ -1124,6 +1168,8 @@ function buildVerifiedParticipants(state: StoreState) {
     ticketId: string;
     maskedName: string;
     maskedPhone: string;
+    country: string;
+    location: string;
     paymentChannel: PaymentChannel;
     approvedAt: string;
   }> = [];
@@ -1131,6 +1177,7 @@ function buildVerifiedParticipants(state: StoreState) {
     if (!isPaidOrder(order)) continue;
     const maskedName = maskPublicName(order.participantName);
     const maskedPhone = order.maskedPhone || maskPhone(order.phoneNumber);
+    const participant = participantsByPhone.get(normalizePhoneKey(order.phoneNumber));
     const channel: PaymentChannel = order.paymentChannel || 'Telebirr';
     const approvedAt = order.approvedAt || order.paidAt || order.purchasedAt;
     const nums = order.ticketNumbers || [];
@@ -1147,6 +1194,8 @@ function buildVerifiedParticipants(state: StoreState) {
         ticketId: order.ticketIds?.[i] || `${order.id}-${i + 1}`,
         maskedName,
         maskedPhone,
+        country: order.country || participant?.country || '',
+        location: order.location || participant?.location || '',
         paymentChannel: channel,
         approvedAt,
       });
@@ -1162,6 +1211,11 @@ function buildMembersByLottery(
 ) {
   const winnerTicketIds = new Map<string, Set<string>>();
   const winnerCombinations = new Map<string, Set<string>>();
+  const participantsByPhone = new Map<string, ParticipantRow>();
+  for (const participant of state.participants || []) {
+    const phoneKey = normalizePhoneKey(participant.compactPhone || participant.phoneNumber);
+    if (phoneKey) participantsByPhone.set(phoneKey, participant);
+  }
   for (const result of state.drawResults || []) {
     if (result.outcomeStatus !== 'REGISTERED_MATCH') continue;
     if (result.winningTicketId) {
@@ -1199,6 +1253,8 @@ function buildMembersByLottery(
           fullName: string;
           maskedPhone: string;
           phoneNumber?: string;
+          country: string;
+          location: string;
           tickets: Array<{ number: string; status: 'Confirmed' | 'Previous Round' | 'Winner'; ticketId?: string }>;
           references: string[];
         }
@@ -1212,12 +1268,15 @@ function buildMembersByLottery(
         let member = members.get(key);
         if (!member) {
           const storedMaskedPhone = String(order.maskedPhone || '');
+          const participant = participantsByPhone.get(phoneKey);
           member = {
             fullName: order.participantName || 'Verified Buyer',
             maskedPhone: storedMaskedPhone.includes('*')
               ? storedMaskedPhone
               : maskPhone(order.phoneNumber),
             ...(showFullPhone ? { phoneNumber: order.phoneNumber || '' } : {}),
+            country: order.country || participant?.country || '',
+            location: order.location || participant?.location || '',
             tickets: [],
             references: [],
           };
@@ -1260,7 +1319,7 @@ function buildMembersByLottery(
       );
       const searchTerms = [lottery.name || 'Vehicle'];
       for (const member of memberRows) {
-        searchTerms.push(member.fullName, member.maskedPhone);
+        searchTerms.push(member.fullName, member.maskedPhone, member.country, member.location);
         if (showFullPhone) {
           searchTerms.push(member.phoneNumber || '', ...member.references);
         }
@@ -1488,13 +1547,15 @@ function upsertRegisteredParticipant(
   state: StoreState,
   cleanPhone: string,
   compactPhone: string,
-  participantName = ''
+  participantName = '',
+  country = ''
 ): ParticipantRow {
   if (!Array.isArray(state.participants)) {
     state.participants = [];
   }
   const nowIso = new Date().toISOString();
   const cleanName = participantName.trim().slice(0, 120);
+  const cleanCountry = country.trim().slice(0, 80);
   const existing = state.participants.find((p) => p.compactPhone === compactPhone);
   if (existing) {
     existing.phoneNumber = cleanPhone;
@@ -1504,6 +1565,9 @@ function upsertRegisteredParticipant(
     if (cleanName.length >= 2) {
       existing.participantName = cleanName;
     }
+    if (cleanCountry) {
+      existing.country = cleanCountry;
+    }
     return existing;
   }
   const record: ParticipantRow = {
@@ -1512,6 +1576,7 @@ function upsertRegisteredParticipant(
     compactPhone,
     maskedPhone: maskPhone(cleanPhone),
     participantName: cleanName,
+    country: cleanCountry,
     verified: true,
     registeredAt: nowIso,
     updatedAt: nowIso,
@@ -1555,6 +1620,7 @@ function defaultSeedState(): StoreState {
         drawDateIso: '2026-12-15T18:00:00+03:00',
         drawDateDisplay: 'Dec 15, 2026 · 6:00 PM EAT',
         specs: '3.5L V6 Twin-Turbo · Full-Time 4WD · Pearl Leather Interior',
+        terms: DEFAULT_LOTTERY_TERMS,
         location: 'Bole Showroom, Addis Ababa',
         operatorEmail: PRIMARY_ADMIN_EMAIL,
         status: 'active',
@@ -1576,6 +1642,7 @@ function defaultSeedState(): StoreState {
         drawDateIso: '2026-12-08T18:00:00+03:00',
         drawDateDisplay: 'Dec 08, 2026 · 6:00 PM EAT',
         specs: '1.6L Turbo Hybrid · Panoramic Sunroof · SmartSense Safety',
+        terms: DEFAULT_LOTTERY_TERMS,
         location: 'Kazanchis Hub, Addis Ababa',
         operatorEmail: PRIMARY_ADMIN_EMAIL,
         status: 'active',
@@ -1597,6 +1664,7 @@ function defaultSeedState(): StoreState {
         drawDateIso: '2026-12-22T18:00:00+03:00',
         drawDateDisplay: 'Dec 22, 2026 · 6:00 PM EAT',
         specs: '3.0L Inline-6 Mild Hybrid · MBUX Dual Display · Air Suspension',
+        terms: DEFAULT_LOTTERY_TERMS,
         location: 'Bole Showroom, Addis Ababa',
         operatorEmail: PRIMARY_ADMIN_EMAIL,
         status: 'active',
@@ -1618,6 +1686,7 @@ function defaultSeedState(): StoreState {
         drawDateIso: '2026-12-29T18:00:00+03:00',
         drawDateDisplay: 'Dec 29, 2026 · 6:00 PM EAT',
         specs: '3.0L TwinPower Turbo · Live Cockpit Pro · Adaptive M Chassis',
+        terms: DEFAULT_LOTTERY_TERMS,
         location: 'Old Airport Gallery, Addis Ababa',
         operatorEmail: PRIMARY_ADMIN_EMAIL,
         status: 'active',
@@ -1984,7 +2053,7 @@ function ensureStore(): StoreState {
   const raw = fs.readFileSync(STORE_FILE, 'utf-8');
   const parsed = JSON.parse(raw) as Partial<StoreState>;
   const seeded = defaultSeedState();
-  return {
+  const state: StoreState = {
     lotteries: Array.isArray(parsed.lotteries) ? parsed.lotteries : seeded.lotteries,
     orders: Array.isArray(parsed.orders) ? parsed.orders : seeded.orders,
     smsReceipts: Array.isArray(parsed.smsReceipts) ? parsed.smsReceipts : seeded.smsReceipts,
@@ -2007,6 +2076,17 @@ function ensureStore(): StoreState {
         : {},
     latestDraw: parsed.latestDraw ?? null,
   };
+  for (const lottery of state.lotteries) {
+    if (typeof lottery.terms !== 'string' || !lottery.terms.trim()) {
+      lottery.terms = DEFAULT_LOTTERY_TERMS;
+    }
+    lottery.totalTickets = Math.min(
+      MAX_PARTICIPANTS_PER_LOTTERY,
+      Math.max(1, Math.floor(Number(lottery.totalTickets) || MAX_PARTICIPANTS_PER_LOTTERY))
+    );
+    lottery.startingTicketNumber = '0001';
+  }
+  return state;
 }
 
 function writeStore(state: StoreState): void {
@@ -2448,13 +2528,24 @@ function collectRegisteredPoolEntries(
     if (lotteryId && order.lotteryId !== lotteryId) continue;
     const phoneKey = normalizePhoneKey(order.phoneNumber);
     if (excludeRepeatWinners && phoneKey && wonPhoneKeys.has(phoneKey)) continue;
+    const participant = state.participants.find(
+      (row) => normalizePhoneKey(row.phoneNumber) === phoneKey
+    );
+    const country = order.country || participant?.country || '';
+    const location = order.location || participant?.location || '';
 
     for (let i = 0; i < (order.ticketNumbers || []).length; i++) {
       const rawTicket = order.ticketNumbers[i];
       const ticketNum = parseTicketNumber001To2000Server(rawTicket);
+      const ticketIndexNumber = parseTicketNumber001To2000Server(
+        order.ticketIndexNumbers?.[i]
+      );
+      const issuedTicketNumber = ticketNum || ticketIndexNumber || '';
       const parsed = ticketNum
         ? ticketNumberToDistinctDigitsServer(ticketNum)
-        : parseCombination(rawTicket);
+        : ticketIndexNumber
+          ? ticketNumberToDistinctDigitsServer(ticketIndexNumber)
+          : parseCombination(rawTicket);
       if (!parsed) continue;
       const ticketId =
         order.ticketIds?.[i] ||
@@ -2467,11 +2558,14 @@ function collectRegisteredPoolEntries(
         vehicle: order.carName,
         drawDateDisplay: order.drawDateDisplay,
         ticketId,
+        ticketNumber: issuedTicketNumber,
         combination: ticketNum ? `#${ticketNum}` : formatCanonical(parsed),
         digits: parsed,
         participantName: order.participantName || 'Verified Participant',
         phoneNumber: order.phoneNumber || '',
         maskedPhone: order.maskedPhone || maskPhone(order.phoneNumber),
+        country,
+        location,
       });
     }
   }
@@ -2603,6 +2697,192 @@ function recordOneSpinWinner(
     prizeRecord: sanitizePrize(prizeRecord),
     roundResults: [roundResult],
     backupWinner,
+  };
+}
+
+function recordDigitByDigitDrawServer(
+  state: StoreState,
+  lottery: LotteryRow,
+  draw: DigitByDigitDraw<RegisteredPoolEntry>,
+  lockedCount: number,
+  actorEmail: string,
+  observer: string,
+  winnerCity: string
+): Record<string, unknown> {
+  const now = new Date();
+  const year = now.getFullYear();
+  const drawId = `ECL-${year}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+  const verificationHash = `0x${crypto.randomBytes(16).toString('hex')}`;
+  const drawDate = now.toLocaleDateString('en-US', {
+    month: 'short',
+    day: '2-digit',
+    year: 'numeric',
+  });
+  const timestampIso = now.toISOString();
+  const timestampDisplay = `${drawDate} · ${now.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  })}`;
+  const city = winnerCity.trim() || 'Addis Ababa';
+  const winnerRecords: WinnerRow[] = [];
+  const auditRecords: AuditLogRow[] = [];
+  const prizeRecords: PrizeRow[] = [];
+  const prizeWinners: Array<Record<string, unknown>> = [];
+
+  for (const winner of draw.winners) {
+    const entry = winner.entry;
+    const prizeValueEtb = winner.place === 1 ? lottery.marketValueEtb : winner.valueEtb || 0;
+    const winnerRecord: WinnerRow = {
+      id: `win-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      maskedName: entry.participantName || 'Verified Participant',
+      participantName: entry.participantName || 'Verified Participant',
+      initials:
+        entry.participantName
+          .split(/\s+/)
+          .map((part) => part[0]?.toUpperCase() || '')
+          .join('')
+          .slice(0, 2) || 'EW',
+      city,
+      country: entry.country || '',
+      location: entry.location || '',
+      carWon: winner.title,
+      prizeTier: winner.rank,
+      prizeTierAm: winner.rankAm,
+      prizeTitle: winner.title,
+      prizeTitleAm: winner.titleAm,
+      ticketNumber: winner.ticketNumber,
+      winningTicketId: entry.ticketId,
+      maskedPhone: entry.maskedPhone,
+      drawDate,
+      prizeValueEtb,
+      auditRef: drawId,
+    };
+    const auditRecord: AuditLogRow = {
+      drawId,
+      vehicle: lottery.name,
+      drawDate,
+      drawTimestamp: timestampIso,
+      totalPool: lockedCount,
+      winningTicket: winner.ticketNumber,
+      winningTicketId: entry.ticketId,
+      maskedPhone: entry.maskedPhone,
+      verificationHash,
+      observer,
+      actorEmail,
+      lockedParticipantCount: lockedCount,
+      prizeTier: winner.rank,
+    };
+    const prizeRecord: PrizeRow = {
+      prizeId: `PRZ-${year}-${drawId.slice(-8)}-${winner.place}`,
+      drawId,
+      lotteryId: lottery.id,
+      vehicle: lottery.name,
+      prizeTier: winner.rank,
+      prizeTierAm: winner.rankAm,
+      prizeTitle: winner.title,
+      prizeTitleAm: winner.titleAm,
+      prizeValueEtb,
+      winningTicketId: entry.ticketId,
+      winningCombination: winner.ticketNumber,
+      ticketNumber: winner.ticketNumber,
+      participantName: entry.participantName,
+      country: entry.country,
+      location: entry.location,
+      phoneNumber: normalizePhoneKey(entry.phoneNumber) || entry.phoneNumber,
+      maskedPhone: entry.maskedPhone,
+      awardedAt: timestampDisplay,
+      claimStatus: 'Assigned',
+    };
+    winnerRecords.push(winnerRecord);
+    auditRecords.push(auditRecord);
+    prizeRecords.push(prizeRecord);
+    prizeWinners.push({
+      place: winner.place,
+      prizeTier: winner.rank,
+      prizeTierAm: winner.rankAm,
+      prizeTitle: winner.title,
+      prizeTitleAm: winner.titleAm,
+      prizeValueEtb,
+      ticketNumber: winner.ticketNumber,
+      winningTicketId: entry.ticketId,
+      participantName: entry.participantName,
+      maskedPhone: entry.maskedPhone,
+      country: entry.country || '',
+      location: entry.location || '',
+      sequence: winner.sequence,
+    });
+  }
+
+  const roundResults: DrawResultRow[] = draw.attempts.map((attempt) => ({
+    id: `${drawId}-A${attempt.attemptNumber}`,
+    drawId,
+    lotteryId: lottery.id,
+    vehicle: lottery.name,
+    roundNumber: attempt.place,
+    attemptNumber: attempt.attemptNumber,
+    prizeTier: attempt.prizeTier,
+    prizeTierAm: attempt.prizeTierAm,
+    sequence: attempt.sequence,
+    combination: attempt.ticketNumber,
+    displayCombination: `#${attempt.ticketNumber}`,
+    outcomeStatus: attempt.outcomeStatus,
+    redrawReason: attempt.redrawReason,
+    winningTicketId: attempt.winningTicketId,
+    participantName: attempt.participantName,
+    maskedPhone: attempt.maskedPhone,
+    country: attempt.country,
+    location: attempt.location,
+    timestampIso: attempt.timestampIso,
+    timestampDisplay,
+    lockedParticipantCount: lockedCount,
+    actorEmail,
+  }));
+  const primary = prizeWinners[0] as Record<string, unknown>;
+  const latestDraw: LatestDrawRow = {
+    drawType: 'DIGIT_BY_DIGIT',
+    drawId,
+    lotteryId: lottery.id,
+    vehicle: lottery.name,
+    drawDate,
+    round1Sequence: draw.attempts[0].sequence,
+    round2Sequence: draw.attempts[Math.min(1, draw.attempts.length - 1)].sequence,
+    round3Sequence: primary.sequence as [number, number, number, number],
+    winningCombination: String(primary.ticketNumber),
+    winningTicketId: String(primary.winningTicketId),
+    participantName: String(primary.participantName),
+    maskedPhone: String(primary.maskedPhone),
+    country: String(primary.country || ''),
+    location: String(primary.location || ''),
+    verificationHash,
+    drawTimestamp: timestampIso,
+    lockedParticipantCount: lockedCount,
+    actorEmail,
+    observer,
+    winnerCity: city,
+    winnerImage: lottery.image,
+    prizeWinners,
+    drawAttempts: draw.attempts,
+  };
+  lottery.status = 'drawn';
+  state.winners.unshift(...winnerRecords);
+  state.auditLogs.unshift(...auditRecords);
+  state.prizes.unshift(...prizeRecords);
+  state.drawResults.unshift(...roundResults);
+  state.latestDraw = latestDraw;
+
+  return {
+    ...latestDraw,
+    winnerCity: city,
+    winnerRecord: winnerRecords[0],
+    winnerRecords,
+    auditRecord: auditRecords[0],
+    auditRecords,
+    prizeRecord: prizeRecords[0],
+    prizeRecords,
+    prizeWinners,
+    roundResults,
+    drawAttempts: draw.attempts,
   };
 }
 
@@ -2883,18 +3163,98 @@ function formatEatDateDisplayServer(localIso: string): string {
 }
 
 function buildShowcaseDraw(state: StoreState) {
-  if (state.latestDraw && Array.isArray(state.latestDraw.round3Sequence)) {
-    return {
-      officialDrawAvailable: true,
-      status: 'OFFICIAL_COMPLETE',
-      ...state.latestDraw,
-    };
-  }
-  return {
+  const latest = state.latestDraw;
+  const unavailable = {
     officialDrawAvailable: false,
     status: 'WAITING_FOR_OPERATOR',
     latestDraw: null,
   };
+  if (!latest || !Array.isArray(latest.round3Sequence)) return unavailable;
+
+  const soldById = new Map(
+    collectRegisteredPoolEntries(state, latest.lotteryId, false).map((entry) => [
+      entry.ticketId,
+      entry.ticketNumber,
+    ])
+  );
+  const sequenceFor = (raw: unknown): { number: string; sequence: [number, number, number, number] } | null => {
+    const number = parseTicketNumber001To2000Server(raw);
+    if (!number) return null;
+    const value = Number(number);
+    return {
+      number,
+      sequence: [
+        Math.floor(value / 1000),
+        Math.floor(value / 100) % 10,
+        Math.floor(value / 10) % 10,
+        value % 10,
+      ],
+    };
+  };
+
+  if (latest.drawType === 'ONE_SPIN') {
+    const winner = sequenceFor(latest.winningCombination);
+    if (
+      !winner ||
+      soldById.get(latest.winningTicketId) !== winner.number
+    ) {
+      return unavailable;
+    }
+    return {
+      officialDrawAvailable: true,
+      status: 'OFFICIAL_COMPLETE',
+      ...latest,
+      round1Sequence: winner.sequence,
+      round2Sequence: winner.sequence,
+      round3Sequence: winner.sequence,
+      winningCombination: winner.number,
+    };
+  }
+
+  if (latest.drawType !== 'DIGIT_BY_DIGIT') return unavailable;
+  const prizeWinners = latest.prizeWinners;
+  const attempts = latest.drawAttempts;
+  if (!prizeWinners || prizeWinners.length !== 3 || !attempts?.length) return unavailable;
+
+  const winningTicketIds = new Set<string>();
+  for (const winner of prizeWinners) {
+    const rolled = sequenceFor(winner.ticketNumber);
+    if (
+      !rolled ||
+      !winner.winningTicketId ||
+      soldById.get(winner.winningTicketId) !== rolled.number ||
+      winningTicketIds.has(winner.winningTicketId)
+    ) {
+      return unavailable;
+    }
+    winningTicketIds.add(winner.winningTicketId);
+  }
+
+  for (const attempt of attempts) {
+    const rolled = sequenceFor(attempt.ticketNumber);
+    if (!rolled || JSON.stringify(attempt.sequence) !== JSON.stringify(rolled.sequence)) {
+      return unavailable;
+    }
+    if (
+      attempt.outcomeStatus === 'REGISTERED_MATCH' &&
+      (!attempt.winningTicketId ||
+        soldById.get(attempt.winningTicketId) !== rolled.number ||
+        !winningTicketIds.has(attempt.winningTicketId))
+    ) {
+      return unavailable;
+    }
+  }
+
+  const primary = prizeWinners[0];
+  const primaryTicket = sequenceFor(primary.ticketNumber);
+  if (
+    !primaryTicket ||
+    JSON.stringify(latest.round3Sequence) !== JSON.stringify(primaryTicket.sequence) ||
+    latest.winningTicketId !== primary.winningTicketId
+  ) {
+    return unavailable;
+  }
+  return { officialDrawAvailable: true, status: 'OFFICIAL_COMPLETE', ...latest };
 }
 
 async function startServer() {
@@ -3191,11 +3551,16 @@ async function startServer() {
       const body = (req.body || {}) as Record<string, unknown>;
       const fullName = String(body.fullName || body.participantName || '').trim().slice(0, 120);
       const location = String(body.location || '').trim().slice(0, 160);
+      const country = String(body.country || '').trim();
       const rawPhone = String(body.phoneNumber || '').trim();
       const rawPin = String(body.pin || '').trim();
 
       if (fullName.length < 2) {
         res.status(400).json({ detail: 'Enter your full name (at least 2 characters).' });
+        return;
+      }
+      if (country.length < 2 || country.length > 80) {
+        res.status(400).json({ detail: 'Enter a valid Country / Region.' });
         return;
       }
       const cleanPhone = normalizeEthioPhone(rawPhone);
@@ -3230,6 +3595,7 @@ async function startServer() {
         maskedPhone: maskPhone(cleanPhone),
         participantName: fullName,
         location,
+        country,
         pinHash: hashPin(rawPin),
         sessionVersion: 0,
         verified: true,
@@ -4107,6 +4473,11 @@ async function startServer() {
       const body = (req.body || {}) as Record<string, unknown>;
       const cleanPhone = normalizeEthioPhone(String(body.phoneNumber || ''));
       const compactPhone = cleanPhone.replace(/\s+/g, '');
+      const country = String(body.country || '').trim();
+      if (country.length < 2 || country.length > 80) {
+        res.status(400).json({ detail: 'Enter a valid Country / Region.' });
+        return;
+      }
       if (!/^\+251[79]\d{8}$/.test(compactPhone)) {
         res.status(400).json({ detail: 'Enter a valid Ethiopian mobile number (+251 9XX XXX XXX).' });
         return;
@@ -4117,7 +4488,8 @@ async function startServer() {
         state,
         cleanPhone,
         compactPhone,
-        participantName
+        participantName,
+        country
       );
       writeStore(state);
       res.json({
@@ -4187,14 +4559,16 @@ async function startServer() {
       const trim = String(body.trim || '').trim().slice(0, 120);
       const category = String(body.category || '').trim().slice(0, 60);
       const carModelYear = String(body.carModelYear || '').trim().slice(0, 120);
-      const startingTicketNumber = String(body.startingTicketNumber || '001').trim().slice(0, 20);
+      const startingTicketNumber = '0001';
       const rawMarketValueDisplay = String(body.marketValueDisplay || body.marketValueEtb || '').trim().slice(0, 120);
       const parsedMarketValue = parseMarketValueText(body.marketValueEtb ?? rawMarketValueDisplay);
       const parsedTicketPrice = Number(body.ticketPriceEtb);
       const parsedTotalTickets = Number(body.totalTickets);
       const drawDateLocal = String(body.drawDateLocal || body.drawDateIso || '').trim();
       const specs = String(body.specs || '').trim().slice(0, 600);
-      const location = String(body.location || 'Bole Showroom, Addis Ababa').trim().slice(0, 160);
+      const location = authCheck.isAdmin
+        ? String(body.location || '').trim().slice(0, 160)
+        : '';
       const image =
         String(body.image || '').trim() ||
         '/src/assets/images/car_hyundai_tucson_2024_1795673880237.jpg';
@@ -4221,11 +4595,6 @@ async function startServer() {
         });
         return;
       }
-      if (specs.length < 2) {
-        res.status(400).json({ detail: 'Lottery Description & Terms are required.' });
-        return;
-      }
-
       const rawId = String(body.id || '').trim();
       const validId = /^[a-zA-Z0-9_\-]{2,128}$/.test(rawId)
         ? rawId
@@ -4246,10 +4615,12 @@ async function startServer() {
           ? Number(body.serviceFeeEtb)
           : SERVICE_FEE_PER_TICKET_ETB
         : SERVICE_FEE_PER_TICKET_ETB;
-      const permitNumber = String(body.permitNumber || '').trim().slice(0, 120);
-      const inspectionLocation = String(body.inspectionLocation || body.location || '')
-        .trim()
-        .slice(0, 200);
+      const permitNumber = authCheck.isAdmin
+        ? String(body.permitNumber || '').trim().slice(0, 120)
+        : '';
+      const inspectionLocation = authCheck.isAdmin
+        ? String(body.inspectionLocation || '').trim().slice(0, 200)
+        : '';
       const requireFullSoldBeforeDraw = Boolean(body.requireFullSoldBeforeDraw);
       const clonedFromLotteryId = String(body.clonedFromLotteryId || '').trim().slice(0, 128);
 
@@ -4296,6 +4667,7 @@ async function startServer() {
         drawDateIso,
         drawDateDisplay,
         specs,
+        terms: DEFAULT_LOTTERY_TERMS,
         location,
         operatorEmail,
         status: existingIdx >= 0 ? state.lotteries[existingIdx].status : 'active',
@@ -4536,8 +4908,8 @@ async function startServer() {
           vehicle: lottery.name,
           lockedAt: existing.lockedAt,
           lockedParticipantCount: existing.entries.length,
-          participants: existing.entries.map(({ ticketId, combination, participantName, maskedPhone }) => ({
-            ticketId, combination, participantName, maskedPhone,
+          participants: existing.entries.map(({ ticketId, ticketNumber, combination, participantName, maskedPhone, country, location }) => ({
+            ticketId, ticketNumber, combination, participantName, maskedPhone, country, location,
           })),
         });
         return;
@@ -4574,8 +4946,8 @@ async function startServer() {
         vehicle: lottery.name,
         lockedAt,
         lockedParticipantCount: entries.length,
-        participants: entries.map(({ ticketId, combination, participantName, maskedPhone }) => ({
-          ticketId, combination, participantName, maskedPhone,
+        participants: entries.map(({ ticketId, ticketNumber, combination, participantName, maskedPhone, country, location }) => ({
+          ticketId, ticketNumber, combination, participantName, maskedPhone, country, location,
         })),
       });
     });
@@ -4626,23 +4998,32 @@ async function startServer() {
         res.status(400).json({ detail: 'The locked ticket pool is empty.' });
         return;
       }
-      const usedTicketIds = new Set(drawLock.usedTicketIds);
-      const availableEntries = drawLock.entries.filter((entry) => !usedTicketIds.has(entry.ticketId));
-      if (availableEntries.length === 0) {
-        res.status(409).json({ detail: 'No unused tickets remain in the locked pool.' });
+      let draw: DigitByDigitDraw<RegisteredPoolEntry>;
+      try {
+        draw = drawDigitByDigitWinners(
+          drawLock.entries.filter((entry) => !drawLock.usedTicketIds.includes(entry.ticketId)),
+          (max) => crypto.randomInt(max)
+        );
+      } catch (caught) {
+        const detail = caught instanceof Error ? caught.message : 'Unable to complete the digit draw.';
+        res.status(detail.startsWith('At least three') ? 400 : 503).json({ detail });
         return;
       }
-      const picked = availableEntries[crypto.randomInt(0, availableEntries.length)];
-      const outcome = recordOneSpinWinner(
+
+      const rawOutcome = recordDigitByDigitDrawServer(
         state,
         lottery,
-        picked,
+        draw,
         drawLock.entries.length,
         staffAuth.email,
         observer,
         winnerCity
       );
-      drawLock.usedTicketIds.push(picked.ticketId);
+      const outcome = rawOutcome as Record<string, unknown> & {
+        prizeRecords: PrizeRow[];
+        prizeRecord: PrizeRow;
+      };
+      drawLock.usedTicketIds.push(...draw.winners.map(({ entry }) => entry.ticketId));
       drawLock.status = 'completed';
       drawLock.result = outcome;
       appendOperatorAuditLog(state, {
@@ -4651,11 +5032,16 @@ async function startServer() {
         actorRole: staffAuth.isAdmin ? 'admin' : 'operator',
         lotteryId: lottery.id,
         drawId: String(outcome.drawId),
-        summary: `Executed one-spin official draw ${String(outcome.drawId)} for ${lottery.name}. Winner ${picked.ticketId} from ${drawLock.entries.length.toLocaleString('en-US')} locked tickets.`,
-        details: `lockedAt=${drawLock.lockedAt}; drawTimestamp=${String(outcome.drawTimestamp)}`,
+        summary: `Executed digit-by-digit three-prize draw ${String(outcome.drawId)} for ${lottery.name}. ${draw.winners.length} winners from ${drawLock.entries.length.toLocaleString('en-US')} locked tickets.`,
+        details: `lockedAt=${drawLock.lockedAt}; attempts=${draw.attempts.length}; drawTimestamp=${String(outcome.drawTimestamp)}`,
       });
       writeStore(state);
-      res.json({ ...outcome, lockedAt: drawLock.lockedAt });
+      res.json({
+        ...outcome,
+        prizeRecord: sanitizePrize(outcome.prizeRecord),
+        prizeRecords: outcome.prizeRecords.map(sanitizePrize),
+        lockedAt: drawLock.lockedAt,
+      });
       return;
       }
 
@@ -4939,7 +5325,27 @@ async function startServer() {
       return;
     }
     const results = [drawLock.result, ...(drawLock.backupResults || [])];
-    const winner = results.find((result) => result?.winningTicketId === ticketId);
+    let winner: (Record<string, unknown> & { phoneNumber?: string }) | undefined;
+    for (const result of results) {
+      if (!result) continue;
+      const prizeWinners = Array.isArray(result.prizeWinners)
+        ? result.prizeWinners as Array<Record<string, unknown>>
+        : [];
+      const prizeWinner = prizeWinners.find((item) => item.winningTicketId === ticketId);
+      if (prizeWinner) {
+        const lockedEntry = drawLock.entries.find((item) => item.ticketId === ticketId);
+        winner = {
+          ...prizeWinner,
+          drawId: result.drawId,
+          phoneNumber: lockedEntry?.phoneNumber || '',
+        };
+        break;
+      }
+      if (result.winningTicketId === ticketId) {
+        winner = result;
+        break;
+      }
+    }
     if (!winner) {
       res.status(404).json({ detail: 'Winner ticket not found in this locked draw.' });
       return;
@@ -5094,7 +5500,6 @@ async function startServer() {
       const participantName = String(body.participantName || custCtx.participant.participantName || '').trim();
       const rawPhone = String(body.phoneNumber || custCtx.participant.phoneNumber || '').trim();
       const rawTickets = parseJsonStringArrayField(body.ticketNumbers);
-      const rawIndexNumbers = parseJsonStringArrayField(body.ticketIndexNumbers);
       const senderAccountNumber = String(body.senderAccountNumber || '')
         .trim()
         .slice(0, 80);
@@ -5183,14 +5588,12 @@ async function startServer() {
       upsertRegisteredParticipant(state, cleanPhone, compactPhone, participantName);
 
       if (rawTickets.length < 1 || rawTickets.length > 10) {
-        res.status(400).json({ detail: 'Select between 1 and 10 ticket combinations.' });
+        res.status(400).json({ detail: 'Select between 1 and 10 ticket numbers.' });
         return;
       }
 
       const cap = Math.min(lottery.totalTickets || MAX_PARTICIPANTS_PER_LOTTERY, MAX_PARTICIPANTS_PER_LOTTERY);
       const gridTotal = Math.min(cap, TICKET_GRID_MAX);
-      const takenCombos = getTakenCombinations(state, lottery.id);
-      const pendingCombos = getPendingCombinations(state, lottery.id);
       const soldTicketNums = computeGridSoldTicketNumbersServer(state, lottery);
       const pendingTicketNums = getPendingTicketNumbersServer(state, lottery.id);
 
@@ -5198,64 +5601,31 @@ async function startServer() {
       const canonicalTickets: string[] = [];
       const resolvedIndexNumbers: string[] = [];
 
-      for (let i = 0; i < rawTickets.length; i++) {
-        const rawEntry = rawTickets[i];
+      for (const rawEntry of rawTickets) {
         const ticketNum = parseTicketNumber001To2000Server(rawEntry);
-        if (ticketNum) {
-          if (Number(ticketNum) > gridTotal) {
-            res.status(400).json({
-              detail: `Ticket #${ticketNum} exceeds the ${formatTicketNumber3Server(gridTotal)} ticket range for this lottery.`,
-            });
-            return;
-          }
-          if (seen.has(ticketNum)) {
-            res.status(400).json({ detail: `Duplicate ticket number: #${ticketNum}.` });
-            return;
-          }
-          if (soldTicketNums.has(ticketNum)) {
-            res.status(400).json({ detail: `Ticket #${ticketNum} is already sold.` });
-            return;
-          }
-          if (pendingTicketNums.has(ticketNum)) {
-            res.status(400).json({
-              detail: `Ticket #${ticketNum} is currently pending payment. Please choose another available ticket.`,
-            });
-            return;
-          }
-          seen.add(ticketNum);
-          canonicalTickets.push(ticketNum);
-          resolvedIndexNumbers.push(ticketNum);
-          continue;
-        }
-
-        const parsed = parseCombination(rawEntry);
-        if (!parsed) {
+        if (!ticketNum || Number(ticketNum) > gridTotal) {
           res.status(400).json({
-            detail: `Select valid ticket numbers between 001 and ${formatTicketNumber3Server(gridTotal)}.`,
+            detail: `Select valid ticket numbers between 0001 and ${formatTicketNumber3Server(gridTotal)}.`,
           });
           return;
         }
-        const canonical = formatCanonical(parsed);
-        if (seen.has(canonical)) {
-          res.status(400).json({ detail: `Duplicate ticket selection: ${formatBracket(canonical)}.` });
+        if (seen.has(ticketNum)) {
+          res.status(400).json({ detail: `Duplicate ticket number: #${ticketNum}.` });
           return;
         }
-        if (takenCombos.has(canonical)) {
-          res.status(400).json({ detail: `Ticket ${formatBracket(canonical)} is already sold.` });
+        if (soldTicketNums.has(ticketNum)) {
+          res.status(400).json({ detail: `Ticket #${ticketNum} is already sold.` });
           return;
         }
-        if (pendingCombos.has(canonical)) {
+        if (pendingTicketNums.has(ticketNum)) {
           res.status(400).json({
-            detail: `Ticket ${formatBracket(canonical)} is currently pending payment. Please choose another available ticket.`,
+            detail: `Ticket #${ticketNum} is currently pending payment. Please choose another available ticket.`,
           });
           return;
         }
-        seen.add(canonical);
-        canonicalTickets.push(canonical);
-        const derivedIdxLabel = parseTicketNumber001To2000Server(rawIndexNumbers[i]);
-        if (derivedIdxLabel) {
-          resolvedIndexNumbers.push(derivedIdxLabel);
-        }
+        seen.add(ticketNum);
+        canonicalTickets.push(ticketNum);
+        resolvedIndexNumbers.push(ticketNum);
       }
 
       const remaining = Math.max(0, cap - lottery.ticketsSold);
@@ -5694,7 +6064,7 @@ async function startServer() {
         return;
       }
       if (rawTickets.length < 1 || rawTickets.length > 10) {
-        res.status(400).json({ detail: 'Select between 1 and 10 ticket numbers (001–2000).' });
+        res.status(400).json({ detail: 'Select between 1 and 10 ticket numbers (0001–2000).' });
         return;
       }
       if (rawCashRef && isDuplicateActiveTransactionRef(state, rawCashRef)) {
@@ -5715,7 +6085,7 @@ async function startServer() {
         const ticketNum = parseTicketNumber001To2000Server(rawEntry);
         if (!ticketNum || Number(ticketNum) > gridTotal) {
           res.status(400).json({
-            detail: `Select valid ticket numbers between 001 and ${formatTicketNumber3Server(gridTotal)}.`,
+            detail: `Select valid ticket numbers between 0001 and ${formatTicketNumber3Server(gridTotal)}.`,
           });
           return;
         }

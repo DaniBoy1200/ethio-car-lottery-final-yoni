@@ -6,8 +6,10 @@ from typing import Any
 
 from app.lottery_engine import get_eligible_registered_tickets
 from app.store import (
+    MAX_PARTICIPANTS_PER_LOTTERY,
     display_combination,
     format_combination,
+    format_ticket_number3,
     mask_phone_number,
     normalize_phone_key,
     parse_combination,
@@ -56,14 +58,19 @@ def build_winner_payload(
 ) -> dict[str, Any]:
     """Build structured winner, audit, prize, round_results, and latest_draw records."""
     winning_combo = format_combination(round3_sequence)
-    winning_ticket_id = str(matched_entry.get("ticketId") or "TKT-94821-1")
+    winning_ticket_id = str(matched_entry.get("ticketId") or "").strip()
+    if not winning_ticket_id:
+        raise ValueError("A confirmed ticket ID is required to record a winner.")
     participant_name = (
         winner_name_override.strip()
         or str(matched_entry.get("participantName") or "").strip()
-        or "Verified Participant"
     )[:60]
-    raw_phone = str(matched_entry.get("phoneNumber") or "+251 911 482 910")
+    if not participant_name:
+        raise ValueError("A confirmed participant name is required to record a winner.")
+    raw_phone = str(matched_entry.get("phoneNumber") or "")
     masked_phone = str(matched_entry.get("maskedPhone") or mask_phone_number(raw_phone))
+    country = str(matched_entry.get("country") or "")
+    location = str(matched_entry.get("location") or "")
 
     now = datetime.now()
     draw_id = f"ECL-{now.year}-{secrets.token_hex(4).upper()}"
@@ -83,6 +90,8 @@ def build_winner_payload(
         "participantName": participant_name,
         "initials": initials,
         "city": clean_city,
+        "country": country,
+        "location": location,
         "carWon": target_lottery["name"],
         "ticketNumber": winning_combo,
         "winningTicketId": winning_ticket_id,
@@ -96,7 +105,13 @@ def build_winner_payload(
         "drawId": draw_id,
         "vehicle": target_lottery["name"],
         "drawDate": today_display,
-        "totalPool": max(1, int(target_lottery.get("ticketsSold") or target_lottery.get("totalTickets", 2400))),
+        "totalPool": max(
+            1,
+            int(
+                target_lottery.get("ticketsSold")
+                or target_lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY)
+            ),
+        ),
         "winningTicket": winning_combo,
         "winningTicketId": winning_ticket_id,
         "maskedPhone": masked_phone,
@@ -113,6 +128,8 @@ def build_winner_payload(
         "winningTicketId": winning_ticket_id,
         "winningCombination": winning_combo,
         "participantName": participant_name,
+        "country": country,
+        "location": location,
         "phoneNumber": normalize_phone_key(raw_phone) or raw_phone,
         "maskedPhone": masked_phone,
         "awardedAt": timestamp_display,
@@ -135,6 +152,8 @@ def build_winner_payload(
             "winningTicketId": winning_ticket_id,
             "participantName": participant_name,
             "maskedPhone": masked_phone,
+            "country": country,
+            "location": location,
             "timestampIso": timestamp_iso,
             "timestampDisplay": timestamp_display,
         },
@@ -212,12 +231,12 @@ def record_verified_winner(
     matched_entry = draw_bundle.get("matchedEntry")
     verification = verify_combination_against_pool(db, target_lottery["id"], r3_digits)
 
-    if not matched_entry and not verification["verified"]:
+    verified_entry = verification.get("matchedEntry")
+    if not verification["verified"] or not verified_entry:
         raise ValueError("Drawn Round 3 combination does not match an eligible non-repeat-winner ticket.")
-    if not matched_entry:
-        matched_entry = verification.get("matchedEntry")
-    if not matched_entry:
-        raise ValueError("Drawn Round 3 combination does not match an eligible ticket.")
+    if matched_entry and str(matched_entry.get("ticketId") or "") != str(verified_entry.get("ticketId") or ""):
+        raise ValueError("Drawn Round 3 ticket does not match the confirmed ticket record.")
+    matched_entry = verified_entry
 
     payload = build_winner_payload(
         target_lottery=target_lottery,
@@ -379,5 +398,197 @@ def record_one_spin_winner(
         "prizeRecord": prize_record,
         "roundResults": [round_result],
         "backupWinner": backup,
+    }
+
+
+def record_digit_by_digit_draw(
+    db: dict[str, Any],
+    target_lottery: dict[str, Any],
+    draw: dict[str, Any],
+    *,
+    locked_count: int,
+    actor_email: str,
+    observer_name: str,
+    winner_city: str,
+) -> dict[str, Any]:
+    """Persist all redraw attempts and the three distinct prize winners."""
+    now = datetime.now(timezone.utc)
+    draw_id = f"ECL-{now.year}-{secrets.token_hex(4).upper()}"
+    verification_hash = f"0x{secrets.token_hex(16)}"
+    draw_date = now.astimezone().strftime("%b %d, %Y")
+    timestamp_display = now.astimezone().strftime("%b %d, %Y · %I:%M %p").replace(" 0", " ")
+    city = winner_city.strip() or "Addis Ababa"
+    observer = observer_name.strip() or "Addis Notary & Audit LLP"
+    attempts = draw["attempts"]
+    winners = draw["winners"]
+    winner_records: list[dict[str, Any]] = []
+    prize_records: list[dict[str, Any]] = []
+    audit_records: list[dict[str, Any]] = []
+    prize_winners: list[dict[str, Any]] = []
+
+    for winner in winners:
+        entry = winner["entry"]
+        ticket_number = format_ticket_number3(int(winner["ticketNumber"]))
+        participant_name = str(entry.get("participantName") or "Verified Participant").strip()
+        phone = str(entry.get("phoneNumber") or "")
+        masked_phone = str(entry.get("maskedPhone") or mask_phone_number(phone))
+        country = str(entry.get("country") or "")
+        location = str(entry.get("location") or "")
+        prize_value = (
+            int(target_lottery.get("marketValueEtb", 0))
+            if winner["place"] == 1
+            else int(winner["valueEtb"])
+        )
+        winner_record = {
+            "id": f"win-{secrets.token_hex(8)}",
+            "maskedName": participant_name,
+            "participantName": participant_name,
+            "initials": "".join(part[0].upper() for part in participant_name.split() if part)[:2] or "EW",
+            "city": city,
+            "country": country,
+            "location": location,
+            "carWon": winner["title"],
+            "prizeTier": winner["rank"],
+            "prizeTierAm": winner["rankAm"],
+            "prizeTitle": winner["title"],
+            "prizeTitleAm": winner["titleAm"],
+            "ticketNumber": ticket_number,
+            "winningTicketId": str(entry["ticketId"]),
+            "maskedPhone": masked_phone,
+            "drawDate": draw_date,
+            "prizeValueEtb": prize_value,
+            "auditRef": draw_id,
+        }
+        audit_record = {
+            "drawId": draw_id,
+            "prizeTier": winner["rank"],
+            "vehicle": target_lottery["name"],
+            "drawDate": draw_date,
+            "drawTimestamp": now.isoformat(),
+            "totalPool": locked_count,
+            "winningTicket": ticket_number,
+            "winningTicketId": str(entry["ticketId"]),
+            "maskedPhone": masked_phone,
+            "verificationHash": verification_hash,
+            "observer": observer,
+            "actorEmail": actor_email,
+        }
+        prize_record = {
+            "prizeId": f"PRZ-{draw_id.replace('ECL-', '')}-{winner['place']}",
+            "drawId": draw_id,
+            "lotteryId": target_lottery["id"],
+            "vehicle": target_lottery["name"],
+            "prizeTier": winner["rank"],
+            "prizeTierAm": winner["rankAm"],
+            "prizeTitle": winner["title"],
+            "prizeTitleAm": winner["titleAm"],
+            "prizeValueEtb": prize_value,
+            "winningTicketId": str(entry["ticketId"]),
+            "winningCombination": ticket_number,
+            "ticketNumber": ticket_number,
+            "participantName": participant_name,
+            "country": country,
+            "location": location,
+            "phoneNumber": normalize_phone_key(phone) or phone,
+            "maskedPhone": masked_phone,
+            "awardedAt": timestamp_display,
+            "claimStatus": "Assigned",
+        }
+        winner_records.append(winner_record)
+        audit_records.append(audit_record)
+        prize_records.append(prize_record)
+        prize_winners.append(
+            {
+                "place": winner["place"],
+                "prizeTier": winner["rank"],
+                "prizeTierAm": winner["rankAm"],
+                "prizeTitle": winner["title"],
+                "prizeTitleAm": winner["titleAm"],
+                "prizeValueEtb": prize_value,
+                "ticketNumber": ticket_number,
+                "winningTicketId": str(entry["ticketId"]),
+                "participantName": participant_name,
+                "maskedPhone": masked_phone,
+                "country": country,
+                "location": location,
+                "sequence": winner["sequence"],
+            }
+        )
+
+    round_results = [
+        {
+            "id": f"{draw_id}-A{attempt['attemptNumber']}",
+            "drawId": draw_id,
+            "lotteryId": target_lottery["id"],
+            "vehicle": target_lottery["name"],
+            "roundNumber": attempt["place"],
+            "attemptNumber": attempt["attemptNumber"],
+            "prizeTier": attempt["prizeTier"],
+            "prizeTierAm": attempt["prizeTierAm"],
+            "sequence": attempt["sequence"],
+            "combination": attempt["ticketNumber"],
+            "displayCombination": f"#{attempt['ticketNumber']}",
+            "outcomeStatus": attempt["outcomeStatus"],
+            "redrawReason": attempt["redrawReason"],
+            "winningTicketId": attempt.get("winningTicketId"),
+            "participantName": attempt.get("participantName"),
+            "maskedPhone": attempt.get("maskedPhone"),
+            "country": attempt.get("country", ""),
+            "location": attempt.get("location", ""),
+            "timestampIso": attempt["timestampIso"],
+            "timestampDisplay": timestamp_display,
+            "lockedParticipantCount": locked_count,
+            "actorEmail": actor_email,
+        }
+        for attempt in attempts
+    ]
+
+    first_winner = prize_winners[0]
+    latest_draw = {
+        "drawType": "DIGIT_BY_DIGIT",
+        "drawId": draw_id,
+        "lotteryId": target_lottery["id"],
+        "vehicle": target_lottery["name"],
+        "drawDate": draw_date,
+        "drawTimestamp": now.isoformat(),
+        "round1Sequence": attempts[0]["sequence"],
+        "round2Sequence": attempts[min(1, len(attempts) - 1)]["sequence"],
+        "round3Sequence": first_winner["sequence"],
+        "winningCombination": first_winner["ticketNumber"],
+        "winningTicketId": first_winner["winningTicketId"],
+        "participantName": first_winner["participantName"],
+        "maskedPhone": first_winner["maskedPhone"],
+        "country": first_winner["country"],
+        "location": first_winner["location"],
+        "verificationHash": verification_hash,
+        "lockedParticipantCount": locked_count,
+        "actorEmail": actor_email,
+        "observer": observer,
+        "winnerCity": city,
+        "winnerImage": target_lottery.get("image", ""),
+        "prizeWinners": prize_winners,
+        "drawAttempts": attempts,
+    }
+
+    target_lottery["status"] = "drawn"
+    db.setdefault("audit_logs", [])[0:0] = audit_records
+    db.setdefault("winners", [])[0:0] = winner_records
+    db.setdefault("prizes", [])[0:0] = prize_records
+    db.setdefault("draw_results", [])[0:0] = round_results
+    db["latest_draw"] = latest_draw
+
+    return {
+        **latest_draw,
+        "winnerCity": city,
+        "winnerRecord": winner_records[0],
+        "winnerRecords": winner_records,
+        "auditRecord": audit_records[0],
+        "auditRecords": audit_records,
+        "prizeRecord": prize_records[0],
+        "prizeRecords": prize_records,
+        "prizeWinners": prize_winners,
+        "roundResults": round_results,
+        "drawAttempts": attempts,
+        "verificationHash": verification_hash,
     }
 

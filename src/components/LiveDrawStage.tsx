@@ -5,11 +5,8 @@ import {
   PrizeRecord,
   PurchasedTicketRecord,
   RecentWinner,
-  formatCombinationBracket,
 } from '../data/lotteries';
 import { Language, TRANSLATIONS } from '../i18n/translations';
-import { generateThreeRoundDraw, ThreeRoundDrawSequence } from '../modules/lotteryEngine';
-import { verifyDrawnCombination } from '../modules/winnerEngine';
 import { BallDrawingMachine3D, MachinePhase } from './BallDrawingMachine3D';
 
 export interface LiveMatchedWinner {
@@ -17,6 +14,10 @@ export interface LiveMatchedWinner {
   winningCombo: string;
   winningTicketId: string;
   maskedPhone: string;
+  country?: string;
+  location?: string;
+  prizeTier?: string;
+  prizeTitle?: string;
   vehicle: string;
   drawId: string;
   drawDate: string;
@@ -59,11 +60,15 @@ function formatDigitsBracket(digits: ReadonlyArray<number>): string {
   return `[${digits[0]} - ${digits[1]} - ${digits[2]} - ${digits[3]}]`;
 }
 
+function formatWinnerPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  const local = digits.startsWith('251') ? digits.slice(3) : digits.startsWith('0') ? digits.slice(1) : digits;
+  return local.length >= 4 ? `+251 ${local[0]}** *** ${local.slice(-3)}` : '+251 9** *** ***';
+}
+
 export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
   lang,
   orders,
-  prizes = [],
-  winners = [],
   selectedLotteryId,
   buttonLabel,
   readOnly = false,
@@ -283,124 +288,36 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
         return;
       }
     }
-
-    let r1: [number, number, number, number];
-    let r2: [number, number, number, number];
-    let r3: [number, number, number, number];
-    let drawId: string;
-    let drawDate: string;
-    let participantName: string;
-    let winningTicketId: string;
-    let maskedPhone: string;
-    let vehicleName: string;
-    let winningCombo: string;
-    let isVerified = true;
-
     if (
-      officialOutcome &&
-      Array.isArray(officialOutcome.round1Sequence) &&
-      Array.isArray(officialOutcome.round2Sequence) &&
-      Array.isArray(officialOutcome.round3Sequence)
+      !officialOutcome ||
+      !Array.isArray(officialOutcome.round3Sequence)
     ) {
-      r1 = officialOutcome.round1Sequence;
-      r2 = officialOutcome.round2Sequence;
-      r3 = officialOutcome.round3Sequence;
-      drawId = officialOutcome.drawId;
-      drawDate = officialOutcome.drawDate;
-      participantName = officialOutcome.participantName;
-      winningTicketId = officialOutcome.winningTicketId;
-      maskedPhone = officialOutcome.maskedPhone;
-      vehicleName = officialOutcome.vehicle;
-      winningCombo = formatDigitsBracket(r3);
-    } else {
-      let sequence: ThreeRoundDrawSequence;
-      try {
-        sequence = generateThreeRoundDraw(orders, targetLotteryId, prizes, winners);
-      } catch {
-        setIsRunning(false);
-        setStatusAlert({ tone: 'error', message: t.repeatWinnerErr });
-        return;
-      }
-      const verification = verifyDrawnCombination(
-        orders,
-        targetLotteryId,
-        sequence.round3Sequence,
-        prizes,
-        winners
-      );
-      const chosenWinner = verification.matchedEntry ?? sequence.matchedEntry;
-      const targetOrder = orders.find((o) => o.id === chosenWinner.orderId);
-      vehicleName = targetOrder?.carName || 'Toyota Land Cruiser 2024';
-      r1 = sequence.round1Sequence;
-      r2 = sequence.round2Sequence;
-      r3 = sequence.round3Sequence;
-      drawId = `ECL-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
-      drawDate = new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: '2-digit',
-        year: 'numeric',
+      setIsRunning(false);
+      setStatusAlert({
+        tone: 'error',
+        message: 'An official server-verified draw result is required.',
       });
-      participantName = chosenWinner.participantName;
-      winningTicketId = chosenWinner.ticketId;
-      maskedPhone = chosenWinner.maskedPhone;
-      winningCombo = formatCombinationBracket(chosenWinner.combination);
-      isVerified = verification.verified;
+      return;
     }
+
+    const r3 = officialOutcome.round3Sequence;
+    const drawId = officialOutcome.drawId;
+    const drawDate = officialOutcome.drawDate;
+    const participantName = officialOutcome.participantName;
+    const winningTicketId = officialOutcome.winningTicketId;
+    const maskedPhone = officialOutcome.maskedPhone;
+    const vehicleName = officialOutcome.vehicle;
+    const winningCombo = officialOutcome.drawType === 'DIGIT_BY_DIGIT'
+      ? `#${officialOutcome.prizeWinners?.[0]?.ticketNumber || officialOutcome.winningCombination}`
+      : formatDigitsBracket(r3);
+    const isVerified = true;
 
     setIsRunning(true);
     setVerifiedBadge(false);
     setWinnerReveal(null);
     setStatusAlert(null);
 
-    // Round 1 — Unregistered 4-number combination -> triggers automatic redraw
-    const ok1 = await runSingleRound(
-      1,
-      r1,
-      t.liveRoundBadge,
-      t.round1Label,
-      'live',
-      token
-    );
-    if (!ok1) return;
-
-    const r1Bracket = formatDigitsBracket(r1);
-    const r1Alert = t.unregisteredStatus.replace('{combo}', r1Bracket);
-    setMachinePhase('paused');
-    setBannerState({
-      tone: 'redraw',
-      badge: t.redrawBadge,
-      label: t.round1Label,
-      hint: r1Alert,
-    });
-    setStatusAlert({ tone: 'redraw', message: r1Alert });
-    await sleep(2400);
-    if (runTokenRef.current !== token) return;
-
-    // Round 2 — Second unregistered 4-number combination -> triggers automatic redraw
-    const ok2 = await runSingleRound(
-      2,
-      r2,
-      t.liveRoundBadge,
-      t.round2Label,
-      'live',
-      token
-    );
-    if (!ok2) return;
-
-    const r2Bracket = formatDigitsBracket(r2);
-    const r2Alert = t.unregisteredStatus.replace('{combo}', r2Bracket);
-    setMachinePhase('paused');
-    setBannerState({
-      tone: 'redraw',
-      badge: t.redrawBadge,
-      label: t.round2Label,
-      hint: r2Alert,
-    });
-    setStatusAlert({ tone: 'redraw', message: r2Alert });
-    await sleep(2400);
-    if (runTokenRef.current !== token) return;
-
-    // Round 3 — Verified Registered Participant Ticket Match
+    // Animate the server-verified winner sequence; the server owns all redraw decisions.
     const ok3 = await runSingleRound(
       3,
       r3,
@@ -416,6 +333,10 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
       winningCombo,
       winningTicketId,
       maskedPhone,
+      country: officialOutcome?.country || '',
+      location: officialOutcome?.location || officialOutcome?.prizeWinners?.[0]?.location || '',
+      prizeTier: officialOutcome?.prizeWinners?.[0]?.prizeTierAm || '',
+      prizeTitle: officialOutcome?.prizeWinners?.[0]?.prizeTitleAm || '',
       vehicle: vehicleName,
       drawId,
       drawDate,
@@ -429,11 +350,11 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
       tone: 'official',
       badge: t.officialBadge,
       label: t.round3Label,
-      hint: `${participantName} · ${winningTicketId} · ${maskedPhone}`,
+      hint: `${participantName} · ${maskedPhone}`,
     });
     setStatusAlert({
       tone: 'official',
-      message: `${t.matchedHeadline} — ${participantName} (${winningTicketId}) · ${winningCombo}`,
+      message: `${t.matchedHeadline} — ${participantName}`,
     });
     setWinnerReveal(revealed);
     setIsRunning(false);
@@ -465,6 +386,12 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
       ? ['gold', 'gold', 'gold', 'gold']
       : ['idle', 'idle', 'idle', 'idle']
     : reelModes;
+  const placeLabels = [
+    'የሺህ ቤት (1000s)',
+    'የመቶ ቤት (100s)',
+    'የአስር ቤት (10s)',
+    'የአንድ ቤት (1s)',
+  ];
 
   const displayMachinePhase: MachinePhase = readOnly
     ? hasSpectatorDraw
@@ -496,9 +423,11 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
     ? hasSpectatorDraw
       ? {
           tone: 'official',
-          badge: t.officialResultBadge,
-          label: t.round3Label,
-          hint: `${activeSpectatorDraw!.participantName} · ${activeSpectatorDraw!.winningTicketId} · ${activeSpectatorDraw!.maskedPhone}`,
+          badge: activeSpectatorDraw!.drawType === 'DIGIT_BY_DIGIT'
+            ? 'DIGIT-BY-DIGIT · 3 PRIZES'
+            : t.officialResultBadge,
+          label: activeSpectatorDraw!.prizeWinners?.[0]?.prizeTierAm || t.round3Label,
+          hint: `${activeSpectatorDraw!.participantName} · ${activeSpectatorDraw!.maskedPhone}`,
         }
       : {
           tone: 'idle',
@@ -515,7 +444,7 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
     ? hasSpectatorDraw
       ? {
           tone: 'official',
-          message: `${t.matchedHeadline} — ${activeSpectatorDraw!.participantName} (${activeSpectatorDraw!.winningTicketId}) · ${formatDigitsBracket(activeSpectatorDraw!.round3Sequence)}`,
+        message: `${t.matchedHeadline} — ${activeSpectatorDraw!.participantName}`,
         }
       : null
     : statusAlert;
@@ -524,9 +453,16 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
     ? hasSpectatorDraw
       ? {
           participantName: activeSpectatorDraw!.participantName,
-          winningCombo: formatDigitsBracket(activeSpectatorDraw!.round3Sequence),
+          winningCombo:
+            activeSpectatorDraw!.drawType === 'DIGIT_BY_DIGIT'
+              ? `#${activeSpectatorDraw!.prizeWinners?.[0]?.ticketNumber || activeSpectatorDraw!.winningCombination}`
+              : formatDigitsBracket(activeSpectatorDraw!.round3Sequence),
           winningTicketId: activeSpectatorDraw!.winningTicketId,
           maskedPhone: activeSpectatorDraw!.maskedPhone,
+          country: activeSpectatorDraw!.prizeWinners?.[0]?.country || activeSpectatorDraw!.country || '',
+          location: activeSpectatorDraw!.prizeWinners?.[0]?.location || activeSpectatorDraw!.location || '',
+          prizeTier: activeSpectatorDraw!.prizeWinners?.[0]?.prizeTierAm || '',
+          prizeTitle: activeSpectatorDraw!.prizeWinners?.[0]?.prizeTitleAm || '',
           vehicle: activeSpectatorDraw!.vehicle,
           drawId: activeSpectatorDraw!.drawId,
           drawDate: activeSpectatorDraw!.drawDate,
@@ -747,7 +683,7 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
             return (
               <div key={idx} className={styles.box}>
                 <span className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 mb-2">
-                  {t.boxLabel} {idx + 1}
+                  {placeLabels[idx]}
                 </span>
                 <div className={styles.val} style={{ fontSize: 'clamp(2.5rem, 9vw, 7rem)', lineHeight: 1 }}>
                   {displayReelValues[idx]}
@@ -773,15 +709,12 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
                   </span>
                 )}
               </div>
-              <span className="font-mono-tabular text-xs font-semibold text-amber-300/90 border border-amber-400/30 bg-amber-500/10 rounded-md px-2.5 py-1">
-                {displayWinnerReveal.drawId}
-              </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 text-sm">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
               <div>
                 <span className="block text-xs text-zinc-400">
-                  {t.winnerFullNameLabel}
+                  Full Name &amp; Father's Name
                 </span>
                 <span style={{ fontSize: 'clamp(1.25rem, 3.2vw, 2.5rem)', overflowWrap: 'anywhere' }} className="mt-1 inline-block font-display font-bold text-white">
                   {displayWinnerReveal.participantName}
@@ -789,32 +722,24 @@ export const LiveDrawStage: React.FC<LiveDrawStageProps> = ({
               </div>
               <div>
                 <span className="block text-xs text-zinc-400">
-                  {t.winningComboLabel}
-                </span>
-                <span style={{ fontSize: 'clamp(2rem, 7vw, 5rem)', overflowWrap: 'anywhere' }} className="mt-1 inline-block font-mono-tabular font-bold text-amber-300">
-                  {displayWinnerReveal.winningCombo}
-                </span>
-              </div>
-              <div>
-                <span className="block text-xs text-zinc-400">
-                  {t.winningTicketIdLabel}
-                </span>
-                <span className="mt-1 inline-block font-mono-tabular text-lg font-bold text-emerald-400">
-                  {displayWinnerReveal.winningTicketId}
-                </span>
-              </div>
-              <div>
-                <span className="block text-xs text-zinc-400">
                   {t.maskedPhoneLabel}
                 </span>
                 <span className="mt-1 inline-block font-mono-tabular text-base font-semibold text-white">
-                  {displayWinnerReveal.maskedPhone}
+                  {formatWinnerPhone(displayWinnerReveal.maskedPhone)}
                 </span>
               </div>
               <div>
-                <span className="block text-xs text-zinc-400">{t.vehicleLabel}</span>
+                <span className="block text-xs text-zinc-400">
+                  Country / Location
+                </span>
+                <span className="mt-1 inline-block font-mono-tabular text-base font-semibold text-white">
+                  {[displayWinnerReveal.country, displayWinnerReveal.location].filter(Boolean).join(' · ') || '—'}
+                </span>
+              </div>
+              <div>
+                <span className="block text-xs text-zinc-400">Prize Rank / Tier</span>
                 <span className="mt-1 inline-block font-display text-base font-semibold text-white">
-                  {displayWinnerReveal.vehicle}
+                  {displayWinnerReveal.prizeTier || '—'}
                 </span>
               </div>
             </div>

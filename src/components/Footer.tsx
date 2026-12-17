@@ -14,7 +14,7 @@ export const Footer: React.FC<FooterProps> = ({ lang, onSelectSection }) => {
   const t = TRANSLATIONS[lang].footer;
   const brand = TRANSLATIONS[lang].brand;
 
-  const sectionHref = (section: string) => `/?section=${section}&lang=${lang}`;
+  const sectionHref = (section: string) => `/${section}?lang=${lang}`;
   const handleLinkClick = (e: React.MouseEvent, section: string) => {
     e.preventDefault();
     onSelectSection(section);

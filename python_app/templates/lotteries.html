@@ -1,0 +1,232 @@
+{% extends "partials/customer_shell.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block page_content %}
+<section id="lotteries" class="py-16 sm:py-20 bg-slate-50 dark:bg-[#090B0E] border-b border-slate-200 dark:border-zinc-800/80">
+  <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+    <div class="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
+      <div class="max-w-2xl">
+        <p class="text-sm font-medium text-emerald-700 dark:text-emerald-400 mb-2">{{ t.lotteries.kicker }}</p>
+        <h2 class="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white" style="text-wrap: balance;">
+          {{ t.lotteries.title }}
+        </h2>
+        <p class="mt-2.5 text-base text-slate-600 dark:text-zinc-400">{{ t.lotteries.subtitle }}</p>
+      </div>
+
+    </div>
+
+    <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 mb-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div class="relative flex-1 max-w-md">
+        {{ icon('search', 'pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 dark:text-zinc-500') }}
+        <input
+          id="lottery-search-input"
+          type="text"
+          placeholder="{{ t.lotteries.searchPlaceholder }}"
+          aria-label="{{ t.lotteries.searchPlaceholder }}"
+          class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
+        />
+      </div>
+
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="flex flex-wrap items-center gap-1 rounded-lg bg-slate-100 dark:bg-[#090B0E] p-1 border border-slate-200 dark:border-zinc-800" id="lottery-filter-tabs">
+          {% set filter_tabs = [
+            ('all', t.lotteries.filterAll),
+            ('flagship', t.lotteries.filterFlagship),
+            ('under-400', t.lotteries.filterUnder400),
+            ('closing-soon', t.lotteries.filterClosing),
+          ] %}
+          {% for fid, flabel in filter_tabs %}
+          <button
+            type="button"
+            data-lottery-filter="{{ fid }}"
+            class="lottery-filter-btn rounded-md px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 {{ 'bg-white dark:bg-zinc-800 text-slate-900 dark:text-white shadow-sm' if fid == 'all' else 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white' }}"
+          >
+            {{ flabel }}
+          </button>
+          {% endfor %}
+        </div>
+
+        <div class="flex items-center gap-2">
+          {{ icon('sliders-horizontal', 'h-4 w-4 text-slate-400 dark:text-zinc-500 shrink-0') }}
+          <select id="lottery-sort-select" aria-label="Sort lotteries" class="rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 focus:border-emerald-500 focus:outline-none cursor-pointer">
+            <option value="draw-soonest">{{ t.lotteries.sortSoonest }}</option>
+            <option value="progress-high">{{ t.lotteries.sortProgress }}</option>
+            <option value="price-low">{{ t.lotteries.sortPrice }}</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div id="lottery-empty-state" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-12 text-center">
+      <p class="font-display text-lg font-semibold text-slate-900 dark:text-white">{{ t.lotteries.noResultsTitle }}</p>
+      <p class="mt-1 text-sm text-slate-500 dark:text-zinc-400">{{ t.lotteries.noResultsDesc }}</p>
+      <button type="button" id="reset-lottery-filters-btn" class="mt-4 inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-medium text-white transition-colors cursor-pointer">
+        {{ t.lotteries.resetFilters }}
+      </button>
+    </div>
+
+    <div id="lottery-cards-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
+      {% for car in lotteries %}
+      {% set remaining = [0, car.totalTickets - car.ticketsSold]|max %}
+      {% set pct = [100, ((car.ticketsSold / (car.totalTickets or 1)) * 100)|round(1)]|min %}
+      <article
+        class="lottery-card group rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5"
+        data-lottery-id="{{ car.id }}"
+        data-name="{{ car.name }}"
+        data-trim="{{ car.trim }}"
+        data-category="{{ car.category }}"
+        data-price="{{ car.ticketPriceEtb }}"
+        data-sold="{{ car.ticketsSold }}"
+        data-total="{{ car.totalTickets }}"
+        data-ratio="{{ (car.ticketsSold / (car.totalTickets or 1))|round(4) }}"
+        data-draw-iso="{{ car.drawDateIso }}"
+        data-draw-display="{{ car.drawDateDisplay }}"
+      >
+        <div class="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 dark:bg-zinc-900">
+          <img
+            src="{{ car.image }}"
+            alt="{{ car.name }} {{ car.trim }}"
+            class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+          />
+          <button
+            type="button"
+            data-toggle-save="{{ car.id }}"
+            aria-label="Save {{ car.name }}"
+            class="save-bookmark-btn absolute top-3 right-3 flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 bg-black/60 text-white backdrop-blur-sm hover:bg-black/80 transition-colors cursor-pointer"
+          >
+            <span class="bookmark-icon">{{ icon('bookmark', 'h-4 w-4') }}</span>
+          </button>
+        </div>
+
+        <div class="p-6 flex flex-1 flex-col justify-between gap-5">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-zinc-400">
+                <span>{{ car.category }}</span>
+                <span aria-hidden="true">·</span>
+                <span>{{ car.drawDateDisplay }}</span>
+                {% if car.startingTicketNumber %}
+                <span aria-hidden="true">·</span>
+                <span class="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">#0001+</span>
+                {% endif %}
+              </div>
+            </div>
+
+            <h3 class="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+              {{ car.name }}
+            </h3>
+            <p class="text-sm text-slate-600 dark:text-zinc-400 mt-1">
+              {{ car.trim }}{% if car.carModelYear %} · {{ car.carModelYear }}{% endif %}
+            </p>
+            <details class="mt-3 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] px-3 py-2">
+              <summary class="cursor-pointer text-xs font-semibold text-emerald-700 dark:text-emerald-400">{{ t.terms }}</summary>
+              <p class="mt-2 text-xs leading-relaxed text-slate-600 dark:text-zinc-400">{{ car.terms or default_lottery_terms }}</p>
+            </details>
+
+            {% if car.permitNumber or car.inspectionLocation %}
+            <div class="mt-3 flex flex-col gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-[11px] text-slate-600 dark:text-zinc-400">
+              {% if car.permitNumber %}
+              <div class="flex items-center gap-1.5">
+                {{ icon('shield-check', 'h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0') }}
+                <span>{{ t.lotteries.permitLabel }}: <strong class="font-mono-tabular text-slate-800 dark:text-zinc-200">{{ car.permitNumber }}</strong></span>
+              </div>
+              {% endif %}
+              {% if car.inspectionLocation %}
+              <div class="flex items-center gap-1.5">
+                {{ icon('map-pin', 'h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0') }}
+                <span>{{ t.lotteries.inspectionLabel }}: <strong class="text-slate-800 dark:text-zinc-200">{{ car.inspectionLocation }}</strong></span>
+              </div>
+              {% endif %}
+            </div>
+            {% endif %}
+
+            <div class="mt-4 flex items-center justify-between gap-3 border-y border-slate-100 dark:border-zinc-800/80 py-3">
+              <div>
+                <span class="block text-xs text-slate-500 dark:text-zinc-400">{{ t.lotteries.marketValue }}</span>
+                <span class="font-mono-tabular text-base font-semibold text-slate-900 dark:text-white">
+                  {{ car.marketValueDisplay or format_currency(car.marketValueEtb) }}
+                </span>
+              </div>
+              <div class="text-right">
+                <span class="block text-xs text-slate-500 dark:text-zinc-400">{{ t.lotteries.ticketPrice }}</span>
+                <span class="font-mono-tabular text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                  {{ format_currency(car.ticketPriceEtb) }}
+                </span>
+              </div>
+            </div>
+
+            <div class="mt-4">
+              <div class="flex items-center justify-between text-xs mb-1.5">
+                <span class="font-medium text-slate-700 dark:text-zinc-300">{{ t.lotteries.salesProgress }}</span>
+                <span class="font-mono-tabular font-semibold text-slate-900 dark:text-white card-sold-pct">
+                  {{ "{:,}".format(car.ticketsSold) }} / {{ "{:,}".format(car.totalTickets) }} · {{ "{:,}".format(remaining) }} {{ t.lotteries.remaining }} ({{ pct }}%)
+                </span>
+              </div>
+              <div class="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800" role="progressbar" aria-valuenow="{{ pct }}" aria-valuemin="0" aria-valuemax="100">
+                <div class="card-progress-bar h-full rounded-full bg-gradient-to-r from-emerald-600 to-amber-500 transition-all duration-300" style="width: {{ pct }}%"></div>
+              </div>
+
+              <div class="mt-3 grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <span class="block text-slate-500 dark:text-zinc-500">{{ t.lotteries.total }}</span>
+                  <span class="font-mono-tabular font-semibold text-slate-800 dark:text-zinc-200">
+                    {{ "{:,}".format(car.totalTickets) }}
+                  </span>
+                </div>
+                <div>
+                  <span class="block text-slate-500 dark:text-zinc-500">{{ t.lotteries.sold }}</span>
+                  <span class="font-mono-tabular font-semibold text-slate-800 dark:text-zinc-200 card-sold-count">
+                    {{ "{:,}".format(car.ticketsSold) }}
+                  </span>
+                </div>
+                <div class="text-right">
+                  <span class="block text-slate-500 dark:text-zinc-500">{{ t.lotteries.remaining }}</span>
+                  <span class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400 card-remaining-count">
+                    {{ "{:,}".format(remaining) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pt-4 border-t border-slate-100 dark:border-zinc-800/80 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span class="block text-xs text-slate-500 dark:text-zinc-500 mb-0.5">{{ t.lotteries.countdown }}</span>
+              <div class="flex items-center gap-1.5 font-mono-tabular text-xs sm:text-sm font-semibold text-slate-900 dark:text-amber-400" data-countdown="{{ car.drawDateIso }}">
+                {{ icon('clock', 'h-3.5 w-3.5 text-amber-600 dark:text-amber-400 shrink-0') }}
+                <span class="countdown-text">--</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-open-checkout="{{ car.id }}"
+              class="inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+            >
+              {{ t.lotteries.joinRaffle }}
+            </button>
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section id="join-referrals" class="border-b border-slate-200 bg-white py-12 dark:border-zinc-800/80 dark:bg-[#090B0E]">
+  <div class="mx-auto flex max-w-7xl flex-col gap-6 px-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+    <div class="max-w-2xl">
+      <h2 class="font-display text-2xl font-bold text-slate-900 dark:text-white">{{ t.referrals.title }}</h2>
+      <p class="mt-2 text-sm text-slate-600 dark:text-zinc-400">{{ t.referrals.description }}</p>
+    </div>
+    <div class="flex flex-wrap gap-3">
+      <button type="button" data-open-checkout class="inline-flex items-center justify-center rounded-lg bg-emerald-600 px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-500">
+        {{ t.nav.joinNow }}
+      </button>
+      <button type="button" data-open-referral-modal class="inline-flex items-center justify-center rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-5 py-3 text-sm font-semibold text-emerald-700 transition-colors hover:bg-emerald-500/20 dark:text-emerald-300">
+        {{ t.referrals.shareButton }}
+      </button>
+    </div>
+  </div>
+</section>
+{% endblock %}

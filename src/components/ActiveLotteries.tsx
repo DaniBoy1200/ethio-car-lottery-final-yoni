@@ -10,7 +10,13 @@ import {
   SlidersHorizontal,
   Sun,
 } from 'lucide-react';
-import { CarLottery, getTimeRemaining } from '../data/lotteries';
+import {
+  CarLottery,
+  DEFAULT_LOTTERY_TERMS,
+  MAX_PARTICIPANTS_PER_LOTTERY,
+  formatTicketNumber3,
+  getTimeRemaining,
+} from '../data/lotteries';
 import { Language, TRANSLATIONS, formatCurrency } from '../i18n/translations';
 
 interface ActiveLotteriesProps {
@@ -95,14 +101,15 @@ function LotteryCard({
   const [imgError, setImgError] = useState(false);
   const t = TRANSLATIONS[lang].lotteries;
 
-  const ticketsRemaining = Math.max(0, lottery.totalTickets - lottery.ticketsSold);
+  const totalTickets = Math.min(lottery.totalTickets, MAX_PARTICIPANTS_PER_LOTTERY);
+  const ticketsRemaining = Math.max(0, totalTickets - lottery.ticketsSold);
   const soldPercent = Math.min(
     100,
-    Math.round((lottery.ticketsSold / lottery.totalTickets) * 1000) / 10
+    Math.round((lottery.ticketsSold / totalTickets) * 1000) / 10
   );
   const soldLeftText = t.soldLeftBadge
     .replace('{sold}', lottery.ticketsSold.toLocaleString('en-US'))
-    .replace('{total}', lottery.totalTickets.toLocaleString('en-US'))
+    .replace('{total}', totalTickets.toLocaleString('en-US'))
     .replace('{left}', ticketsRemaining.toLocaleString('en-US'));
 
   return (
@@ -157,7 +164,7 @@ function LotteryCard({
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400">
-                    #{lottery.startingTicketNumber}+
+                    #{formatTicketNumber3(Number(lottery.startingTicketNumber) || 1)}+
                   </span>
                 </>
               )}
@@ -179,6 +186,14 @@ function LotteryCard({
               </span>
             </p>
           )}
+          <details className="mt-3 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] px-3 py-2">
+            <summary className="cursor-pointer text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+              Terms &amp; Conditions
+            </summary>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-zinc-400">
+              {lottery.terms?.trim() || DEFAULT_LOTTERY_TERMS}
+            </p>
+          </details>
 
           <div className="mt-4 flex items-center justify-between gap-3 border-y border-slate-100 dark:border-zinc-800/80 py-3">
             <div>
@@ -225,7 +240,7 @@ function LotteryCard({
               <div>
                 <span className="block text-slate-500 dark:text-zinc-500">{t.total}</span>
                 <span className="font-mono-tabular font-semibold text-slate-800 dark:text-zinc-200">
-                  {lottery.totalTickets.toLocaleString('en-US')}
+                  {totalTickets.toLocaleString('en-US')}
                 </span>
               </div>
               <div>
@@ -300,7 +315,7 @@ export const ActiveLotteries: React.FC<ActiveLotteriesProps> = ({
         return item.ticketPriceEtb < 400;
       }
       if (activeFilter === 'closing-soon') {
-        return item.ticketsSold / item.totalTickets >= 0.75;
+        return item.ticketsSold / Math.min(item.totalTickets, MAX_PARTICIPANTS_PER_LOTTERY) >= 0.75;
       }
       if (activeFilter === 'flagship') {
         return item.category === 'Flagship SUV';
@@ -313,7 +328,10 @@ export const ActiveLotteries: React.FC<ActiveLotteriesProps> = ({
         return new Date(a.drawDateIso).getTime() - new Date(b.drawDateIso).getTime();
       }
       if (sortBy === 'progress-high') {
-        return b.ticketsSold / b.totalTickets - a.ticketsSold / a.totalTickets;
+        return (
+          b.ticketsSold / Math.min(b.totalTickets, MAX_PARTICIPANTS_PER_LOTTERY) -
+          a.ticketsSold / Math.min(a.totalTickets, MAX_PARTICIPANTS_PER_LOTTERY)
+        );
       }
       return a.ticketPriceEtb - b.ticketPriceEtb;
     });
