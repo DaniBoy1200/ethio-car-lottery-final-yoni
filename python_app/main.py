@@ -1354,6 +1354,24 @@ def _render_customer_page(
         and _is_customer_visible_lottery(l)
     ]
     registered_members_count = len(db.get("participants", []))
+    upcoming_draws: list[tuple[datetime, str]] = []
+    now_utc = datetime.now(timezone.utc)
+    for lottery in active_lotteries:
+        raw_draw_date = str(lottery.get("drawDateIso") or "").strip()
+        if not raw_draw_date:
+            continue
+        try:
+            draw_date = datetime.fromisoformat(raw_draw_date.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if draw_date.tzinfo is None:
+            draw_date = draw_date.replace(tzinfo=timezone.utc)
+        draw_date = draw_date.astimezone(timezone.utc)
+        if draw_date >= now_utc:
+            upcoming_draws.append(
+                (draw_date, str(lottery.get("drawDateDisplay") or "").strip())
+            )
+    next_draw_display = min(upcoming_draws)[1] if upcoming_draws else "—"
     starting_ticket_price = min(
         (int(lottery.get("ticketPriceEtb") or 2000) for lottery in active_lotteries),
         default=2000,
@@ -1383,6 +1401,7 @@ def _render_customer_page(
         "registered_members_count": registered_members_count,
         "cars_awarded_count": 2,
         "total_prize_value_etb": 1_000_000,
+        "next_draw_display": next_draw_display,
         "starting_ticket_price": starting_ticket_price,
         "taken_combinations_map": _build_taken_combinations_map(db),
         "pending_combinations_map": _build_pending_combinations_map(db),

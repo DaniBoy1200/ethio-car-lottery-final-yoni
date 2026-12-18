@@ -595,11 +595,21 @@ export default function App() {
     () => effectiveLotteries.filter(isCustomerVisibleLottery),
     [effectiveLotteries]
   );
-  const startingTicketPriceEtb =
-    publicVisibleLotteries.length > 0
-      ? Math.min(...publicVisibleLotteries.map((lottery) => lottery.ticketPriceEtb))
-      : 2100;
+  const nextDrawDate = useMemo(() => {
+    const nextDraw = publicVisibleLotteries
+      .map((lottery) => new Date(lottery.drawDateIso))
+      .filter((date) => Number.isFinite(date.getTime()) && date.getTime() >= Date.now())
+      .sort((left, right) => left.getTime() - right.getTime())[0];
 
+    if (!nextDraw) return '—';
+
+    const locale = lang === 'am' ? 'am-ET' : lang === 'om' ? 'om-ET' : 'en-US';
+    return new Intl.DateTimeFormat(locale, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(nextDraw);
+  }, [lang, publicVisibleLotteries]);
   const effectiveWinners = useMemo(() => {
     if (remoteWinners && remoteWinners.length > 0) return remoteWinners;
     return localWinners;
@@ -1377,14 +1387,13 @@ export default function App() {
         <main className="flex-1">
           <HeroSection
             lang={lang}
-            startingTicketPriceEtb={startingTicketPriceEtb}
             onViewLotteries={() => handleSelectSection('lotteries')}
             onWatchLiveDraw={() => handleSelectSection('live-draw')}
           />
 
           <StatsStrip
             lang={lang}
-            activeCount={publicVisibleLotteries.length}
+            nextDrawDate={nextDrawDate}
             registeredMembersCount={registeredMembersCount}
           />
 

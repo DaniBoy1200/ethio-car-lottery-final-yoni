@@ -1,0 +1,78 @@
+{% from "partials/icons.html" import icon %}
+
+<div id="lottery-cards-grid" class="mx-auto grid max-w-2xl grid-cols-1 gap-5 lg:gap-6 {% if lotteries|length > 1 %}lg:grid-cols-2 lg:max-w-none{% endif %}">
+  {% for car in lotteries %}
+  {% set remaining = [0, car.totalTickets - car.ticketsSold]|max %}
+  {% set pct = [100, ((car.ticketsSold / (car.totalTickets or 1)) * 100)|round(1)]|min %}
+  <article
+    class="lottery-card group overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors dark:border-zinc-800 dark:bg-[#11151B]"
+    data-lottery-id="{{ car.id }}"
+    data-name="{{ car.name }}"
+    data-trim="{{ car.trim }}"
+    data-category="{{ car.category }}"
+    data-price="{{ car.ticketPriceEtb }}"
+    data-sold="{{ car.ticketsSold }}"
+    data-total="{{ car.totalTickets }}"
+    data-ratio="{{ (car.ticketsSold / (car.totalTickets or 1))|round(4) }}"
+    data-draw-iso="{{ car.drawDateIso }}"
+    data-draw-display="{{ car.drawDateDisplay }}"
+  >
+    <div class="relative aspect-[2/1] overflow-hidden bg-slate-100 dark:bg-zinc-900">
+      <img
+        src="{{ car.image }}"
+        alt="{{ car.name }}{% if car.carModelYear and car.carModelYear|string not in car.name %} {{ car.carModelYear }}{% endif %}"
+        class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+      />
+      <button
+        type="button"
+        data-toggle-save="{{ car.id }}"
+        aria-label="Save {{ car.name }}"
+        class="save-bookmark-btn absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white transition-colors hover:bg-black/75"
+      >
+        <span class="bookmark-icon">{{ icon('bookmark', 'h-4 w-4') }}</span>
+      </button>
+    </div>
+
+    <div class="flex flex-col gap-4 p-4 sm:p-5">
+      <div class="flex items-start justify-between gap-4">
+        <h3 class="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+          {{ car.name }}{% if car.carModelYear and car.carModelYear|string not in car.name %} · {{ car.carModelYear }}{% endif %}
+        </h3>
+        <div class="shrink-0 text-right">
+          <span class="block text-xs text-slate-500 dark:text-zinc-400">{{ t.lotteries.ticketPrice }}</span>
+          <span class="font-mono-tabular text-base font-bold text-emerald-700 dark:text-emerald-400">
+            {{ format_currency(car.ticketPriceEtb) }}
+          </span>
+        </div>
+      </div>
+
+      <div>
+        <div class="mb-1.5 flex items-center justify-between gap-3 text-xs">
+          <span class="text-slate-600 dark:text-zinc-400">{{ t.lotteries.salesProgress }}</span>
+          <span class="card-sold-pct font-mono-tabular font-semibold text-slate-900 dark:text-white">
+            {{ pct }}% · <span class="card-remaining-count">{{ "{:,}".format(remaining) }}</span> {{ t.lotteries.remaining }}
+          </span>
+        </div>
+        <div
+          class="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800"
+          role="progressbar"
+          aria-label="{{ t.lotteries.salesProgress }}"
+          aria-valuenow="{{ pct }}"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <div class="card-progress-bar h-full rounded-full bg-gradient-to-r from-emerald-600 to-amber-500" style="width: {{ pct }}%"></div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        data-open-checkout="{{ car.id }}"
+        class="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+      >
+        {{ t.lotteries.joinRaffle }}
+      </button>
+    </div>
+  </article>
+  {% endfor %}
+</div>

@@ -1,10 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { CalendarDays, Coins, Trophy, Users, type LucideIcon } from 'lucide-react';
 import { Language, TRANSLATIONS } from '../i18n/translations';
 
 interface StatsStripProps {
   lang: Language;
-  activeCount: number;
+  nextDrawDate: string;
   registeredMembersCount: number;
+}
+
+interface StatCard {
+  label: string;
+  Icon: LucideIcon;
+  target?: number;
+  suffix?: string;
+  value?: string;
 }
 
 function AnimatedCounter({ target, suffix }: { target: number; suffix: string }) {
@@ -68,60 +77,51 @@ function AnimatedCounter({ target, suffix }: { target: number; suffix: string })
 
 export const StatsStrip: React.FC<StatsStripProps> = ({
   lang,
-  activeCount,
+  nextDrawDate,
   registeredMembersCount,
 }) => {
   const t = TRANSLATIONS[lang].stats;
   const currency = TRANSLATIONS[lang].currency;
 
-  const stats = [
-    {
-      label: t.membersLabel,
-      target: registeredMembersCount,
-      suffix: '',
-      sublabel: t.membersSub,
-    },
-    {
-      label: t.carsLabel,
-      target: 2,
-      suffix: '',
-      sublabel: t.carsSub,
-    },
-    {
-      label: t.prizeLabel,
-      target: 1_000_000,
-      suffix: ` ${currency}`,
-      sublabel: t.prizeSub,
-    },
-    {
-      label: t.activeLabel,
-      target: activeCount,
-      suffix: '',
-      sublabel: t.activeSub,
-    },
+  const stats: StatCard[] = [
+    { label: t.membersLabel, Icon: Users, target: registeredMembersCount },
+    { label: t.carsLabel, Icon: Trophy, target: 2 },
+    { label: t.prizeLabel, Icon: Coins, target: 1_000_000, suffix: ` ${currency}` },
+    { label: t.nextDrawLabel, Icon: CalendarDays, value: nextDrawDate },
   ];
 
   return (
     <section
       aria-label="Platform Statistics"
-      className="relative z-10 -mt-2 border-y border-amber-300/10 bg-[#090B0E] px-4 pb-8"
+      className="relative z-10 -mt-7 bg-[#070D19] px-4 pb-10 sm:px-6 lg:-mt-10 lg:px-8"
     >
-      <div className="mx-auto max-w-7xl rounded-2xl border border-amber-200/10 bg-gradient-to-br from-[#17191D]/95 to-[#0D1015]/95 px-4 shadow-[0_18px_50px_rgba(0,0,0,0.4)] backdrop-blur-xl sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-amber-100/10">
-          {stats.map((stat) => (
-            <div key={stat.label} className="py-6 sm:px-6 first:sm:pl-0 last:sm:pr-0">
-              <p className="text-xs font-medium text-zinc-400">
-                {stat.label}
-              </p>
-              <p className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-amber-300">
-                <AnimatedCounter target={stat.target} suffix={stat.suffix} />
-              </p>
-              <p className="mt-1 text-xs text-zinc-500">
-                {stat.sublabel}
-              </p>
-            </div>
-          ))}
-        </div>
+      <div className="app-stats-grid mx-auto grid max-w-7xl grid-cols-1 gap-3 lg:grid-cols-4">
+        {stats.map((stat) => (
+          <article
+            key={stat.label}
+            className="group relative overflow-hidden rounded-xl border border-amber-300/30 bg-gradient-to-br from-[#101B2B] via-[#0B1422] to-[#090E18] px-5 py-5 shadow-[0_14px_36px_rgba(0,0,0,0.24)] transition-colors hover:border-amber-300/60"
+          >
+            <div
+              className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-blue-500/10 blur-2xl transition-colors group-hover:bg-amber-400/10"
+              aria-hidden="true"
+            />
+            <stat.Icon
+              className="mb-4 h-6 w-6 text-amber-300"
+              strokeWidth={1.8}
+              aria-hidden="true"
+            />
+            <p className="font-display text-2xl font-bold tracking-tight text-amber-300 sm:text-3xl">
+              {stat.target !== undefined ? (
+                <AnimatedCounter target={stat.target} suffix={stat.suffix ?? ''} />
+              ) : (
+                stat.value
+              )}
+            </p>
+            <p className="mt-2 text-sm font-medium leading-snug text-zinc-300">
+              {stat.label}
+            </p>
+          </article>
+        ))}
       </div>
     </section>
   );

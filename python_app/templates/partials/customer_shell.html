@@ -41,8 +41,6 @@
     {% block page_content %}{% endblock %}
   </main>
 
-  {% include "partials/footer.html" %}
-
   {# Referral Modal #}
   <div id="referral-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="referral-modal-title">
     <div class="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-zinc-800 dark:bg-[#11151B]">
@@ -473,7 +471,7 @@
             </div>
             <div id="confirmed-receipt-row" class="hidden flex items-center justify-between gap-4 pt-1">
               <span class="text-slate-500 dark:text-zinc-400">{{ t.checkout.uploadedReceiptLabel }}</span>
-              <a id="confirmed-receipt-link" href="#" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 font-mono-tabular text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
+              <a id="confirmed-receipt-link" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 font-mono-tabular text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">
                 <img id="confirmed-receipt-thumb" src="" alt="Uploaded receipt" class="h-9 w-9 rounded object-cover border border-slate-300 dark:border-zinc-700" />
                 <span id="confirmed-receipt-name" class="truncate max-w-[160px]"></span>
               </a>

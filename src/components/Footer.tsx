@@ -141,37 +141,14 @@ export const Footer: React.FC<FooterProps> = ({ lang, onSelectSection }) => {
           </div>
         </div>
       </div>
-
-      {policyModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 pb-3">
-              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-                {policyModal === 'privacy' ? t.privacy : t.terms}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setPolicyModal(null)}
-                aria-label="Close legal dialog"
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <div className="text-sm text-slate-600 dark:text-zinc-300 space-y-3 leading-relaxed">
+      <div className="text-sm text-slate-600 dark:text-zinc-300 space-y-3 leading-relaxed">
               {(policyModal === 'privacy' ? t.privacyParagraphs : t.termsParagraphs).map(
                 (paragraph, idx) => (
                   <p key={idx}>{paragraph}</p>
                 )
               )}
             </div>
-          </div>
-        </div>
-      )}
+         
     </footer>
   );
 };

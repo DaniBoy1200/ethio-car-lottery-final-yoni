@@ -1,5 +1,3 @@
-import heroBannerImage from '../assets/images/hero_luxury_land_cruiser_1795673878564.jpg';
-
 export const MAX_PARTICIPANTS_PER_LOTTERY = 2000;
 export const TICKET_GRID_MAX = 2000;
 export const MIN_PICK_DIGIT = 0;
@@ -8,8 +6,6 @@ const SERVICE_FEE_PER_TICKET_ETB = 0;
 const PENDING_ORDER_TTL_MS = 15 * 60 * 1000;
 export const DEFAULT_LOTTERY_TERMS =
   'Participation is limited to eligible members, and only tickets with payments confirmed by the operator are included in the draw. Telebirr and bank transfer payments remain pending until the receipt or reference is verified; unconfirmed, duplicate, or rejected payments are not eligible. Each ticket has a number from 0001 to 2000, and winners are selected through the published transparent random draw from confirmed tickets. Draw records are retained for audit. Winners are contacted using their registered details and must complete identity and eligibility verification before handover. Vehicle or prize handover and ownership transfer are arranged with the winner after verification.';
-
-export const HERO_BANNER_IMAGE = heroBannerImage;
 
 export type PaymentChannel = 'Telebirr' | 'CBE' | 'Cash / In-Person';
 export type PrizeClaimStatus = 'Assigned' | 'Verification Pending' | 'Handed Over';

@@ -87,37 +87,31 @@
   var SAVED_STORAGE_KEY = 'ethio_car_lottery_saved';
   var homeHeroTranslations = {
     en: {
-      badge: 'Licensed in Ethiopia | Telebirr Verified | Audited Public Draws',
-      headline: 'Win Your Dream Car for a Small Ticket Price',
-      accessibleHeadline: 'Win Your Dream Car for a Small Ticket Price',
-      headlineBefore: 'Win Your',
-      headlineHighlight: 'Dream Car',
-      headlineAfter: 'for a Small Ticket Price',
-      subheadline: 'Participate in transparent, legally registered luxury car raffles across Ethiopia. Select your lucky ticket number, pay securely via Telebirr, and follow publicly audited draws live from Addis Ababa.',
-      joinNow: 'Join Now →',
-      watchLiveDraw: 'Watch Live Draw'
+      headline: 'Active Car Lotteries',
+      joinNow: 'Join Now',
+      watchLiveDraw: 'Watch Live Draw',
+      membersLabel: 'Total Participants',
+      carsLabel: 'Luxury Cars Awarded',
+      prizeLabel: 'Prize Distributed',
+      nextDrawLabel: 'Next Draw Date'
     },
     am: {
-      badge: 'በኢትዮጵያ ፈቃድ ያለው | በቴሌብር የተረጋገጠ | ግልጽ እና ኦዲት የተደረገ ዕጣ',
-      headline: 'በትንሽ የቲኬት ዋጋ የሕልምዎን መኪና ያሸንፉ',
-      accessibleHeadline: 'በትንሽ የቲኬት ዋጋ የሕልምዎን መኪና ያሸንፉ',
-      headlineBefore: 'በትንሽ የቲኬት ዋጋ',
-      headlineHighlight: 'የሕልምዎን መኪና',
-      headlineAfter: 'ያሸንፉ',
-      subheadline: 'በመላው ኢትዮጵያ በሚካሄዱ ግልጽ እና ሕጋዊ የቅንጦት መኪና ዕጣዎች ይሳተፉ። የዕድል ቁጥርዎን ይምረጡ፣ በቴሌብር በአስተማማኝ ሁኔታ ይክፈሉ፣ እና ከአዲስ አበባ በቀጥታ የሚተላለፈውን ዕጣ ይከታተሉ።',
-      joinNow: 'አሁን ይቀላቀሉ →',
-      watchLiveDraw: 'የቀጥታ ዕጣውን ይመልከቱ'
+      headline: 'ንቁ የመኪና ዕጣዎች',
+      joinNow: 'አሁን ይቀላቀሉ',
+      watchLiveDraw: 'የቀጥታ ዕጣውን ይመልከቱ',
+      membersLabel: 'ጠቅላላ ተሳታፊዎች',
+      carsLabel: 'የቅንጦት መኪኖች ተሸልመዋል',
+      prizeLabel: 'የተሰራጨ ሽልማት',
+      nextDrawLabel: 'ቀጣይ የዕጣ ቀን'
     },
     om: {
-      badge: "Itoophiyaatti Hayyama Kan Qabu | Telebirr'n Kan Mirkanaa'e | Carraa Uummataa Odiitii Ta'e",
-      headline: "Gatii Tikeetii Xiqqaadhaan Konkolaataa Abjuu Keessanii Mo'adhaa",
-      accessibleHeadline: "Gatii Tikeetii Xiqqaadhaan Konkolaataa Abjuu Keessanii Mo'adhaa",
-      headlineBefore: 'Gatii Tikeetii Xiqqaadhaan',
-      headlineHighlight: 'Konkolaataa Abjuu Keessanii',
-      headlineAfter: "Mo'adhaa",
-      subheadline: "Carraa konkolaataa qananii iftoominaa fi seera-qabeessa ta'e guutuu Itoophiyaatti gaggeeffamu irratti hirmaadhaa. Lakkoofsa carraa keessanii filadhaa, karaa Telebirr nageenyaan kaffalaa, akkasumas carraa Finfinnee irraa kallattiin darbu hordofaa.",
-      joinNow: 'Amma Hirmaadhaa →',
-      watchLiveDraw: 'Carraa Kallattii Hordofaa'
+      headline: 'Carraawwan Konkolaataa Hojii Irra Jiran',
+      joinNow: 'Amma Hirmaadhaa',
+      watchLiveDraw: 'Carraa Kallattii Hordofaa',
+      membersLabel: 'Hirmaattota Waliigalaa',
+      carsLabel: 'Konkolaattota Qananii Badhaafaman',
+      prizeLabel: 'Badhaasa Raabsame',
+      nextDrawLabel: 'Guyyaa Carraa Itti Aanu'
     }
   };
 
@@ -138,7 +132,10 @@
       element.textContent = strings[key];
     });
     var headline = document.querySelector('[data-i18n="headline"]');
-    if (headline) headline.setAttribute('aria-label', strings.headline);
+    if (headline) {
+      headline.textContent = strings.headline;
+      headline.setAttribute('aria-label', strings.headline);
+    }
 
     document.querySelectorAll('[data-toggle-lang]').forEach(function (button) {
       button.setAttribute('aria-pressed', button.getAttribute('data-toggle-lang') === selectedLang ? 'true' : 'false');
@@ -489,7 +486,7 @@
         savedEmpty.classList.add('hidden');
         var dt = t.dashboard || {};
         var removeLabel = dt.remove || 'Remove';
-        var joinLabel = lt.joinRaffle || 'Join Raffle';
+        var joinLabel = lt.joinRaffle || 'Buy Ticket';
 
         savedCars.forEach(function (car) {
           var row = document.createElement('div');
@@ -588,7 +585,7 @@
       var matchesFilter = true;
       if (activeFilter === 'under-400') matchesFilter = price < 400;
       else if (activeFilter === 'closing-soon') matchesFilter = ratio >= 0.75;
-      else if (activeFilter === 'flagship') matchesFilter = category === 'Flagship SUV';
+      else if (activeFilter === 'flagship') matchesFilter = category.toLowerCase().indexOf('suv') !== -1;
 
       var show = matchesQ && matchesFilter;
       card.classList.toggle('hidden', !show);
@@ -610,6 +607,9 @@
 
     if (emptyStateEl) emptyStateEl.classList.toggle('hidden', visibleCount > 0);
     gridEl.classList.toggle('hidden', visibleCount === 0);
+    gridEl.classList.toggle('lg:grid-cols-2', visibleCount > 1);
+    gridEl.classList.toggle('lg:max-w-none', visibleCount !== 1);
+    gridEl.classList.toggle('max-w-2xl', visibleCount <= 1);
   }
 
   if (searchInput) searchInput.addEventListener('input', applyLotteryFilterAndSort);

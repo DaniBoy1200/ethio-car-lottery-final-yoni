@@ -73,6 +73,84 @@ class SectionRouteTests(unittest.TestCase):
                 self.assertEqual(page_resp.status_code, 200)
                 self.assertIn(expected_marker, page_resp.body.decode("utf-8"))
 
+    def test_homepage_renders_active_lotteries_without_footer(self):
+        self.db["lotteries"] = [
+            {
+                "id": "future-draw",
+                "name": "Future Car",
+                "status": "active",
+                "operatorEmail": "operator@example.com",
+                "drawDateIso": "2099-12-15T18:00:00+03:00",
+                "drawDateDisplay": "Dec 15, 2099 · 6:00 PM EAT",
+                "ticketPriceEtb": 2000,
+                "trim": "Limited",
+                "category": "Flagship SUV",
+                "image": "/static/images/test-car.jpg",
+                "totalTickets": 500,
+                "ticketsSold": 125,
+                "carModelYear": 2024,
+            },
+            {
+                "id": "later-draw",
+                "name": "Later Car",
+                "status": "active",
+                "operatorEmail": "operator@example.com",
+                "drawDateIso": "2099-12-20T18:00:00+03:00",
+                "drawDateDisplay": "Dec 20, 2099 · 6:00 PM EAT",
+                "ticketPriceEtb": 2000,
+                "trim": "Premium",
+                "category": "SUV",
+                "image": "/static/images/test-car.jpg",
+                "totalTickets": 500,
+                "ticketsSold": 300,
+                "carModelYear": 2024,
+            },
+        ]
+        response = main.customer_home(
+            self._make_request("/", "lang=en"),
+            ethio_car_lottery_lang=None,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        html = response.body.decode("utf-8")
+        self.assertIn("Active Car Lotteries", html)
+        self.assertIn("Future Car", html)
+        self.assertIn("Buy Ticket", html)
+        self.assertIn("2,000 ETB", html)
+        self.assertIn("25.0%", html)
+        self.assertIn("375", html)
+        self.assertIn("Remaining", html)
+        self.assertIn('src="/static/images/test-car.jpg"', html)
+        self.assertIn('id="lottery-cards-grid"', html)
+        self.assertIn('data-open-checkout="future-draw"', html)
+        self.assertEqual(html.count('data-open-checkout="future-draw"'), 1)
+        self.assertNotIn("<footer", html)
+        self.assertNotIn('href="#"', html)
+
+        listing_response = main.customer_section_route(
+            self._make_request("/lotteries", "lang=en"),
+            ethio_car_lottery_lang=None,
+        )
+        self.assertEqual(listing_response.status_code, 200)
+        listing_html = listing_response.body.decode("utf-8")
+        self.assertIn("Future Car", listing_html)
+        self.assertIn("Buy Ticket", listing_html)
+        self.assertIn("Flagship SUV", listing_html)
+        self.assertIn("Closing Soon", listing_html)
+        self.assertIn('id="lottery-filter-tabs"', listing_html)
+        self.assertIn('data-open-checkout="future-draw"', listing_html)
+        self.assertNotIn("<footer", listing_html)
+
+        customer_response = main.customer_section_route(
+            self._make_request("/how-it-works", "lang=en"),
+            ethio_car_lottery_lang=None,
+        )
+        self.assertEqual(customer_response.status_code, 200)
+        customer_html = customer_response.body.decode("utf-8")
+        self.assertIn("How It Works", customer_html)
+        self.assertNotIn("<footer", customer_html)
+        self.assertNotIn('href="#"', customer_html)
+
 
 if __name__ == "__main__":
     unittest.main()
