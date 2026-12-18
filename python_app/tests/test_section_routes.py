@@ -113,17 +113,15 @@ class SectionRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         html = response.body.decode("utf-8")
-        self.assertIn("Active Car Lotteries", html)
-        self.assertIn("Future Car", html)
-        self.assertIn("Buy Ticket", html)
-        self.assertIn("2,000 ETB", html)
-        self.assertIn("25.0%", html)
-        self.assertIn("375", html)
-        self.assertIn("Remaining", html)
-        self.assertIn('src="/static/images/test-car.jpg"', html)
-        self.assertIn('id="lottery-cards-grid"', html)
-        self.assertIn('data-open-checkout="future-draw"', html)
-        self.assertEqual(html.count('data-open-checkout="future-draw"'), 1)
+        self.assertIn("Could you be our next car winner?", html)
+        self.assertIn('data-home-hero', html)
+        self.assertIn('data-toggle-lang="en"', html)
+        self.assertIn('data-open-auth="login"', html)
+        self.assertIn('src="/static/images/car_land_cruiser_2024_1795673879265.jpg"', html)
+        self.assertIn('src="/static/images/car_hyundai_tucson_2024_1795673880237.jpg"', html)
+        self.assertIn('src="/static/images/car_mercedes_gle_2024_1795673880580.jpg"', html)
+        self.assertNotIn('id="lottery-cards-grid"', html)
+        self.assertNotIn('data-open-checkout="future-draw"', html)
         self.assertNotIn("<footer", html)
         self.assertNotIn('href="#"', html)
 
@@ -150,6 +148,57 @@ class SectionRouteTests(unittest.TestCase):
         self.assertIn("How It Works", customer_html)
         self.assertNotIn("<footer", customer_html)
         self.assertNotIn('href="#"', customer_html)
+
+    def test_winners_page_renders_only_real_draw_winners(self):
+        self.db["winners"] = [
+            {
+                "auditRef": "ECL-SEED",
+                "winningTicketId": "TKT-SEED",
+                "participantName": "Seed Winner",
+                "maskedName": "Seed Winner",
+                "ticketNumber": "0001",
+                "drawDate": "Jan 1, 2026",
+                "carWon": "Seed Car",
+                "prizeValueEtb": 1000,
+            }
+        ]
+        response = main.customer_section_route(
+            self._make_request("/winners", "lang=en"),
+            ethio_car_lottery_lang=None,
+        )
+        html = response.body.decode("utf-8")
+        self.assertIn('id="winners-empty"', html)
+        self.assertNotIn("Seed Winner", html)
+        self.assertNotIn("results-history", html)
+        self.assertNotIn("data-customer-result-filter", html)
+
+        self.db["draw_results"] = [
+            {
+                "drawId": "ECL-REAL",
+                "winningTicketId": "TKT-REAL",
+                "outcomeStatus": "REGISTERED_MATCH",
+            }
+        ]
+        self.db["winners"].append(
+            {
+                "auditRef": "ECL-REAL",
+                "winningTicketId": "TKT-REAL",
+                "participantName": "Real Winner",
+                "maskedName": "Real Winner",
+                "ticketNumber": "0042",
+                "drawDate": "Dec 18, 2026",
+                "carWon": "Real Car",
+                "prizeValueEtb": 25000000,
+            }
+        )
+        response = main.customer_section_route(
+            self._make_request("/winners", "lang=en"),
+            ethio_car_lottery_lang=None,
+        )
+        html = response.body.decode("utf-8")
+        self.assertIn("R***** W.", html)
+        self.assertNotIn("Seed Winner", html)
+        self.assertNotIn('id="winners-empty"', html)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ from app.lottery_engine import (
     draw_digit_by_digit_winners,
     generate_three_round_draw,
     generate_ticket_number_digits,
+    get_real_draw_winners,
     select_registered_ticket,
 )
 from app.store import build_members_by_lottery, build_verified_participants, get_lottery_registered_tickets
@@ -101,6 +102,34 @@ class DigitByDigitDrawTests(unittest.TestCase):
         self.assertEqual(db["winners"][1]["prizeValueEtb"], 100000)
         self.assertEqual(db["winners"][2]["prizeValueEtb"], 50000)
         self.assertEqual(lottery["status"], "drawn")
+
+    def test_public_winners_include_only_records_backed_by_real_draw_results(self):
+        db = {
+            "winners": [
+                {
+                    "auditRef": "ECL-REAL",
+                    "winningTicketId": "TKT-REAL",
+                    "participantName": "Real Winner",
+                },
+                {
+                    "auditRef": "ECL-SEED",
+                    "winningTicketId": "TKT-SEED",
+                    "participantName": "Seed Winner",
+                },
+            ],
+            "draw_results": [
+                {
+                    "drawId": "ECL-REAL",
+                    "winningTicketId": "TKT-REAL",
+                    "outcomeStatus": "REGISTERED_MATCH",
+                }
+            ],
+        }
+
+        self.assertEqual(
+            [winner["participantName"] for winner in get_real_draw_winners(db)],
+            ["Real Winner"],
+        )
 
     def test_draw_requires_three_distinct_confirmed_ticket_numbers(self):
         with self.assertRaisesRegex(ValueError, "At least three distinct confirmed tickets"):

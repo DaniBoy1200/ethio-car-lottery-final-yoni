@@ -197,6 +197,30 @@ def get_won_exclusion_sets(db: dict[str, Any]) -> tuple[set[str], set[str]]:
     return won_ticket_ids, won_phone_keys
 
 
+def get_real_draw_winners(db: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return only winner records backed by a completed registered-ticket draw."""
+    matched_ticket_ids_by_draw: dict[str, set[str]] = {}
+    for result in db.get("draw_results", []):
+        if not isinstance(result, dict):
+            continue
+        if str(result.get("outcomeStatus") or "").upper() != "REGISTERED_MATCH":
+            continue
+        draw_id = str(result.get("drawId") or "").strip()
+        ticket_id = str(result.get("winningTicketId") or "").strip()
+        if draw_id and ticket_id:
+            matched_ticket_ids_by_draw.setdefault(draw_id, set()).add(ticket_id)
+
+    real_winners: list[dict[str, Any]] = []
+    for winner in db.get("winners", []):
+        if not isinstance(winner, dict):
+            continue
+        draw_id = str(winner.get("auditRef") or winner.get("drawId") or "").strip()
+        ticket_id = str(winner.get("winningTicketId") or "").strip()
+        if ticket_id and ticket_id in matched_ticket_ids_by_draw.get(draw_id, set()):
+            real_winners.append(winner)
+    return real_winners
+
+
 def get_eligible_registered_tickets(
     db: dict[str, Any],
     lottery_id: str | None = None,

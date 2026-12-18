@@ -87,7 +87,7 @@
   var SAVED_STORAGE_KEY = 'ethio_car_lottery_saved';
   var homeHeroTranslations = {
     en: {
-      headline: 'Active Car Lotteries',
+      headline: 'Could you be our next car winner?',
       joinNow: 'Join Now',
       watchLiveDraw: 'Watch Live Draw',
       membersLabel: 'Total Participants',
@@ -96,7 +96,7 @@
       nextDrawLabel: 'Next Draw Date'
     },
     am: {
-      headline: 'ንቁ የመኪና ዕጣዎች',
+      headline: 'በትንሽ የቲኬት ዋጋ የሕልምዎን መኪና ያሸንፉ',
       joinNow: 'አሁን ይቀላቀሉ',
       watchLiveDraw: 'የቀጥታ ዕጣውን ይመልከቱ',
       membersLabel: 'ጠቅላላ ተሳታፊዎች',
@@ -105,7 +105,7 @@
       nextDrawLabel: 'ቀጣይ የዕጣ ቀን'
     },
     om: {
-      headline: 'Carraawwan Konkolaataa Hojii Irra Jiran',
+      headline: "Gatii Tikeetii Xiqqaadhaan Konkolaataa Abjuu Keessanii Mo'adhaa",
       joinNow: 'Amma Hirmaadhaa',
       watchLiveDraw: 'Carraa Kallattii Hordofaa',
       membersLabel: 'Hirmaattota Waliigalaa',

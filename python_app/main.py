@@ -32,6 +32,7 @@ from starlette.datastructures import UploadFile
 from app.lottery_engine import (
     draw_digit_by_digit_winners,
     get_eligible_registered_tickets,
+    get_real_draw_winners,
     pick_unregistered_combination,
 )
 from app.store import (
@@ -1408,7 +1409,7 @@ def _render_customer_page(
         "taken_ticket_numbers_map": _build_taken_ticket_numbers_map(db),
         "pending_ticket_numbers_map": _build_pending_ticket_numbers_map(db),
         "live_draw_showcase": _build_live_draw_showcase(db),
-        "winners": db["winners"],
+        "winners": get_real_draw_winners(db),
         "audit_logs": db["audit_logs"],
         "prizes": _sanitize_prizes(db.get("prizes", [])),
         "draw_results": db.get("draw_results", []),
@@ -1476,7 +1477,7 @@ def customer_home(
         lang,
         active_section,
         unauthorized,
-        "home.html"
+        "index.html"
         if active_section is None
         else PUBLIC_SECTION_TEMPLATES.get(active_section, "customer.html"),
     )

@@ -1,0 +1,148 @@
+{% extends "partials/customer_shell.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block page_content %}
+{% set is_cust_authed = customer_session and customer_session.authenticated and customer_session.customer %}
+<header class="sticky top-0 z-40 w-full border-b border-white/10 bg-[#080c17]">
+  <div class="mx-auto grid h-[72px] max-w-[1440px] grid-cols-[auto_1fr_auto] items-center gap-6 px-5 sm:px-8 lg:px-12">
+    <a href="/?lang={{ lang }}" class="shrink-0" aria-label="{{ t.brand }}">
+      <img src="/static/images/yoni-car-raffle-logo.png" alt="{{ t.brand }}" class="h-12 w-auto object-contain" />
+    </a>
+
+    <nav class="hidden items-center justify-center gap-8 text-sm font-medium text-zinc-300 lg:flex" aria-label="Primary navigation">
+      <a href="/?lang={{ lang }}" class="text-[#f5b400]">{{ t.nav.home }}</a>
+      <a href="/lotteries?lang={{ lang }}" class="transition-colors hover:text-white">{{ t.nav.lotteries }}</a>
+      <a href="/winners?lang={{ lang }}" class="transition-colors hover:text-white">{{ t.nav.winners }}</a>
+      <a href="/dashboard?lang={{ lang }}" class="transition-colors hover:text-white">{{ t.nav.dashboard }}</a>
+    </nav>
+
+    <div class="hidden items-center gap-3 lg:flex">
+      <div class="inline-flex items-center rounded-full border border-white/15 bg-white/[0.04] p-1" role="group" aria-label="Language">
+        {{ icon('globe', 'h-4 w-4 text-[#f5b400] ml-1 mr-0.5') }}
+        {% for opt in lang_options %}
+        <button
+          type="button"
+          data-toggle-lang="{{ opt.code }}"
+          aria-label="{{ opt.label }}"
+          aria-pressed="{{ 'true' if opt.code == lang else 'false' }}"
+          class="rounded-full px-3 py-1.5 text-xs font-bold transition-colors {{ 'bg-[#f5b400] text-[#080c17]' if opt.code == lang else 'text-zinc-300 hover:text-white' }}"
+        >
+          {{ opt.short }}
+        </button>
+        {% endfor %}
+      </div>
+
+      <button
+        type="button"
+        id="nav-auth-logged-out"
+        data-open-auth="login"
+        class="{{ 'hidden' if is_cust_authed else 'inline-flex' }} items-center justify-center rounded-lg border border-[#f5b400]/70 px-4 py-2.5 text-sm font-semibold text-[#f5b400] transition-colors hover:bg-[#f5b400]/10"
+      >
+        {{ t.nav.loginRegister }}
+      </button>
+
+      <button
+        type="button"
+        data-open-checkout
+        class="inline-flex items-center justify-center rounded-lg bg-[#f5b400] px-5 py-2.5 text-sm font-bold text-[#080c17] transition-colors hover:bg-[#ffc21a]"
+      >
+        {{ t.nav.joinNow }}
+      </button>
+    </div>
+
+    <button
+      type="button"
+      id="mobile-menu-btn"
+      aria-label="Toggle navigation menu"
+      aria-expanded="false"
+      class="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-white/15 text-white lg:hidden"
+    >
+      <span id="mobile-icon-open">{{ icon('menu', 'h-5 w-5') }}</span>
+      <span id="mobile-icon-close" class="hidden">{{ icon('x', 'h-5 w-5') }}</span>
+    </button>
+  </div>
+
+  <div id="mobile-menu-drawer" class="hidden border-t border-white/10 bg-[#080c17] px-5 py-4 lg:hidden">
+    <nav class="grid gap-2 text-sm font-medium text-zinc-200">
+      <a href="/?lang={{ lang }}" class="rounded-lg px-3 py-2.5 text-[#f5b400]">{{ t.nav.home }}</a>
+      <a href="/lotteries?lang={{ lang }}" class="rounded-lg px-3 py-2.5 hover:bg-white/5">{{ t.nav.lotteries }}</a>
+      <a href="/winners?lang={{ lang }}" class="rounded-lg px-3 py-2.5 hover:bg-white/5">{{ t.nav.winners }}</a>
+      <a href="/dashboard?lang={{ lang }}" class="rounded-lg px-3 py-2.5 hover:bg-white/5">{{ t.nav.dashboard }}</a>
+    </nav>
+    <div class="mt-4 flex items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] p-1" role="group" aria-label="Language">
+      {% for opt in lang_options %}
+      <button
+        type="button"
+        data-toggle-lang="{{ opt.code }}"
+        aria-label="{{ opt.label }}"
+        aria-pressed="{{ 'true' if opt.code == lang else 'false' }}"
+        class="rounded-full px-3 py-1.5 text-xs font-bold {{ 'bg-[#f5b400] text-[#080c17]' if opt.code == lang else 'text-zinc-300' }}"
+      >
+        {{ opt.short }}
+      </button>
+      {% endfor %}
+    </div>
+    <div class="mt-4 flex flex-wrap gap-2">
+      <button type="button" data-open-auth="login" class="rounded-lg border border-[#f5b400]/70 px-4 py-2.5 text-sm font-semibold text-[#f5b400]">{{ t.nav.loginRegister }}</button>
+      <button type="button" data-open-checkout class="rounded-lg bg-[#f5b400] px-5 py-2.5 text-sm font-bold text-[#080c17]">{{ t.nav.joinNow }}</button>
+    </div>
+  </div>
+</header>
+
+<section
+  id="top"
+  class="relative overflow-hidden bg-[#080c17] text-white"
+  data-home-hero
+  data-home-language="{{ lang }}"
+  aria-label="{{ t.brand }} home"
+>
+  <div class="absolute inset-0 opacity-40" aria-hidden="true">
+    <div class="absolute left-[10%] top-[18%] h-72 w-72 rounded-full bg-[#f5b400]/10 blur-[110px]"></div>
+  </div>
+
+  <div class="relative mx-auto grid min-h-[calc(100vh-72px)] max-w-[1440px] items-center gap-10 px-5 py-14 sm:px-8 lg:grid-cols-[0.82fr_1.18fr] lg:px-12 lg:py-16">
+    <div class="relative z-10 max-w-xl">
+      <div class="mb-7 inline-flex h-20 w-20 items-center justify-center rounded-full bg-[#f5b400]/10 text-[#f5b400] shadow-[0_0_45px_rgba(245,180,0,0.18)]">
+        {{ icon('crown', 'h-12 w-12') }}
+      </div>
+      <h1
+        class="font-display text-4xl font-bold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-[4.3rem]"
+        data-i18n="headline"
+        aria-label="{{ t.hero.headline }}"
+      >
+        {{ t.hero.headline }}
+      </h1>
+      <div class="mt-9 flex flex-wrap gap-3">
+        <a href="/lotteries?lang={{ lang }}" class="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[#f5b400] px-6 py-3 text-sm font-bold text-[#080c17] transition-colors hover:bg-[#ffc21a]">
+          <span data-i18n="joinNow">{{ t.hero.joinNow }}</span>
+          <span aria-hidden="true">→</span>
+        </a>
+        <a href="/live-draw?lang={{ lang }}" class="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg border border-[#f5b400]/55 bg-[#080c17] px-6 py-3 text-sm font-semibold text-white transition-colors hover:border-[#f5b400] hover:bg-white/[0.04]">
+          <span class="text-[#f5b400]" aria-hidden="true">▷</span>
+          <span data-i18n="watchLiveDraw">{{ t.hero.watchLiveDraw }}</span>
+        </a>
+      </div>
+    </div>
+
+    <div class="grid min-h-[520px] grid-cols-[1.55fr_1fr] gap-3 sm:min-h-[610px]">
+      <div class="overflow-hidden rounded-[22px] border border-white/10 bg-[#111827]">
+        <img
+          src="/static/images/car_land_cruiser_2024_1795673879265.jpg"
+          alt="Black Toyota Land Cruiser"
+          class="h-full w-full object-cover"
+          fetchpriority="high"
+        />
+      </div>
+      <div class="grid grid-rows-2 gap-3">
+        <div class="overflow-hidden rounded-[22px] border border-white/10 bg-[#111827]">
+          <img src="/static/images/car_hyundai_tucson_2024_1795673880237.jpg" alt="Green Hyundai Tucson" class="h-full w-full object-cover" />
+        </div>
+        <div class="overflow-hidden rounded-[22px] border border-white/10 bg-[#111827]">
+          <img src="/static/images/car_mercedes_gle_2024_1795673880580.jpg" alt="Silver Mercedes-Benz SUV" class="h-full w-full object-cover" />
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+{% endblock %}
