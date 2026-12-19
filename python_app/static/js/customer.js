@@ -980,7 +980,7 @@
   }
 
   function getMaxAllowedQty(lottery) {
-    return Math.max(1, Math.min(10, getLotteryRemainingSlots(lottery)));
+    return Math.max(1, getLotteryRemainingSlots(lottery));
   }
 
   function computeGridSoldTicketNumbers(lottery, realPaidSet, pendingSet) {
@@ -1140,10 +1140,6 @@
     if (idx !== -1) {
       checkoutState.selectedTickets.splice(idx, 1);
       renderTicketGridAndSummary();
-      return;
-    }
-    if (checkoutState.selectedTickets.length >= 10) {
-      showCheckoutError(co.maxOrderErr || 'Maximum 10 tickets per order.');
       return;
     }
     var remaining = getLotteryRemainingSlots(checkoutState.lottery);
@@ -2059,7 +2055,7 @@
   document.querySelectorAll('[data-quick-bundle]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       if (!checkoutState.lottery) return;
-      var bundleQty = Math.max(1, Math.min(10, Number(btn.getAttribute('data-quick-bundle') || '1')));
+      var bundleQty = Math.max(1, Number(btn.getAttribute('data-quick-bundle') || '1'));
       checkoutState.targetQty = Math.min(bundleQty, getMaxAllowedQty(checkoutState.lottery));
       checkoutState.selectedTickets = [];
       if (quickPickBtn) quickPickBtn.click();
@@ -2850,16 +2846,6 @@
     showAuthError('', null);
   }
 
-  function formatHoldCountdownText(expiresAtIso, purchasedAtMs) {
-    var targetMs = expiresAtIso ? new Date(expiresAtIso).getTime() : (purchasedAtMs ? Number(purchasedAtMs) + 24 * 60 * 60 * 1000 : NaN);
-    if (!Number.isFinite(targetMs)) return '';
-    var rem = targetMs - Date.now();
-    if (rem <= 0) return ca.expiredBadge || 'Expired';
-    var hrs = Math.floor(rem / 3600000);
-    var mins = Math.floor((rem % 3600000) / 60000);
-    return (ca.expiresInLabel || 'Expires in') + ' ' + hrs + 'h ' + String(mins).padStart(2, '0') + 'm';
-  }
-
   async function markCustomerMessageRead(messageId, markAll) {
     if (!markAll && customerMessagesReadInFlight.has(messageId)) return;
     if (!markAll) customerMessagesReadInFlight.add(messageId);
@@ -3099,16 +3085,9 @@
       dateP.className = 'text-[11px] text-slate-500 dark:text-zinc-400 truncate';
       dateP.textContent = String(item.drawDateDisplay || '');
 
-      var holdText = formatHoldCountdownText(item.expiresAtIso, item.purchasedAtMs);
       left.appendChild(topRow);
       left.appendChild(carP);
       left.appendChild(dateP);
-      if (holdText) {
-        var holdP = document.createElement('p');
-        holdP.className = 'font-mono-tabular text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-1';
-        holdP.textContent = holdText;
-        left.appendChild(holdP);
-      }
 
       var right = document.createElement('div');
       right.className = 'text-right shrink-0 flex flex-col items-end gap-1';

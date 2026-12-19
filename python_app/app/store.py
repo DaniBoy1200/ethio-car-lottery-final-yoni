@@ -10,7 +10,6 @@ from threading import Lock
 from typing import Any
 
 SERVICE_FEE_PER_TICKET_ETB = 0
-PENDING_HOLD_TTL_SECONDS = 24 * 60 * 60
 MAX_PARTICIPANTS_PER_LOTTERY = 2000
 TICKET_GRID_MAX = 2000
 TOTAL_POSSIBLE_COMBINATIONS = 5040
@@ -359,57 +358,8 @@ def append_customer_message(
     return entry
 
 
-def _parse_iso_ms(raw: Any) -> int | None:
-    text = str(raw or "").strip()
-    if not text:
-        return None
-    try:
-        dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
-        return int(dt.timestamp() * 1000)
-    except ValueError:
-        return None
-
-
 def cleanup_expired_pending_orders(db: dict[str, Any], now_ms: int | None = None) -> bool:
-    current_ms = int(now_ms if now_ms is not None else datetime.now(timezone.utc).timestamp() * 1000)
-    ttl_ms = PENDING_HOLD_TTL_SECONDS * 1000
-    changed = False
-    for order in db.get("orders", []):
-        if not is_pending_order(order):
-            continue
-        expires_ms = _parse_iso_ms(order.get("expiresAtIso"))
-        if expires_ms is None:
-            purchased_ms = order.get("purchasedAtMs")
-            if isinstance(purchased_ms, (int, float)) and purchased_ms > 0:
-                expires_ms = int(purchased_ms) + ttl_ms
-            else:
-                order["purchasedAtMs"] = current_ms
-                order["expiresAtIso"] = datetime.fromtimestamp(
-                    (current_ms + ttl_ms) / 1000, tz=timezone.utc
-                ).isoformat()
-                changed = True
-                continue
-        if current_ms >= expires_ms:
-            order["paymentStatus"] = "FAILED"
-            order["status"] = "FAILED"
-            order["rejectionReason"] = "Expired after 24 hours without approval"
-            order["expiredAtIso"] = datetime.fromtimestamp(current_ms / 1000, tz=timezone.utc).isoformat()
-            append_operator_audit_log(
-                db,
-                action="ORDER_EXPIRED",
-                actor_email="system@yonicarekub.com",
-                actor_role="system",
-                lottery_id=order.get("lotteryId"),
-                order_id=order.get("id"),
-                summary=(
-                    f"Order {order.get('id')} for {order.get('participantName', '')} expired "
-                    "after 24h without approval; tickets released."
-                ),
-            )
-            changed = True
-    return changed
+    return False
 
 
 def mask_public_name(full_name: str) -> str:

@@ -41,7 +41,6 @@ from app.store import (
     MAX_PARTICIPANTS_PER_LOTTERY,
     MAX_PICK_DIGIT,
     MIN_PICK_DIGIT,
-    PENDING_HOLD_TTL_SECONDS,
     PRIMARY_ADMIN_EMAIL,
     SERVICE_FEE_PER_TICKET_ETB,
     SHOWROOM_IMAGE_PRESETS,
@@ -2106,7 +2105,7 @@ class OrderCreatePayload(BaseModel):
     lotteryId: str
     participantName: str = Field(..., min_length=2, max_length=120)
     phoneNumber: str = Field(..., min_length=8, max_length=32)
-    ticketNumbers: list[str] = Field(..., min_length=1, max_length=10)
+    ticketNumbers: list[str] = Field(..., min_length=1)
     registrationToken: str | None = Field(default=None, max_length=512)
     otpToken: str | None = Field(default=None, max_length=512)
 
@@ -2187,7 +2186,7 @@ class OfflineCashBookingPayload(BaseModel):
     lotteryId: str
     participantName: str = Field(..., min_length=2, max_length=120)
     phoneNumber: str = Field(..., min_length=8, max_length=32)
-    ticketNumbers: list[str] = Field(..., min_length=1, max_length=10)
+    ticketNumbers: list[str] = Field(..., min_length=1)
     agentCode: str | None = Field(default=None, max_length=64)
     cashReceiptRef: str = Field(default="", max_length=64)
     transactionRef: str | None = Field(default=None, max_length=64)
@@ -3273,8 +3272,8 @@ async def create_ticket_order(
         )
 
         qty = len(raw_tickets)
-        if qty < 1 or qty > 10:
-            raise HTTPException(status_code=400, detail="Select between 1 and 10 ticket numbers.")
+        if qty < 1:
+            raise HTTPException(status_code=400, detail="Select at least 1 ticket number.")
 
         cap = min(int(lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY)), MAX_PARTICIPANTS_PER_LOTTERY)
         grid_total = min(cap, TICKET_GRID_MAX)
@@ -3354,9 +3353,6 @@ async def create_ticket_order(
         ticket_ids = [f"TKT-{order_num}-{idx + 1}" for idx in range(qty)]
         purchased_at = datetime.now().strftime("%b %d, %Y · %H:%M")
         now_ms = int(time.time() * 1000)
-        expires_at_iso = datetime.fromtimestamp(
-            time.time() + PENDING_HOLD_TTL_SECONDS, tz=timezone.utc
-        ).isoformat()
 
         record: dict[str, Any] = {
             "id": order_id,
@@ -3377,7 +3373,6 @@ async def create_ticket_order(
             "transactionRef": normalized_tx_ref,
             "paymentChannel": payment_channel,
             "purchasedAtMs": now_ms,
-            "expiresAtIso": expires_at_iso,
             "checkoutUrl": _build_telebirr_checkout_url(order_id, prepay_id, lang),
             "sandboxMode": _is_telebirr_sandbox_effective(),
             "purchasedAt": purchased_at,
