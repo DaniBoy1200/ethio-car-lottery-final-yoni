@@ -3180,7 +3180,15 @@ async def create_ticket_order(
         sender_account = str(form.get("senderAccountNumber") or "").strip()[:80]
         raw_channel = str(form.get("paymentChannel") or "Telebirr").strip()
         payment_channel = "CBE" if raw_channel == "CBE" else "Telebirr"
-        normalized_tx_ref = normalize_transaction_ref(form.get("transactionRef") or form.get("telebirrRef") or "")
+        raw_tx_ref = (
+            form.get("transaction_reference")
+            or form.get("reference_id")
+            or form.get("tx_ref")
+            or form.get("transactionRef")
+            or form.get("telebirrRef")
+            or ""
+        )
+        normalized_tx_ref = normalize_transaction_ref(raw_tx_ref)
         agent_code = re.sub(r"[^A-Za-z0-9_\-]", "", str(form.get("agentCode") or "").strip())[:64]
         uploaded = form.get("paymentReceipt")
         if uploaded is not None and hasattr(uploaded, "read"):
@@ -3214,7 +3222,15 @@ async def create_ticket_order(
         sender_account = str(body.get("senderAccountNumber") or "").strip()[:80]
         raw_channel = str(body.get("paymentChannel") or "Telebirr").strip()
         payment_channel = "CBE" if raw_channel == "CBE" else "Telebirr"
-        normalized_tx_ref = normalize_transaction_ref(body.get("transactionRef") or body.get("telebirrRef") or "")
+        raw_tx_ref = (
+            body.get("transaction_reference")
+            or body.get("reference_id")
+            or body.get("tx_ref")
+            or body.get("transactionRef")
+            or body.get("telebirrRef")
+            or ""
+        )
+        normalized_tx_ref = normalize_transaction_ref(raw_tx_ref)
         agent_code = re.sub(r"[^A-Za-z0-9_\-]", "", str(body.get("agentCode") or "").strip())[:64]
 
     if normalized_tx_ref and not re.fullmatch(r"[A-Z0-9_\-./]{3,64}", normalized_tx_ref):

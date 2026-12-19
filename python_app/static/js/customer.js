@@ -797,7 +797,7 @@
     confirmed: document.getElementById('checkout-step-confirmed'),
   };
 
-  var GRID_PAGE_SIZE = TICKET_GRID_MAX;
+  var GRID_PAGE_SIZE = 400;
   var MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
   function formatFileSize(bytes) {
@@ -887,6 +887,7 @@
     exactSearch: '',
     digitSuffix: 'all',
     gridPage: 1,
+    rangeStart: 1,
     showTicketPicker: true,
     holdSeconds: 600,
     holdInterval: null,
@@ -1157,7 +1158,7 @@
   function renderTicketGrid(catalog) {
     var gridContainer = document.getElementById('ticket-grid-container');
     var gridEmptyEl = document.getElementById('ticket-grid-empty');
-    var rangeBarEl = document.getElementById('ticket-range-bar');
+    var rangeTabsEl = document.getElementById('ticket-range-tabs');
     var pageInfoEl = document.getElementById('grid-page-info');
     var prevBtn = document.getElementById('grid-prev-btn');
     var nextBtn = document.getElementById('grid-next-btn');
@@ -1181,6 +1182,13 @@
       return true;
     });
 
+    if (!exactClean) {
+      var rangeEnd = checkoutState.rangeStart + GRID_PAGE_SIZE - 1;
+      filtered = filtered.filter(function (item) {
+        return item.index >= checkoutState.rangeStart && item.index <= rangeEnd;
+      });
+    }
+
     if (gridEmptyEl) {
       var hasMatches = filtered.length > 0;
       gridEmptyEl.classList.toggle('hidden', hasMatches);
@@ -1190,60 +1198,33 @@
       }
     }
 
-    var totalPages = Math.max(1, Math.ceil(filtered.length / GRID_PAGE_SIZE));
-    if (checkoutState.gridPage > totalPages) checkoutState.gridPage = totalPages;
-    if (checkoutState.gridPage < 1) checkoutState.gridPage = 1;
+    var paged = filtered;
 
-    var start = (checkoutState.gridPage - 1) * GRID_PAGE_SIZE;
-    var paged = filtered.slice(start, start + GRID_PAGE_SIZE);
-
-    if (rangeBarEl) {
-      while (rangeBarEl.firstChild) {
-        rangeBarEl.removeChild(rangeBarEl.firstChild);
+    if (rangeTabsEl) {
+      while (rangeTabsEl.firstChild) {
+        rangeTabsEl.removeChild(rangeTabsEl.firstChild);
       }
-      if (catalog.length > GRID_PAGE_SIZE) {
-        rangeBarEl.classList.remove('hidden');
-        var rangeLabel = document.createElement('span');
-        rangeLabel.className = 'text-[11px] font-medium text-slate-500 dark:text-zinc-400 mr-1';
-        rangeLabel.textContent = (co.ticketRangeLabel || 'Range') + ':';
-        rangeBarEl.appendChild(rangeLabel);
-
-        var numChunks = Math.ceil(Math.min(catalog.length, TICKET_GRID_MAX) / 400);
-        var firstShownIdx = paged.length > 0 ? paged[0].index : 1;
-        for (var r = 0; r < numChunks; r++) {
-          (function (chunkIdx) {
-            var rStart = chunkIdx * 400 + 1;
-            var rEnd = Math.min(catalog.length, (chunkIdx + 1) * 400);
-            var isActive = firstShownIdx >= rStart && firstShownIdx <= rEnd;
-            var rBtn = document.createElement('button');
-            rBtn.type = 'button';
-            rBtn.className =
-              'rounded-md border px-2 py-1 font-mono-tabular text-[11px] font-semibold transition-colors cursor-pointer ' +
-              (isActive
-                ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                : 'border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] text-slate-600 dark:text-zinc-400 hover:border-emerald-500 hover:text-slate-900 dark:hover:text-white');
-            rBtn.textContent = formatTicketNumber3(rStart) + '–' + formatTicketNumber3(rEnd);
-            rBtn.addEventListener('click', function () {
-              var targetIdx = -1;
-              for (var k = 0; k < filtered.length; k++) {
-                if (filtered[k].index >= rStart) {
-                  targetIdx = k;
-                  break;
-                }
-              }
-              if (targetIdx >= 0) {
-                checkoutState.gridPage = Math.floor(targetIdx / GRID_PAGE_SIZE) + 1;
-              } else {
-                checkoutState.gridFilter = 'all';
-                checkoutState.gridPage = Math.floor((rStart - 1) / GRID_PAGE_SIZE) + 1;
-              }
-              renderTicketGridAndSummary();
-            });
-            rangeBarEl.appendChild(rBtn);
-          })(r);
-        }
-      } else {
-        rangeBarEl.classList.add('hidden');
+      var rangeCount = Math.ceil(catalog.length / GRID_PAGE_SIZE);
+      for (var rangeIndex = 0; rangeIndex < rangeCount; rangeIndex++) {
+        (function (idx) {
+          var rangeStart = idx * GRID_PAGE_SIZE + 1;
+          var rangeEnd = Math.min(catalog.length, (idx + 1) * GRID_PAGE_SIZE);
+          var isActive = checkoutState.rangeStart === rangeStart;
+          var rangeButton = document.createElement('button');
+          rangeButton.type = 'button';
+          rangeButton.className =
+            'shrink-0 rounded-full border px-3 py-1.5 font-mono-tabular text-[11px] font-semibold transition-colors cursor-pointer ' +
+            (isActive
+              ? 'border-[#facc15] bg-[#facc15] text-[#18181b]'
+              : 'border-[#3f3f46] bg-[#18181b] text-zinc-300 hover:border-[#facc15] hover:text-[#facc15]');
+          rangeButton.textContent = formatTicketNumber3(rangeStart) + ' - ' + formatTicketNumber3(rangeEnd);
+          rangeButton.addEventListener('click', function () {
+            checkoutState.rangeStart = rangeStart;
+            checkoutState.gridPage = 1;
+            renderTicketGridAndSummary();
+          });
+          rangeTabsEl.appendChild(rangeButton);
+        })(rangeIndex);
       }
     }
 
@@ -1299,23 +1280,9 @@
       gridContainer.appendChild(btn);
     });
 
-    if (pageInfoEl) {
-      var sliceSuffix =
-        paged.length > 0
-          ? ' · ' + paged[0].ticketNumber + '–' + paged[paged.length - 1].ticketNumber
-          : '';
-      pageInfoEl.textContent =
-        (co.pageLabel || 'Page') +
-        ' ' +
-        checkoutState.gridPage +
-        ' ' +
-        (co.ofLabel || 'of') +
-        ' ' +
-        totalPages +
-        sliceSuffix;
-    }
-    if (prevBtn) prevBtn.disabled = checkoutState.gridPage <= 1;
-    if (nextBtn) nextBtn.disabled = checkoutState.gridPage >= totalPages;
+    if (pageInfoEl) pageInfoEl.textContent = '';
+    if (prevBtn) prevBtn.disabled = true;
+    if (nextBtn) nextBtn.disabled = true;
 
     return filtered;
   }
@@ -1685,6 +1652,7 @@
     checkoutState.exactSearch = '';
     checkoutState.digitSuffix = 'all';
     checkoutState.gridPage = 1;
+    checkoutState.rangeStart = 1;
     checkoutState.showTicketPicker = true;
     checkoutState.holdSeconds = 600;
     checkoutState.registrationToken = '';
@@ -1865,6 +1833,7 @@
         checkoutState.selectedTickets = [];
         checkoutState.targetQty = 1;
         checkoutState.gridPage = 1;
+        checkoutState.rangeStart = 1;
         checkoutState.showTicketPicker = true;
         updateHeaderSubtitle();
         refreshLotteryAvailability(found.id);
@@ -1971,6 +1940,8 @@
         }
         if (foundIdx >= 0) {
           checkoutState.gridPage = Math.floor(foundIdx / GRID_PAGE_SIZE) + 1;
+          checkoutState.rangeStart =
+            Math.floor((filteredView[foundIdx].index - 1) / GRID_PAGE_SIZE) * GRID_PAGE_SIZE + 1;
         }
       }
       renderTicketGridAndSummary();
@@ -2438,7 +2409,6 @@
       fd.append('ticketIndexNumbers', JSON.stringify(ticketIndices));
       fd.append('senderAccountNumber', (senderAccountInput ? senderAccountInput.value : checkoutState.senderAccountNumber || '').trim());
       fd.append('paymentChannel', checkoutState.paymentChannel || 'Telebirr');
-      fd.append('transactionRef', '');
       fd.append('agentCode', (checkoutState.agentCode || '').trim().toUpperCase());
       fd.append('registrationToken', checkoutState.registrationToken || '');
       fd.append('lang', lang);

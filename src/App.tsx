@@ -944,7 +944,16 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String(err.code)
+          : '';
+      const msg =
+        code === 'auth/unauthorized-domain'
+          ? `Google sign-in is blocked for this domain (${window.location.hostname}). Add "${window.location.hostname}" to Firebase Console → Authentication → Settings → Authorized domains.`
+          : err instanceof Error
+            ? err.message
+            : 'Google Sign-In failed.';
       setSignInError(msg);
     } finally {
       setSigningIn(false);

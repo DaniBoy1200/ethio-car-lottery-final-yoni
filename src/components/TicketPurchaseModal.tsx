@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,20 +7,15 @@ import {
   Building2,
   Check,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Copy,
   Dices,
   Image as ImageIcon,
   Loader2,
   Lock,
-  Minus,
-  Plus,
   Search,
   ShieldCheck,
   Smartphone,
-  Ticket,
   Trash2,
   Upload,
   X,
@@ -83,8 +78,8 @@ const DEFAULT_RECEIVING_ACCOUNTS: ReceivingAccounts = {
 };
 
 type FlowStep = 'details' | 'payment' | 'confirmed';
-type GridFilter = 'all' | 'available';
-const GRID_PAGE_SIZE = 40;
+const TICKET_PAGE_SIZE = 400;
+const TICKET_SECTION_SIZES = [134, 133, 133] as const;
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 const ALLOWED_RECEIPT_TYPES = new Set(['image/png', 'image/jpeg']);
 const COMMON_COUNTRIES = [
@@ -99,6 +94,78 @@ const COMMON_COUNTRIES = [
   'Qatar',
   'South Africa',
 ];
+
+type TicketCellStatus = 'available' | 'selected' | 'pending' | 'sold';
+
+interface TicketCellProps {
+  ticketNumber: string;
+  combination: string;
+  status: TicketCellStatus;
+  statusTag: string;
+  pendingError: string;
+  soldError: string;
+  highlighted: boolean;
+  onToggle: (item: { combination: string; status: TicketCellStatus }) => void;
+  setCellRef: (ticketNumber: string, node: HTMLButtonElement | null) => void;
+}
+
+const TicketCell = React.memo(function TicketCell({
+  ticketNumber,
+  combination,
+  status,
+  statusTag,
+  pendingError,
+  soldError,
+  highlighted,
+  onToggle,
+  setCellRef,
+}: TicketCellProps) {
+  const isSelected = status === 'selected';
+  const isPending = status === 'pending';
+  const isSold = status === 'sold';
+  const isBlocked = isPending || isSold;
+  const tileClasses = isSelected
+    ? 'border-amber-400 bg-amber-400 text-zinc-950 shadow-sm cursor-pointer'
+    : isPending
+      ? 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 opacity-85 cursor-not-allowed'
+      : isSold
+        ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 opacity-75 cursor-not-allowed'
+        : 'border-emerald-500/60 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 hover:border-emerald-400 hover:bg-emerald-500/25 cursor-pointer';
+
+  return (
+    <button
+      ref={(node) => setCellRef(ticketNumber, node)}
+      type="button"
+      data-ticket-number={ticketNumber}
+      disabled={isBlocked}
+      aria-disabled={isBlocked}
+      aria-pressed={isSelected}
+      onClick={() => onToggle({ combination, status })}
+      title={
+        isPending
+          ? pendingError
+          : isSold
+            ? soldError
+            : `#${ticketNumber}`
+      }
+      className={`min-h-[40px] w-full min-w-0 rounded-lg border px-1 py-2 text-center transition-colors flex items-center justify-center gap-1 ${tileClasses} ${
+        highlighted ? 'ring-2 ring-amber-300 ring-offset-2 ring-offset-[#090B0E]' : ''
+      }`}
+    >
+      <span className={`font-mono-tabular text-xs sm:text-sm font-bold ${isSold ? 'line-through' : ''}`}>
+        {ticketNumber}
+      </span>
+      {isSelected ? (
+        <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+      ) : isPending ? (
+        <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+      ) : isSold ? (
+        <Ban className="h-3 w-3 shrink-0" aria-hidden="true" />
+      ) : null}
+      <span className="sr-only">{statusTag}</span>
+    </button>
+  );
+});
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -150,10 +217,11 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
 
   const [selectedTickets, setSelectedTickets] = useState<string[]>([]);
   const [targetQty, setTargetQty] = useState<number>(1);
-  const [gridFilter, setGridFilter] = useState<GridFilter>('all');
   const [ticketSearchInput, setTicketSearchInput] = useState<string>('');
-  const [endingDigitFilter, setEndingDigitFilter] = useState<string>('');
-  const [gridPage, setGridPage] = useState<number>(1);
+  const [activePage, setActivePage] = useState<number>(1);
+  const [activeSection, setActiveSection] = useState<number>(0);
+  const [searchMessage, setSearchMessage] = useState<string>('');
+  const [highlightedTicket, setHighlightedTicket] = useState<string>('');
   const [showTicketPicker, setShowTicketPicker] = useState<boolean>(true);
   const [remoteAvailability, setRemoteAvailability] = useState<{
     lotteryId: string;
@@ -181,6 +249,10 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
   );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const ticketScrollRef = useRef<HTMLDivElement | null>(null);
+  const sectionRefs = useRef<Array<HTMLElement | null>>([]);
+  const ticketRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const highlightTimerRef = useRef<number | null>(null);
   const t = TRANSLATIONS[lang].checkout;
   const speakGuide = (step: 'choose' | 'pay' | 'member') => {
     if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
@@ -264,10 +336,11 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
       setConfirmedRecord(null);
       setSelectedTickets([]);
       setTargetQty(1);
-      setGridFilter('all');
       setTicketSearchInput('');
-      setEndingDigitFilter('');
-      setGridPage(1);
+      setActivePage(1);
+      setActiveSection(0);
+      setSearchMessage('');
+      setHighlightedTicket('');
       setShowTicketPicker(true);
       setPaymentChannel('Telebirr');
       setTransactionRef('');
@@ -283,6 +356,15 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
     }
     prevIsOpenRef.current = isOpen;
   }, [isOpen, customerSession?.id, defaultAgentCode, lottery, onRequireAuth]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!receiptFile) {
@@ -331,33 +413,40 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
   useEffect(() => {
     if (!isOpen || !lottery?.id) return;
     let cancelled = false;
-    fetch(`/api/lotteries/${encodeURIComponent(lottery.id)}/availability`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data && data.lotteryId === lottery.id) {
-          setRemoteAvailability({
-            lotteryId: String(data.lotteryId),
-            ticketsSold: Number(data.ticketsSold ?? lottery.ticketsSold),
-            takenCombinations: Array.isArray(data.takenCombinations)
-              ? data.takenCombinations
-              : [],
-            pendingCombinations: Array.isArray(data.pendingCombinations)
-              ? data.pendingCombinations
-              : [],
-            takenTicketNumbers: Array.isArray(data.takenTicketNumbers)
-              ? data.takenTicketNumbers
-              : [],
-            pendingTicketNumbers: Array.isArray(data.pendingTicketNumbers)
-              ? data.pendingTicketNumbers
-              : [],
-          });
-        }
-      })
-      .catch(() => {});
+    const loadAvailability = () => {
+      fetch(
+        `/api/lotteries/${encodeURIComponent(lottery.id)}/availability?page=${activePage}`
+      )
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (!cancelled && data && data.lotteryId === lottery.id) {
+            setRemoteAvailability({
+              lotteryId: String(data.lotteryId),
+              ticketsSold: Number(data.ticketsSold ?? lottery.ticketsSold),
+              takenCombinations: Array.isArray(data.takenCombinations)
+                ? data.takenCombinations
+                : [],
+              pendingCombinations: Array.isArray(data.pendingCombinations)
+                ? data.pendingCombinations
+                : [],
+              takenTicketNumbers: Array.isArray(data.takenTicketNumbers)
+                ? data.takenTicketNumbers
+                : [],
+              pendingTicketNumbers: Array.isArray(data.pendingTicketNumbers)
+                ? data.pendingTicketNumbers
+                : [],
+            });
+          }
+        })
+        .catch(() => {});
+    };
+    loadAvailability();
+    const timer = window.setInterval(loadAvailability, 10000);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
-  }, [isOpen, lottery?.id, lottery?.ticketsSold]);
+  }, [isOpen, lottery?.id, lottery?.ticketsSold, activePage]);
 
   useEffect(() => {
     if (!isOpen || step === 'confirmed') return;
@@ -401,33 +490,40 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
     return map;
   }, [ticketCatalog]);
 
-  const filteredGridItems = useMemo(() => {
-    const searchClean = ticketSearchInput.trim();
-    const suffixClean = endingDigitFilter.trim();
-    return ticketCatalog.filter((item) => {
-      if (
-        gridFilter === 'available' &&
-        item.status !== 'available' &&
-        item.status !== 'selected'
-      ) {
-        return false;
-      }
-      if (searchClean && !item.ticketNumber.includes(searchClean)) {
-        return false;
-      }
-      if (suffixClean && !item.ticketNumber.endsWith(suffixClean)) {
-        return false;
-      }
-      return true;
+  const activePageStart = (activePage - 1) * TICKET_PAGE_SIZE + 1;
+  const activePageEnd = Math.min(
+    ticketCatalog.length,
+    activePage * TICKET_PAGE_SIZE
+  );
+  const activePageItems = useMemo(
+    () =>
+      ticketCatalog.filter(
+        (item) => item.index >= activePageStart && item.index <= activePageEnd
+      ),
+    [ticketCatalog, activePageStart, activePageEnd]
+  );
+  const activePageSections = useMemo(() => {
+    let cursor = activePageStart;
+    return TICKET_SECTION_SIZES.map((size, sectionIndex) => {
+      const start = cursor;
+      const end = Math.min(activePageEnd, cursor + size - 1);
+      cursor = end + 1;
+      return {
+        sectionIndex,
+        start,
+        end,
+        items: activePageItems.filter(
+          (item) => item.index >= start && item.index <= end
+        ),
+      };
     });
-  }, [ticketCatalog, gridFilter, ticketSearchInput, endingDigitFilter]);
+  }, [activePageStart, activePageEnd, activePageItems]);
 
-  const totalGridPages = Math.max(1, Math.ceil(filteredGridItems.length / GRID_PAGE_SIZE));
-  const safeGridPage = Math.min(gridPage, totalGridPages);
-  const pagedGridItems = useMemo(() => {
-    const start = (safeGridPage - 1) * GRID_PAGE_SIZE;
-    return filteredGridItems.slice(start, start + GRID_PAGE_SIZE);
-  }, [filteredGridItems, safeGridPage]);
+  const searchItems = useMemo(() => {
+    const query = ticketSearchInput.trim();
+    if (!query) return [];
+    return ticketCatalog.filter((item) => item.ticketNumber.includes(query));
+  }, [ticketCatalog, ticketSearchInput]);
 
   if (!isOpen || !effectiveLottery || !customerSession) return null;
 
@@ -439,7 +535,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
     0,
     effectiveParticipantCap - effectiveLottery.ticketsSold
   );
-  const maxAllowedQty = Math.max(1, Math.min(10, remainingParticipantSlots));
+  const maxAllowedQty = Math.max(1, remainingParticipantSlots);
   const qty = selectedTickets.length;
   const subtotal = qty * effectiveLottery.ticketPriceEtb;
   const perTicketFee = getLotteryServiceFee(effectiveLottery);
@@ -509,22 +605,9 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
     }
   };
 
-  const handleAdjustQty = (delta: number) => {
-    setErrorMsg('');
-    if (remainingParticipantSlots <= 0) {
-      setErrorMsg(t.capReachedErr);
-      return;
-    }
-    const nextQty = Math.max(1, Math.min(maxAllowedQty, targetQty + delta));
-    setTargetQty(nextQty);
-    if (selectedTickets.length > nextQty) {
-      setSelectedTickets((prev) => prev.slice(0, nextQty));
-    }
-  };
-
-  const handleToggleGridTicket = (item: {
+  const handleToggleGridTicket = useCallback((item: {
     combination: string;
-    status: 'available' | 'selected' | 'pending' | 'sold';
+    status: TicketCellStatus;
   }) => {
     if (item.status === 'pending') {
       setErrorMsg(t.pendingTicketErr);
@@ -539,10 +622,6 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
       setSelectedTickets((prev) => prev.filter((c) => c !== item.combination));
       return;
     }
-    if (selectedTickets.length >= 10) {
-      setErrorMsg(t.maxOrderErr);
-      return;
-    }
     if (selectedTickets.length + 1 > remainingParticipantSlots) {
       setErrorMsg(t.capReachedErr);
       return;
@@ -552,7 +631,88 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
     if (nextLen > targetQty) {
       setTargetQty(nextLen);
     }
+  }, [selectedTickets, remainingParticipantSlots, targetQty, t]);
+
+  const setTicketCellRef = useCallback(
+    (ticketNumber: string, node: HTMLButtonElement | null) => {
+      ticketRefs.current[ticketNumber] = node;
+    },
+    []
+  );
+
+  const jumpToTicketNumber = useCallback((ticketNumber: string) => {
+    const number = Number(ticketNumber);
+    const page = Math.ceil(number / TICKET_PAGE_SIZE);
+    const pageStart = (page - 1) * TICKET_PAGE_SIZE + 1;
+    const sectionIndex =
+      number <= pageStart + TICKET_SECTION_SIZES[0] - 1
+        ? 0
+        : number <= pageStart + TICKET_SECTION_SIZES[0] + TICKET_SECTION_SIZES[1] - 1
+          ? 1
+          : 2;
+    setActivePage(page);
+    setActiveSection(sectionIndex);
+    setHighlightedTicket(ticketNumber);
+    if (highlightTimerRef.current) {
+      window.clearTimeout(highlightTimerRef.current);
+    }
+    highlightTimerRef.current = window.setTimeout(() => {
+      sectionRefs.current[sectionIndex]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+      ticketRefs.current[ticketNumber]?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+      highlightTimerRef.current = window.setTimeout(
+        () => setHighlightedTicket(''),
+        1400
+      );
+    }, 80);
+  }, []);
+
+  const handleTicketSearchChange = (value: string) => {
+    const digits = value.replace(/[^0-9]/g, '').slice(0, 4);
+    setTicketSearchInput(digits);
+    if (!digits) {
+      setSearchMessage('');
+      return;
+    }
+    const number = Number(digits);
+    if (!Number.isInteger(number) || number < 1 || number > TICKET_GRID_MAX) {
+      setSearchMessage(
+        `Ticket number must be between 0001 and ${formatTicketNumber3(TICKET_GRID_MAX)}.`
+      );
+      return;
+    }
+    setSearchMessage('');
   };
+
+  useEffect(() => {
+    if (!isOpen || step !== 'details' || !ticketScrollRef.current) return;
+    const root = ticketScrollRef.current;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (visible) {
+          const index = Number((visible.target as HTMLElement).dataset.sectionIndex);
+          if (Number.isInteger(index)) setActiveSection(index);
+        }
+      },
+      {
+        root,
+        rootMargin: '-10% 0px -65% 0px',
+        threshold: [0.15, 0.35, 0.65],
+      }
+    );
+    sectionRefs.current.forEach((node) => {
+      if (node) observer.observe(node);
+    });
+    return () => observer.disconnect();
+  }, [isOpen, step, activePage]);
 
   const handleQuickPick = (overrideCount?: number) => {
     setErrorMsg('');
@@ -597,21 +757,8 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
 
     const firstChosenCombo = chosen[0] || nextSelected[0];
     if (firstChosenCombo) {
-      const idxInFiltered = filteredGridItems.findIndex(
-        (item) => item.combination === firstChosenCombo
-      );
-      if (idxInFiltered >= 0) {
-        setGridPage(Math.floor(idxInFiltered / GRID_PAGE_SIZE) + 1);
-      }
-      window.setTimeout(() => {
-        const luckyButton = document.querySelector(
-          `[data-ticket-number="${firstChosenCombo.replace(/^#/, '')}"]`
-        ) as HTMLElement | null;
-        if (luckyButton) {
-          luckyButton.classList.add('ring-4', 'ring-amber-400', 'ring-offset-2');
-          luckyButton.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-      }, 80);
+      const ticketNumber = ticketNumberByCombo.get(firstChosenCombo);
+      if (ticketNumber) jumpToTicketNumber(ticketNumber);
     }
   };
 
@@ -783,12 +930,12 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-labelledby="purchase-modal-title"
     >
-      <div className="relative w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] shadow-2xl overflow-hidden my-auto">
+      <div className="relative flex h-[100dvh] max-h-[100dvh] w-full max-w-2xl flex-col overflow-hidden bg-white dark:bg-[#11151B] shadow-2xl sm:h-[calc(100dvh-2rem)] sm:rounded-2xl sm:border sm:border-slate-200 sm:dark:border-zinc-800">
         <div className="h-[3px] w-full bg-gradient-to-r from-emerald-600 via-amber-500 to-red-600" />
 
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 px-6 py-4">
@@ -852,7 +999,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
           </div>
         </div>
 
-        <div className="p-6 max-h-[76vh] overflow-y-auto space-y-5">
+        <div className="flex-1 min-h-0 overflow-hidden p-4 sm:p-6">
           {step === 'details' && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-3.5">
               <div className="text-xs text-slate-600 dark:text-zinc-400">
@@ -886,9 +1033,9 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
           )}
 
           {step === 'details' && (
-            <form onSubmit={handleContinueFromStep1} className="space-y-5">
+            <form onSubmit={handleContinueFromStep1} className="flex h-full min-h-0 flex-col gap-4">
               {/* Step 1 Summary Card */}
-              <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-3">
+              <div className="shrink-0 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
@@ -996,323 +1143,199 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                 </div>
               </div>
 
-              {/* Inline Ticket Number Picker (0001–2000) */}
+              {/* Choose Your Numbers: 6 pages, 3 sections per page */}
               {(showTicketPicker || qty === 0) && (
-                <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-4">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center justify-between sm:justify-start gap-2.5">
-                      <span className="text-xs font-medium text-slate-700 dark:text-zinc-300">
-                        {t.quantityLabel}
-                      </span>
-                      <div className="inline-flex items-center rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustQty(-1)}
-                          disabled={targetQty <= 1}
-                          aria-label={t.decreaseQty}
-                          className="flex h-11 w-11 items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer"
-                        >
-                          <Minus className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                        <span
-                          data-testid="ticket-qty-value"
-                          className="min-w-[2.5rem] text-center font-mono-tabular text-sm font-bold text-slate-900 dark:text-white"
-                        >
-                          {targetQty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleAdjustQty(1)}
-                          disabled={targetQty >= maxAllowedQty}
-                          aria-label={t.increaseQty}
-                          className="flex h-11 w-11 items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 transition-colors cursor-pointer"
-                        >
-                          <Plus className="h-4 w-4" aria-hidden="true" />
-                        </button>
+                <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-3 sm:p-4">
+                  <div className="shrink-0 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                          Choose Your Numbers
+                        </h3>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+                          Select {targetQty} number{targetQty === 1 ? '' : 's'} ({qty}/{targetQty} selected)
+                        </p>
                       </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => handleQuickPick()}
-                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 min-h-[44px] px-4 py-2 text-xs sm:text-sm font-semibold text-white transition-colors cursor-pointer whitespace-nowrap"
+                        aria-label="Randomly pick an available ticket"
+                        className="flex h-10 w-10 items-center justify-center rounded-full border border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300"
                       >
                         <Dices className="h-4 w-4" aria-hidden="true" />
-                        <span>
-                          Pick a Lucky Number for Me
-                        </span>
                       </button>
-
-                      <div className="inline-flex rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] p-0.5 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setGridFilter('all');
-                            setGridPage(1);
-                          }}
-                          className={`rounded-md px-2.5 py-2 font-medium transition-colors cursor-pointer ${
-                            gridFilter === 'all'
-                              ? 'bg-slate-900 text-white dark:bg-zinc-800 dark:text-white'
-                              : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          {t.filterAllTickets}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setGridFilter('available');
-                            setGridPage(1);
-                          }}
-                          className={`rounded-md px-2.5 py-2 font-medium transition-colors cursor-pointer ${
-                            gridFilter === 'available'
-                              ? 'bg-emerald-600 text-white'
-                              : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          {t.filterAvailableOnly}
-                        </button>
-                      </div>
                     </div>
-                  </div>
 
-                  {/* Quick-Pick Bundle Buttons + Exact Number / Ending-Digit Filter */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 mr-1">
-                        {t.quickBundleLabel}:
-                      </span>
-                      {[
-                        { count: 1, label: t.bundle1 },
-                        { count: 3, label: t.bundle3 },
-                        { count: 5, label: t.bundle5 },
-                        { count: 10, label: t.bundle10 },
-                      ].map((b) => (
+                    <div
+                      className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]"
+                      aria-label="Ticket grid legend"
+                    >
+                      <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm bg-emerald-500" /><span>{t.legendAvailable}</span></div>
+                      <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm bg-amber-400" /><span>{t.legendSelected}</span></div>
+                      <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-amber-500/60 bg-amber-500/15" /><span>{t.legendPending}</span></div>
+                      <div className="flex items-center gap-2"><span className="h-3 w-3 rounded-sm border border-rose-500/50 bg-rose-500/15" /><span>{t.legendSold}</span></div>
+                    </div>
+
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" aria-hidden="true" />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={ticketSearchInput}
+                        onChange={(e) => handleTicketSearchChange(e.target.value)}
+                        placeholder="Search ticket number (e.g. 0425 or 1999)..."
+                        aria-label="Search ticket number"
+                        className="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] py-2.5 pl-10 pr-10 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+                      />
+                      {ticketSearchInput && (
                         <button
-                          key={b.count}
                           type="button"
-                          disabled={remainingParticipantSlots < b.count}
-                          onClick={() => handleQuickPick(b.count)}
-                          className="rounded-md border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-600 hover:text-white disabled:opacity-40 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer"
+                          onClick={() => {
+                            setTicketSearchInput('');
+                            setSearchMessage('');
+                          }}
+                          aria-label="Clear ticket search"
+                          className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 rounded-full text-lg text-slate-400 hover:text-slate-900 dark:hover:text-white"
                         >
-                          {b.label}
+                          ×
+                        </button>
+                      )}
+                    </div>
+                    {searchMessage && (
+                      <p role="status" className="text-xs text-amber-600 dark:text-amber-300">
+                        {searchMessage}
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-3 gap-2" aria-label="Ticket pages">
+                      {Array.from({ length: Math.ceil(TICKET_GRID_MAX / TICKET_PAGE_SIZE) }, (_, idx) => {
+                        const page = idx + 1;
+                        const start = (page - 1) * TICKET_PAGE_SIZE + 1;
+                        const end = Math.min(TICKET_GRID_MAX, page * TICKET_PAGE_SIZE);
+                        return (
+                          <button
+                            key={page}
+                            type="button"
+                            onClick={() => {
+                              setActivePage(page);
+                              setActiveSection(0);
+                              ticketScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                            }}
+                            className={`rounded-md border px-2 py-2 font-mono-tabular text-[11px] font-semibold ${
+                              activePage === page
+                                ? 'border-[#FACC15] bg-[#FACC15] text-[#18181b]'
+                                : 'border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400'
+                            }`}
+                          >
+                            {formatTicketNumber3(start)}–{formatTicketNumber3(end)}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2" aria-label="Ticket sections">
+                      {activePageSections.map((section) => (
+                        <button
+                          key={section.sectionIndex}
+                          type="button"
+                          onClick={() => {
+                            setActiveSection(section.sectionIndex);
+                            sectionRefs.current[section.sectionIndex]?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }}
+                          className={`rounded-md border px-2 py-1.5 font-mono-tabular text-[11px] font-semibold ${
+                            activeSection === section.sectionIndex
+                              ? 'border-amber-500 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : 'border-slate-200 dark:border-zinc-700 text-slate-600 dark:text-zinc-400'
+                          }`}
+                        >
+                          {formatTicketNumber3(section.start)}–{formatTicketNumber3(section.end)}
                         </button>
                       ))}
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="relative">
-                        <Search
-                          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400 dark:text-zinc-500"
-                          aria-hidden="true"
-                        />
-                        <input
-                          type="text"
-                          value={ticketSearchInput}
-                          onChange={(e) => {
-                            setTicketSearchInput(e.target.value.replace(/[^0-9]/g, '').slice(0, 4));
-                            setGridPage(1);
-                          }}
-                          placeholder={t.digitFilterPlaceholder}
-                          aria-label={t.digitFilterLabel}
-                          className="w-36 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] pl-8 pr-2 py-1.5 font-mono-tabular text-xs text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
-                        />
-                      </div>
-                      <select
-                        value={endingDigitFilter}
-                        onChange={(e) => {
-                          setEndingDigitFilter(e.target.value);
-                          setGridPage(1);
-                        }}
-                        aria-label={t.digitFilterLabel}
-                        className="rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-2.5 py-1.5 text-xs text-slate-800 dark:text-zinc-200 focus:border-emerald-500 focus:outline-none cursor-pointer"
-                      >
-                        <option value="">{t.suffixFilterAll}</option>
-                        {['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
-                          <option key={d} value={d}>
-                            {t.suffixEndingIn} {d}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
                   </div>
 
-                  {/* 4-State Ticket Status Legend */}
                   <div
-                    className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-2.5 text-xs"
-                    aria-label="Ticket grid legend"
+                    ref={ticketScrollRef}
+                    className="mt-3 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1"
                   >
-                    <div className="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-300">
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-emerald-500/60 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
-                        <Ticket className="h-3 w-3" aria-hidden="true" />
-                      </span>
-                      <span>{t.legendAvailable}</span>
-                    </div>
-                    <div className="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-300">
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-amber-500 bg-amber-400 text-zinc-950">
-                        <Check className="h-3 w-3" aria-hidden="true" />
-                      </span>
-                      <span>{t.legendSelected}</span>
-                    </div>
-                    <div className="flex items-center gap-2 font-medium text-amber-700 dark:text-amber-300">
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-amber-500/60 bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                        <Clock className="h-3 w-3" aria-hidden="true" />
-                      </span>
-                      <span>{t.legendPending}</span>
-                    </div>
-                    <div className="flex items-center gap-2 font-medium text-rose-700 dark:text-rose-300">
-                      <span className="inline-flex h-5 w-5 items-center justify-center rounded border border-rose-500/50 bg-rose-500/15 text-rose-600 dark:text-rose-400">
-                        <Ban className="h-3 w-3" aria-hidden="true" />
-                      </span>
-                      <span>{t.legendSold}</span>
-                    </div>
-                  </div>
-
-                  {/* 400-Ticket Range Quick Navigation (0001–2000) */}
-                  {ticketCatalog.length > GRID_PAGE_SIZE && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 mr-1">
-                        {t.ticketRangeLabel}:
-                      </span>
-                      {Array.from(
-                        { length: Math.ceil(Math.min(ticketCatalog.length, TICKET_GRID_MAX) / 400) },
-                        (_, idx) => {
-                          const rStart = idx * 400 + 1;
-                          const rEnd = Math.min(ticketCatalog.length, (idx + 1) * 400);
-                          const firstShown = pagedGridItems[0]?.index ?? 1;
-                          const isActive = firstShown >= rStart && firstShown <= rEnd;
+                    {ticketSearchInput ? (
+                      <div className="grid grid-cols-5 gap-2">
+                        {searchItems.map((item) => {
+                          const statusTag =
+                            item.status === 'selected'
+                              ? t.statusSelectedTag
+                              : item.status === 'pending'
+                                ? t.statusPendingTag
+                                : item.status === 'sold'
+                                  ? t.statusSoldTag
+                                  : t.statusAvailableTag;
                           return (
-                            <button
-                              key={rStart}
-                              type="button"
-                              onClick={() => {
-                                const targetIdx = filteredGridItems.findIndex(
-                                  (it) => it.index >= rStart
-                                );
-                                if (targetIdx >= 0) {
-                                  setGridPage(Math.floor(targetIdx / GRID_PAGE_SIZE) + 1);
-                                } else {
-                                  setGridFilter('all');
-                                  setGridPage(Math.floor((rStart - 1) / GRID_PAGE_SIZE) + 1);
-                                }
-                              }}
-                              className={`rounded-md border px-2 py-1 font-mono-tabular text-[11px] font-semibold transition-colors cursor-pointer ${
-                                isActive
-                                  ? 'border-emerald-500 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                  : 'border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] text-slate-600 dark:text-zinc-400 hover:border-emerald-500 hover:text-slate-900 dark:hover:text-white'
-                              }`}
-                            >
-                              {formatTicketNumber3(rStart)}–{formatTicketNumber3(rEnd)}
-                            </button>
+                            <TicketCell
+                              key={item.ticketNumber}
+                              ticketNumber={item.ticketNumber}
+                              combination={item.combination}
+                              status={item.status}
+                              statusTag={statusTag}
+                              pendingError={t.pendingTicketErr}
+                              soldError={t.soldTicketErr}
+                              highlighted={highlightedTicket === item.ticketNumber}
+                              onToggle={handleToggleGridTicket}
+                              setCellRef={setTicketCellRef}
+                            />
                           );
-                        }
-                      )}
-                    </div>
-                  )}
-
-                  {/* Interactive Numbered Ticket Grid (0001–2000) */}
-                  {pagedGridItems.length === 0 ? (
-                    <div className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-6 text-center text-xs text-slate-500 dark:text-zinc-400">
-                      {t.noTicketsMatchFilter}
-                    </div>
-                  ) : (
-                  <div className="grid grid-cols-5 md:grid-cols-8 xl:grid-cols-12 gap-2.5 max-h-56 overflow-y-auto pr-1">
-                    {pagedGridItems.map((item) => {
-                      const isSelected = item.status === 'selected';
-                      const isPending = item.status === 'pending';
-                      const isSold = item.status === 'sold';
-                      const isBlocked = isPending || isSold;
-
-                      const tileClasses = isSelected
-                        ? 'border-amber-400 bg-amber-400 text-zinc-950 shadow-sm cursor-pointer'
-                        : isPending
-                        ? 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 opacity-85 cursor-not-allowed'
-                        : isSold
-                        ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 opacity-75 cursor-not-allowed'
-                        : 'border-emerald-500/60 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 hover:border-emerald-400 hover:bg-emerald-500/25 cursor-pointer';
-
-                      const statusTag = isSelected
-                        ? t.statusSelectedTag
-                        : isPending
-                        ? t.statusPendingTag
-                        : isSold
-                        ? t.statusSoldTag
-                        : t.statusAvailableTag;
-
-                      return (
-                        <button
-                          key={item.ticketNumber}
-                          type="button"
-                          data-ticket-number={item.ticketNumber}
-                          disabled={isBlocked}
-                          aria-disabled={isBlocked}
-                          aria-pressed={isSelected}
-                          onClick={() => handleToggleGridTicket(item)}
-                          title={
-                            isPending
-                              ? t.pendingTicketErr
-                              : isSold
-                              ? t.soldTicketErr
-                              : `#${item.ticketNumber}`
-                          }
-                          className={`min-h-[52px] rounded-lg border px-2.5 py-2 text-left transition-colors flex items-center justify-between gap-1.5 ${tileClasses}`}
-                        >
-                          <span
-                            className={`font-mono-tabular text-sm font-bold ${
-                              isSold ? 'line-through' : ''
-                            }`}
-                          >
-                            {item.ticketNumber}
+                        })}
+                      </div>
+                    ) : activePageSections.map((section) => (
+                      <section
+                        key={section.sectionIndex}
+                        ref={(node) => {
+                          sectionRefs.current[section.sectionIndex] = node;
+                        }}
+                        data-section-index={section.sectionIndex}
+                        className="pb-4"
+                      >
+                        <div className="sticky top-0 z-10 -mx-1 mb-2 rounded-md border border-slate-200 dark:border-zinc-800 bg-slate-50/95 dark:bg-[#090B0E]/95 px-2 py-2 backdrop-blur-sm">
+                          <span className="font-mono-tabular text-xs font-semibold text-slate-700 dark:text-zinc-300">
+                            {formatTicketNumber3(section.start)}–{formatTicketNumber3(section.end)}
                           </span>
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide shrink-0">
-                            {isSelected ? (
-                              <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            ) : isPending ? (
-                              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            ) : isSold ? (
-                              <Ban className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            ) : null}
-                            <span>{statusTag}</span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  )}
-
-                  {/* Pagination Bar */}
-                  <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-                    <button
-                      type="button"
-                      disabled={safeGridPage <= 1}
-                      onClick={() => setGridPage((p) => Math.max(1, p - 1))}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-3 py-1.5 font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
-                    >
-                      <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>{t.prevPage}</span>
-                    </button>
-                    <span className="font-mono-tabular text-slate-600 dark:text-zinc-400">
-                      {t.pageLabel} {safeGridPage} {t.ofLabel} {totalGridPages}
-                      {pagedGridItems.length > 0
-                        ? ` · ${pagedGridItems[0].ticketNumber}–${pagedGridItems[pagedGridItems.length - 1].ticketNumber}`
-                        : ''}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={safeGridPage >= totalGridPages}
-                      onClick={() => setGridPage((p) => Math.min(totalGridPages, p + 1))}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-3 py-1.5 font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800 disabled:opacity-40 cursor-pointer"
-                    >
-                      <span>{t.nextPage}</span>
-                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
+                        </div>
+                        <div className="grid grid-cols-5 gap-2">
+                          {section.items.map((item) => {
+                            const statusTag =
+                              item.status === 'selected'
+                                ? t.statusSelectedTag
+                                : item.status === 'pending'
+                                  ? t.statusPendingTag
+                                  : item.status === 'sold'
+                                    ? t.statusSoldTag
+                                    : t.statusAvailableTag;
+                            return (
+                              <TicketCell
+                                key={item.ticketNumber}
+                                ticketNumber={item.ticketNumber}
+                                combination={item.combination}
+                                status={item.status}
+                                statusTag={statusTag}
+                                pendingError={t.pendingTicketErr}
+                                soldError={t.soldTicketErr}
+                                highlighted={highlightedTicket === item.ticketNumber}
+                                onToggle={handleToggleGridTicket}
+                                setCellRef={setTicketCellRef}
+                              />
+                            );
+                          })}
+                        </div>
+                      </section>
+                    ))}
                   </div>
                 </div>
               )}
 
               {/* Buyer Details Fields */}
-              <div className="space-y-4">
+              <div className="shrink-0 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
@@ -1431,23 +1454,33 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                 </div>
               </div>
 
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 min-h-[48px] px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer"
+              <div
+                className="sticky bottom-0 z-20 shrink-0 border-t border-slate-200 bg-white/95 px-1 pt-3 backdrop-blur-sm dark:border-zinc-800 dark:bg-[#11151B]/95"
+                style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
               >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                    <span>{t.registering}</span>
-                  </>
-                ) : (
-                  <>
-                    <span>{t.continueNextBtn}</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </>
-                )}
-              </button>
+                <div className="flex items-center gap-3">
+                  <span className="shrink-0 font-mono-tabular text-xs font-semibold text-slate-600 dark:text-zinc-300">
+                    {qty} selected
+                  </span>
+                  <button
+                    type="submit"
+                    disabled={isLoading}
+                    className="flex-1 inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 min-h-[48px] px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  >
+                    {isLoading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                        <span>{t.registering}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>{t.continueNextBtn}</span>
+                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
             </form>
           )}
 

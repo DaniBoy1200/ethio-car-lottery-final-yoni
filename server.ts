@@ -29,8 +29,8 @@ const RECEIPT_FILENAME_RE = /^receipt-[a-f0-9-]+\.(png|jpg|jpeg)$/i;
 const SERVICE_FEE_PER_TICKET_ETB = 0;
 const DEFAULT_LOTTERY_TERMS =
   'Participation is limited to eligible members, and only tickets with payments confirmed by the operator are included in the draw. Telebirr and bank transfer payments remain pending until the receipt or reference is verified; unconfirmed, duplicate, or rejected payments are not eligible. Each ticket has a number from 0001 to 2000, and winners are selected through the published transparent random draw from confirmed tickets. Draw records are retained for audit. Winners are contacted using their registered details and must complete identity and eligibility verification before handover. Vehicle or prize handover and ownership transfer are arranged with the winner after verification.';
-const MAX_PARTICIPANTS_PER_LOTTERY = 2000;
-const TICKET_GRID_MAX = 2000;
+const MAX_PARTICIPANTS_PER_LOTTERY = 2400;
+const TICKET_GRID_MAX = 2400;
 const MIN_PICK_DIGIT = 0;
 const MAX_PICK_DIGIT = 9;
 const PRIMARY_ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'danielaklilu35@gmail.com')
@@ -5410,6 +5410,22 @@ async function startServer() {
     const gridTotal = Math.min(cap, TICKET_GRID_MAX);
     const sold = lottery.ticketsSold || 0;
     const pendingNums = getPendingTicketNumbersServer(state, lottery.id);
+    const requestedPage = Number(req.query.page || 1);
+    const activePage =
+      Number.isInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 6
+        ? requestedPage
+        : 1;
+    const pageStart = (activePage - 1) * 400 + 1;
+    const pageEnd = activePage * 400;
+    const filterPageNumbers = (values: Iterable<string>) =>
+      Array.from(values)
+        .filter((raw) => {
+          const parsed = parseTicketNumber001To2000Server(raw);
+          if (!parsed) return false;
+          const number = Number(parsed);
+          return number >= pageStart && number <= pageEnd;
+        })
+        .sort();
     res.json({
       lotteryId: lottery.id,
       totalTickets: cap,
@@ -5423,8 +5439,8 @@ async function startServer() {
       inspectionLocation: lottery.inspectionLocation || lottery.location,
       takenCombinations: Array.from(getTakenCombinations(state, lottery.id)).sort(),
       pendingCombinations: Array.from(getPendingCombinations(state, lottery.id)).sort(),
-      takenTicketNumbers: Array.from(getTakenTicketNumbersServer(state, lottery.id)).sort(),
-      pendingTicketNumbers: Array.from(pendingNums).sort(),
+      takenTicketNumbers: filterPageNumbers(getTakenTicketNumbersServer(state, lottery.id)),
+      pendingTicketNumbers: filterPageNumbers(pendingNums),
     });
   });
 

@@ -8,8 +8,14 @@ export const PRIMARY_ADMIN_EMAIL = 'danielaklilu35@gmail.com';
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+export const configuredAuthDomain = firebaseConfig.authDomain;
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+if (import.meta.env.DEV) {
+  console.log('[Firebase Auth] window.location.hostname:', window.location.hostname);
+  console.log('[Firebase Auth] configured authDomain:', configuredAuthDomain);
+}
 
 export enum OperationType {
   CREATE = 'create',

@@ -97,6 +97,8 @@
               <button type="button" id="ticket-search-clear" aria-label="Clear ticket search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full text-lg leading-none text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer">×</button>
             </div>
 
+            <div id="ticket-range-tabs" class="flex gap-2 overflow-x-auto pb-1" aria-label="Ticket number ranges"></div>
+
             <div id="ticket-grid-empty" class="hidden min-h-[52px] items-center justify-center rounded-[8px] border border-[#3f3f46] bg-[#18181b] p-4 text-center text-sm text-zinc-400">
               {{ t.checkout.noTicketsMatchFilter }}
             </div>
@@ -142,13 +144,15 @@
             </div>
           </div>
 
-          <button type="submit" id="step1-continue-btn" class="w-full inline-flex items-center justify-center rounded-[9999px] bg-[#10b981] hover:bg-emerald-500 disabled:opacity-60 min-h-[48px] px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer">
-            <span id="step1-continue-label">Done</span>
-          </button>
+          <div class="sticky bottom-0 z-20 -mx-6 -mb-6 bg-white/95 px-6 pb-4 pt-3 backdrop-blur-sm dark:bg-[#11151B]/95">
+            <button type="submit" id="step1-continue-btn" class="w-full inline-flex items-center justify-center rounded-[9999px] bg-[#10b981] hover:bg-emerald-500 disabled:opacity-60 min-h-[48px] px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer">
+              <span id="step1-continue-label">Done</span>
+            </button>
+          </div>
         </form>
 
         {# Step 2 of 3: Payment Receiving Cards & Proof of Payment Upload #}
-        <form id="payment-proof-form" class="hidden space-y-5">
+        <form id="payment-proof-form" class="hidden space-y-5" novalidate>
           <div class="flex items-start gap-3">
             <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
               {{ icon('building-2', 'h-5 w-5') }}
@@ -460,5 +464,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js"></script>
 <script src="/static/js/live_draw.js"></script>
 <script src="/static/js/qr_ticket_card.js"></script>
-<script src="/static/js/customer.js?v=8"></script>
+<script src="/static/js/customer.js?v=9"></script>
 {% endblock %}
