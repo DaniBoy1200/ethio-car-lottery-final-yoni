@@ -1344,6 +1344,7 @@ def _render_customer_page(
     active_section: str | None,
     unauthorized: bool,
     template_name: str,
+    lottery_detail: dict[str, Any] | None = None,
 ):
     db = store.get_all()
     if cleanup_expired_pending_orders(db):
@@ -1399,6 +1400,7 @@ def _render_customer_page(
         "active_section": active_section,
         "unauthorized": unauthorized,
         "lotteries": active_lotteries,
+        "lottery_detail": lottery_detail,
         "registered_members_count": registered_members_count,
         "cars_awarded_count": 2,
         "total_prize_value_etb": 1_000_000,
@@ -1506,6 +1508,36 @@ def customer_section_route(
         section,
         False,
         template_name,
+    )
+
+
+@app.get("/lotteries/{lottery_id}")
+def customer_lottery_detail_route(
+    lottery_id: str,
+    request: Request,
+    ethio_car_lottery_lang: str | None = Cookie(default=None),
+):
+    lang = _resolve_lang(request, ethio_car_lottery_lang)
+    db = store.get_all()
+    lottery = next(
+        (
+            item
+            for item in db.get("lotteries", [])
+            if item.get("id") == lottery_id
+            and (item.get("status") or "active") == "active"
+            and _is_customer_visible_lottery(item)
+        ),
+        None,
+    )
+    if lottery is None:
+        return RedirectResponse(url=f"/lotteries?lang={lang}", status_code=302)
+    return _render_customer_page(
+        request,
+        lang,
+        None,
+        False,
+        "lottery_detail.html",
+        lottery_detail=lottery,
     )
 
 

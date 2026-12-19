@@ -58,7 +58,8 @@
   }
   var visibleLotteryIds = new Set(lotteries.map(function (lottery) { return lottery.id; }));
   var lotteryCardsGrid = document.getElementById('lottery-cards-grid');
-  if (lotteryCardsGrid) {
+  var isLotteryListing = boot.activeSection === 'lotteries';
+  if (isLotteryListing && lotteryCardsGrid) {
     lotteryCardsGrid.querySelectorAll('.lottery-card').forEach(function (card) {
       if (!visibleLotteryIds.has(card.getAttribute('data-lottery-id'))) card.remove();
     });
@@ -562,7 +563,7 @@
   var searchInput = document.getElementById('lottery-search-input');
   var sortSelect = document.getElementById('lottery-sort-select');
   var filterBtns = document.querySelectorAll('[data-lottery-filter]');
-  var gridEl = document.getElementById('lottery-cards-grid');
+  var gridEl = isLotteryListing ? document.getElementById('lottery-cards-grid') : null;
   var emptyStateEl = document.getElementById('lottery-empty-state');
   var resetFiltersBtn = document.getElementById('reset-lottery-filters-btn');
   var activeFilter = 'all';

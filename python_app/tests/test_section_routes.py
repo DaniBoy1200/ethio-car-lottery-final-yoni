@@ -40,7 +40,7 @@ class SectionRouteTests(unittest.TestCase):
             }
         )
 
-    def test_all_section_routes_redirect_and_render(self):
+    def test_all_section_routes_render(self):
         expected_sections = {
             "/lotteries": ("lotteries", 'id="lotteries"'),
             "/how-it-works": ("how-it-works", 'id="how-it-works"'),
@@ -55,25 +55,14 @@ class SectionRouteTests(unittest.TestCase):
 
         for path, (expected_section, expected_marker) in expected_sections.items():
             with self.subTest(path=path):
-                redirect_resp = main.customer_section_route(
+                page_resp = main.customer_section_route(
                     self._make_request(path, "lang=am&ref=AGENT1"),
-                    ethio_car_lottery_lang=None,
-                )
-                self.assertEqual(redirect_resp.status_code, 302)
-                location = redirect_resp.headers["location"]
-                self.assertIn(f"section={expected_section}", location)
-                self.assertIn("lang=am", location)
-                self.assertIn("ref=AGENT1", location)
-
-                _, qs = location.split("?", 1)
-                page_resp = main.customer_home(
-                    self._make_request("/", qs),
                     ethio_car_lottery_lang=None,
                 )
                 self.assertEqual(page_resp.status_code, 200)
                 self.assertIn(expected_marker, page_resp.body.decode("utf-8"))
 
-    def test_homepage_renders_active_lotteries_without_footer(self):
+    def test_homepage_renders_hero_stats_and_footer_without_lotteries(self):
         self.db["lotteries"] = [
             {
                 "id": "future-draw",
@@ -117,12 +106,10 @@ class SectionRouteTests(unittest.TestCase):
         self.assertIn('data-home-hero', html)
         self.assertIn('data-toggle-lang="en"', html)
         self.assertIn('data-open-auth="login"', html)
-        self.assertIn('src="/static/images/car_land_cruiser_2024_1795673879265.jpg"', html)
-        self.assertIn('src="/static/images/car_hyundai_tucson_2024_1795673880237.jpg"', html)
-        self.assertIn('src="/static/images/car_mercedes_gle_2024_1795673880580.jpg"', html)
+        self.assertIn('src="/static/images/hero_luxury_land_cruiser_1795673878564.jpg"', html)
         self.assertNotIn('id="lottery-cards-grid"', html)
         self.assertNotIn('data-open-checkout="future-draw"', html)
-        self.assertNotIn("<footer", html)
+        self.assertIn("<footer", html)
         self.assertNotIn('href="#"', html)
 
         listing_response = main.customer_section_route(
@@ -137,7 +124,7 @@ class SectionRouteTests(unittest.TestCase):
         self.assertIn("Closing Soon", listing_html)
         self.assertIn('id="lottery-filter-tabs"', listing_html)
         self.assertIn('data-open-checkout="future-draw"', listing_html)
-        self.assertNotIn("<footer", listing_html)
+        self.assertIn("<footer", listing_html)
 
         customer_response = main.customer_section_route(
             self._make_request("/how-it-works", "lang=en"),
@@ -146,8 +133,40 @@ class SectionRouteTests(unittest.TestCase):
         self.assertEqual(customer_response.status_code, 200)
         customer_html = customer_response.body.decode("utf-8")
         self.assertIn("How It Works", customer_html)
-        self.assertNotIn("<footer", customer_html)
+        self.assertIn("<footer", customer_html)
         self.assertNotIn('href="#"', customer_html)
+
+    def test_lottery_detail_route_renders_real_lottery(self):
+        self.db["lotteries"] = [
+            {
+                "id": "detail-car",
+                "name": "Detail Car",
+                "status": "active",
+                "operatorEmail": "operator@example.com",
+                "drawDateIso": "2099-12-15T18:00:00+03:00",
+                "drawDateDisplay": "Dec 15, 2099 · 6:00 PM EAT",
+                "ticketPriceEtb": 2000,
+                "trim": "Luxury SUV",
+                "category": "SUV",
+                "image": "/static/images/test-car.jpg",
+                "totalTickets": 500,
+                "ticketsSold": 125,
+                "marketValueEtb": 10_000_000,
+                "marketValueDisplay": "10,000,000 ETB",
+                "specs": "Premium interior and all-wheel drive.",
+                "terms": "Verified draw terms.",
+            }
+        ]
+        response = main.customer_lottery_detail_route(
+            "detail-car",
+            self._make_request("/lotteries/detail-car", "lang=en"),
+            ethio_car_lottery_lang=None,
+        )
+        self.assertEqual(response.status_code, 200)
+        html = response.body.decode("utf-8")
+        self.assertIn("Detail Car", html)
+        self.assertIn("Premium interior and all-wheel drive.", html)
+        self.assertIn('data-open-checkout="detail-car"', html)
 
     def test_winners_page_renders_only_real_draw_winners(self):
         self.db["winners"] = [
