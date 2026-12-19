@@ -370,17 +370,10 @@ TRANSLATIONS: dict[str, dict] = {
             "validationErr": "Please complete all required fields (name, valid phone, email, and message).",
             "emailErr": "Please enter a valid email address.",
         },
-        "footer": {
-            "description": (
-                "Ethiopia’s transparent digital vehicle raffle platform. Every draw is conducted publicly "
-                "in Addis Ababa under independent audit supervision with secure Telebirr checkout."
-            ),
-            "platformCol": "Platform",
-            "about": "About & How It Works",
-            "activeLotteries": "Active Car Lotteries",
-            "recentWinners": "Recent Winners",
-            "faq": "FAQ",
-            "legalCol": "Legal & Compliance",
+        "footer": 
+        
+        {
+           
             "privacy": "Privacy Policy",
             "terms": "Terms & Conditions",
             "rules": "Transparent Draw Rules",

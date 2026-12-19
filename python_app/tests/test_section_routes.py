@@ -109,7 +109,7 @@ class SectionRouteTests(unittest.TestCase):
         self.assertIn('src="/static/images/hero_luxury_land_cruiser_1795673878564.jpg"', html)
         self.assertNotIn('id="lottery-cards-grid"', html)
         self.assertNotIn('data-open-checkout="future-draw"', html)
-        self.assertIn("<footer", html)
+        self.assertNotIn("<footer", html)
         self.assertNotIn('href="#"', html)
 
         listing_response = main.customer_section_route(
@@ -124,7 +124,7 @@ class SectionRouteTests(unittest.TestCase):
         self.assertIn("Closing Soon", listing_html)
         self.assertIn('id="lottery-filter-tabs"', listing_html)
         self.assertIn('data-open-checkout="future-draw"', listing_html)
-        self.assertIn("<footer", listing_html)
+        self.assertNotIn("<footer", listing_html)
 
         customer_response = main.customer_section_route(
             self._make_request("/how-it-works", "lang=en"),
@@ -133,7 +133,7 @@ class SectionRouteTests(unittest.TestCase):
         self.assertEqual(customer_response.status_code, 200)
         customer_html = customer_response.body.decode("utf-8")
         self.assertIn("How It Works", customer_html)
-        self.assertIn("<footer", customer_html)
+        self.assertNotIn("<footer", customer_html)
         self.assertNotIn('href="#"', customer_html)
 
     def test_lottery_detail_route_renders_real_lottery(self):
