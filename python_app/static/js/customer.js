@@ -1280,11 +1280,11 @@
         : '#' + item.ticketNumber;
       btn.setAttribute('data-ticket-number', item.ticketNumber);
       btn.className =
-        'relative min-h-[52px] rounded-[8px] border px-2.5 py-2 text-center transition-colors flex items-center justify-center ' +
+        'relative w-full min-w-0 min-h-[52px] rounded-[8px] border px-0.5 py-2 text-center transition-colors flex items-center justify-center ' +
         tileClasses;
 
       var numSpan = document.createElement('span');
-      numSpan.className = 'font-mono-tabular text-base font-bold';
+      numSpan.className = 'font-mono-tabular text-xs sm:text-sm font-bold';
       numSpan.textContent = item.ticketNumber;
       btn.appendChild(numSpan);
 

@@ -453,7 +453,7 @@ html[lang="am"] .customer-hero p {
 }
 
 #ticket-grid-container {
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -465,6 +465,12 @@ html[lang="am"] .customer-hero p {
 #ticket-grid-container > button,
 #offline-ticket-grid > button {
   min-height: 52px;
+}
+
+@media (min-width: 640px) {
+  #ticket-grid-container {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
 }
 
 #live-draw-val-0,
