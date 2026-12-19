@@ -1,0 +1,62 @@
+{% extends "partials/customer_shell.html" %}
+{% from "partials/icons.html" import icon %}
+
+{% block page_content %}
+<section class="bg-[#050914] text-white">
+  <div class="mx-auto max-w-[1440px] px-5 py-10 sm:px-8 lg:px-12 lg:py-16">
+    <a href="/lotteries?lang={{ lang }}" class="inline-flex items-center gap-2 text-sm font-semibold text-zinc-300 hover:text-[#f5b400]">
+      {{ icon('arrow-left', 'h-4 w-4') }}
+      {{ t.lotteries.title }}
+    </a>
+
+    <div class="mt-8 grid gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:items-start">
+      <div class="overflow-hidden rounded-[28px] border border-[#f5b400]/25 bg-[#111827] shadow-[0_24px_70px_rgba(0,0,0,0.45)]">
+        <img src="{{ lottery_detail.image }}" alt="{{ lottery_detail.name }}" class="h-full max-h-[620px] w-full object-cover" />
+      </div>
+
+      <div class="rounded-[28px] border border-white/10 bg-[#0b1222] p-6 sm:p-8">
+        <p class="text-xs font-bold uppercase tracking-[0.22em] text-[#f5b400]">{{ lottery_detail.category }}</p>
+        <h1 class="mt-3 font-display text-3xl font-bold sm:text-4xl">
+          {{ lottery_detail.name }}{% if lottery_detail.carModelYear %} · {{ lottery_detail.carModelYear }}{% endif %}
+        </h1>
+        <p class="mt-3 text-sm leading-7 text-zinc-300">{{ lottery_detail.trim }}</p>
+
+        <div class="mt-8 grid grid-cols-2 gap-4">
+          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+            <p class="text-xs text-zinc-400">{{ t.lotteries.ticketPrice }}</p>
+            <p class="mt-2 font-mono-tabular text-xl font-bold text-[#f5b400]">{{ format_currency(lottery_detail.ticketPriceEtb) }}</p>
+          </div>
+          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+            <p class="text-xs text-zinc-400">{{ t.lotteries.remaining }}</p>
+            <p class="mt-2 font-mono-tabular text-xl font-bold text-white">{{ "{:,}".format([0, lottery_detail.totalTickets - lottery_detail.ticketsSold]|max) }}</p>
+          </div>
+          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+            <p class="text-xs text-zinc-400">{{ t.lotteries.countdown }}</p>
+            <p class="mt-2 text-sm font-semibold text-white">{{ lottery_detail.drawDateDisplay }}</p>
+          </div>
+          <div class="rounded-xl border border-white/10 bg-white/[0.03] p-4">
+            <p class="text-xs text-zinc-400">{{ t.lotteries.marketValue }}</p>
+            <p class="mt-2 font-mono-tabular text-sm font-semibold text-white">{{ lottery_detail.marketValueDisplay or format_currency(lottery_detail.marketValueEtb) }}</p>
+          </div>
+        </div>
+
+        <button type="button" data-open-checkout="{{ lottery_detail.id }}" class="mt-8 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#f5b400] px-6 py-3 text-sm font-bold text-[#080c17] shadow-[0_10px_35px_rgba(245,180,0,0.28)] hover:bg-[#ffc21a]">
+          {{ t.lotteries.joinRaffle }}
+          {{ icon('arrow-right', 'h-4 w-4') }}
+        </button>
+      </div>
+    </div>
+
+    <div class="mt-10 grid gap-6 lg:grid-cols-2">
+      <div class="rounded-[24px] border border-white/10 bg-[#0b1222] p-6 sm:p-8">
+        <h2 class="font-display text-xl font-bold">{{ t.lotteries.subtitle }}</h2>
+        <p class="mt-4 text-sm leading-7 text-zinc-300">{{ lottery_detail.specs or lottery_detail.trim }}</p>
+      </div>
+      <div class="rounded-[24px] border border-white/10 bg-[#0b1222] p-6 sm:p-8">
+        <h2 class="font-display text-xl font-bold">{{ t.rules.title }}</h2>
+        <p class="mt-4 text-sm leading-7 text-zinc-300">{{ lottery_detail.terms or t.footer.disclaimerBody }}</p>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
