@@ -796,7 +796,7 @@
     confirmed: document.getElementById('checkout-step-confirmed'),
   };
 
-  var GRID_PAGE_SIZE = 40;
+  var GRID_PAGE_SIZE = TICKET_GRID_MAX;
   var MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
   function formatFileSize(bytes) {
@@ -909,8 +909,6 @@
   var step1PhoneInput = document.getElementById('ethio-phone');
   var step1CountryInput = document.getElementById('checkout-country');
   var senderAccountInput = document.getElementById('sender-account-input');
-  var txRefInput = document.getElementById('checkout-tx-ref');
-  var agentCodeInput = document.getElementById('checkout-agent-code');
   var channelButtons = document.querySelectorAll('[data-payment-channel]');
 
   function syncPaymentChannelUI() {
@@ -950,21 +948,6 @@
   if (senderAccountInput) {
     senderAccountInput.addEventListener('input', function () {
       checkoutState.senderAccountNumber = senderAccountInput.value.trim();
-    });
-  }
-  if (txRefInput) {
-    txRefInput.addEventListener('input', function () {
-      var normalized = txRefInput.value.toUpperCase().replace(/\s+/g, '');
-      if (txRefInput.value !== normalized) txRefInput.value = normalized;
-      checkoutState.transactionRef = normalized;
-      showCheckoutError('');
-    });
-  }
-  if (agentCodeInput) {
-    agentCodeInput.addEventListener('input', function () {
-      var normalized = agentCodeInput.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-      if (agentCodeInput.value !== normalized) agentCodeInput.value = normalized;
-      checkoutState.agentCode = normalized;
     });
   }
 
@@ -1088,12 +1071,26 @@
     var minusBtn = document.getElementById('qty-minus-btn');
     var plusBtn = document.getElementById('qty-plus-btn');
     var quickPickLabel = document.getElementById('quick-pick-label');
+    var pickerSubtitle = document.getElementById('ticket-picker-subtitle');
 
     if (qtyValEl) qtyValEl.textContent = String(checkoutState.targetQty);
     if (minusBtn) minusBtn.disabled = checkoutState.targetQty <= 1;
     if (plusBtn) plusBtn.disabled = checkoutState.targetQty >= maxQty;
     if (quickPickLabel) {
       quickPickLabel.textContent = (co.quickPickBtn || 'Quick Pick') + ' (' + checkoutState.targetQty + ')';
+    }
+    if (pickerSubtitle) {
+      var numberWord = checkoutState.targetQty === 1 ? 'number' : 'numbers';
+      pickerSubtitle.textContent =
+        'Select ' +
+        checkoutState.targetQty +
+        ' ' +
+        numberWord +
+        ' (' +
+        checkoutState.selectedTickets.length +
+        '/' +
+        checkoutState.targetQty +
+        ' selected)';
     }
 
     var allFilterBtn = document.getElementById('grid-filter-all');
@@ -1115,7 +1112,7 @@
           : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white');
     }
 
-    var shouldShowPicker = checkoutState.showTicketPicker || checkoutState.selectedTickets.length === 0;
+    var shouldShowPicker = checkoutState.showTicketPicker;
     if (ticketPickerPanel) {
       ticketPickerPanel.classList.toggle('hidden', !shouldShowPicker);
     }
@@ -1188,7 +1185,12 @@
     });
 
     if (gridEmptyEl) {
-      gridEmptyEl.classList.toggle('hidden', filtered.length > 0);
+      var hasMatches = filtered.length > 0;
+      gridEmptyEl.classList.toggle('hidden', hasMatches);
+      gridEmptyEl.style.display = hasMatches ? 'none' : 'flex';
+      if (!hasMatches) {
+        gridEmptyEl.textContent = "No ticket found matching '" + exactClean + "'";
+      }
     }
 
     var totalPages = Math.max(1, Math.ceil(filtered.length / GRID_PAGE_SIZE));
@@ -1259,20 +1261,12 @@
       var isBlocked = isPending || isSold;
 
       var tileClasses = isSelected
-        ? 'border-amber-400 bg-amber-400 text-zinc-950 shadow-sm cursor-pointer'
+        ? 'border-[#10b981] bg-[#10b981] text-white shadow-[0_0_18px_rgba(16,185,129,0.45)] cursor-pointer'
         : isPending
-        ? 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 opacity-85 cursor-not-allowed'
+        ? 'border-[#a16207] bg-[#2b2109] text-[#facc15] cursor-not-allowed'
         : isSold
-        ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 opacity-75 cursor-not-allowed'
-        : 'border-emerald-500/60 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 hover:border-emerald-400 hover:bg-emerald-500/25 cursor-pointer';
-
-      var statusTag = isSelected
-        ? co.statusSelectedTag || 'Selected'
-        : isPending
-        ? co.statusPendingTag || 'Pending'
-        : isSold
-        ? co.statusSoldTag || 'Sold'
-        : co.statusAvailableTag || 'Available';
+        ? 'border-[#7f1d1d] bg-[#2a1215] text-[#f87171] cursor-not-allowed'
+        : 'border-[#3f3f46] bg-[#1e1e24] text-white hover:border-[#10b981] hover:bg-[#25252c] cursor-pointer';
 
       var btn = document.createElement('button');
       btn.type = 'button';
@@ -1286,22 +1280,21 @@
         : '#' + item.ticketNumber;
       btn.setAttribute('data-ticket-number', item.ticketNumber);
       btn.className =
-        'min-h-[52px] rounded-lg border px-2.5 py-2 text-left transition-colors flex items-center justify-between gap-1.5 ' +
+        'relative min-h-[52px] rounded-[8px] border px-2.5 py-2 text-center transition-colors flex items-center justify-center ' +
         tileClasses;
 
       var numSpan = document.createElement('span');
-      numSpan.className = 'font-mono-tabular text-sm font-bold' + (isSold ? ' line-through' : '');
+      numSpan.className = 'font-mono-tabular text-base font-bold';
       numSpan.textContent = item.ticketNumber;
       btn.appendChild(numSpan);
 
-      var badgeSpan = document.createElement('span');
-      badgeSpan.className = 'inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide shrink-0';
-      var iconEl = createGridStatusSvg(item.status);
-      if (iconEl) badgeSpan.appendChild(iconEl);
-      var tagText = document.createElement('span');
-      tagText.textContent = statusTag;
-      badgeSpan.appendChild(tagText);
-      btn.appendChild(badgeSpan);
+      if (isPending) {
+        var clockIcon = createGridStatusSvg(item.status);
+        if (clockIcon) {
+          clockIcon.setAttribute('class', 'absolute bottom-1 right-1 h-3 w-3 text-[#facc15]');
+          btn.appendChild(clockIcon);
+        }
+      }
 
       btn.addEventListener('click', function () {
         handleToggleGridTicket(item);
@@ -1702,6 +1695,8 @@
     checkoutState.transactionRef = '';
     var exactSearchEl = document.getElementById('ticket-exact-search');
     if (exactSearchEl) exactSearchEl.value = '';
+    var ticketSearchClearEl = document.getElementById('ticket-search-clear');
+    if (ticketSearchClearEl) ticketSearchClearEl.classList.add('hidden');
     var suffixFilterEl = document.getElementById('ticket-suffix-filter');
     if (suffixFilterEl) suffixFilterEl.value = 'all';
     checkoutState.participantName = cust.participantName || '';
@@ -1717,8 +1712,6 @@
     }
     var lockedHint = document.getElementById('checkout-phone-locked-hint');
     if (lockedHint) lockedHint.classList.remove('hidden');
-    if (txRefInput) txRefInput.value = '';
-    if (agentCodeInput) agentCodeInput.value = checkoutState.agentCode || '';
     syncPaymentChannelUI();
     var autoFillBadge = document.getElementById('checkout-autofill-badge');
     if (autoFillBadge) {
@@ -1788,7 +1781,7 @@
     button.addEventListener('click', function () {
       if (!referralModal) return;
       if (referralCodeInput) {
-        referralCodeInput.value = initialAgentCode || (agentCodeInput ? agentCodeInput.value : '');
+        referralCodeInput.value = initialAgentCode || checkoutState.agentCode || '';
       }
       if (referralModalStatus) referralModalStatus.textContent = '';
       updateReferralLink();
@@ -1847,13 +1840,18 @@
       try {
         sessionStorage.setItem('yoni_ref_code', code);
       } catch (_) {}
-      if (agentCodeInput) agentCodeInput.value = code;
       closeReferralModal();
       openCheckout(lotteries[0] && lotteries[0].id);
     });
   }
 
   if (closeCheckoutBtn) closeCheckoutBtn.addEventListener('click', closeCheckout);
+  var closeTicketPickerBtn = document.getElementById('close-ticket-picker-btn');
+  if (closeTicketPickerBtn) {
+    closeTicketPickerBtn.addEventListener('click', function () {
+      closeCheckout();
+    });
+  }
   if (togglePickerBtn) {
     togglePickerBtn.addEventListener('click', function () {
       checkoutState.showTicketPicker = !checkoutState.showTicketPicker;
@@ -1924,7 +1922,6 @@
       if (!checkoutState.lottery) return;
       showCheckoutError('');
       checkoutState.targetQty = 1;
-      if (qtyValue) qtyValue.textContent = '1';
       var remaining = getLotteryRemainingSlots(checkoutState.lottery);
       if (remaining <= 0) {
         showCheckoutError(co.capReachedErr || 'Maximum participant capacity (2,000) reached for this lottery.');
@@ -1933,14 +1930,9 @@
       var catalog = buildTicketGridCatalog();
       var maxQty = getMaxAllowedQty(checkoutState.lottery);
       var desiredQty = Math.max(1, Math.min(checkoutState.targetQty, maxQty));
-      var needFullRefresh = checkoutState.selectedTickets.length >= desiredQty;
-      var baseSelection = needFullRefresh ? [] : checkoutState.selectedTickets.slice();
-      var needed = desiredQty - baseSelection.length;
-
+      var needed = desiredQty;
       var candidatePool = catalog.filter(function (item) {
-        return needFullRefresh
-          ? item.status === 'available' || item.status === 'selected'
-          : item.status === 'available';
+        return item.status === 'available';
       });
 
       if (candidatePool.length < needed) {
@@ -1959,7 +1951,7 @@
       var chosen = poolCopy.slice(0, needed).map(function (item) {
         return item.combination;
       });
-      checkoutState.selectedTickets = baseSelection.concat(chosen);
+      checkoutState.selectedTickets = chosen;
 
       var firstChosen = chosen[0] || checkoutState.selectedTickets[0];
       if (firstChosen) {
@@ -2028,12 +2020,32 @@
   }
 
   var exactSearchInput = document.getElementById('ticket-exact-search');
+  var ticketSearchClear = document.getElementById('ticket-search-clear');
   var suffixFilterSelect = document.getElementById('ticket-suffix-filter');
+  function syncTicketSearchClear() {
+    if (ticketSearchClear) {
+      ticketSearchClear.classList.toggle('hidden', !exactSearchInput || !exactSearchInput.value);
+    }
+  }
   if (exactSearchInput) {
     exactSearchInput.addEventListener('input', function () {
-      checkoutState.exactSearch = exactSearchInput.value.trim();
+      exactSearchInput.value = exactSearchInput.value.replace(/\D/g, '').slice(0, 4);
+      checkoutState.exactSearch = exactSearchInput.value;
       checkoutState.gridPage = 1;
+      syncTicketSearchClear();
       renderTicketGridAndSummary();
+      var gridContainer = document.getElementById('ticket-grid-container');
+      if (gridContainer) gridContainer.scrollTop = 0;
+    });
+  }
+  if (ticketSearchClear && exactSearchInput) {
+    ticketSearchClear.addEventListener('click', function () {
+      exactSearchInput.value = '';
+      checkoutState.exactSearch = '';
+      checkoutState.gridPage = 1;
+      syncTicketSearchClear();
+      renderTicketGridAndSummary();
+      exactSearchInput.focus();
     });
   }
   if (suffixFilterSelect) {
@@ -2123,7 +2135,7 @@
         showCheckoutError(err.message || 'Unable to register Ethiopian mobile number.');
       } finally {
         if (step1ContinueBtn) step1ContinueBtn.disabled = false;
-        if (step1ContinueLabel) step1ContinueLabel.textContent = co.continueNextBtn || 'Continue';
+        if (step1ContinueLabel) step1ContinueLabel.textContent = 'Done';
       }
     });
   }
@@ -2407,13 +2419,6 @@
       e.preventDefault();
       if (!checkoutState.lottery || checkoutState.selectedTickets.length === 0) return;
 
-      var txRefClean = (txRefInput ? txRefInput.value : checkoutState.transactionRef || '').trim().toUpperCase().replace(/\s+/g, '');
-      if (txRefClean.length < 3 || !/^[A-Z0-9_-]{3,64}$/.test(txRefClean)) {
-        showCheckoutError(co.transactionRefRequiredErr || 'Please enter your Telebirr or CBE Transaction Reference / FT ID.');
-        if (txRefInput) txRefInput.focus();
-        return;
-      }
-
       if (!checkoutState.receiptFile) {
         showCheckoutError(co.receiptRequiredErr || 'Please upload a PNG or JPG screenshot of your payment receipt.');
         return;
@@ -2436,8 +2441,8 @@
       fd.append('ticketIndexNumbers', JSON.stringify(ticketIndices));
       fd.append('senderAccountNumber', (senderAccountInput ? senderAccountInput.value : checkoutState.senderAccountNumber || '').trim());
       fd.append('paymentChannel', checkoutState.paymentChannel || 'Telebirr');
-      fd.append('transactionRef', txRefClean);
-      fd.append('agentCode', (agentCodeInput ? agentCodeInput.value : checkoutState.agentCode || '').trim().toUpperCase());
+      fd.append('transactionRef', '');
+      fd.append('agentCode', (checkoutState.agentCode || '').trim().toUpperCase());
       fd.append('registrationToken', checkoutState.registrationToken || '');
       fd.append('lang', lang);
       fd.append('paymentReceipt', checkoutState.receiptFile, checkoutState.receiptFile.name);

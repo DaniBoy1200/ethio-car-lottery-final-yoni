@@ -2156,9 +2156,9 @@ class OfflineCashBookingPayload(BaseModel):
     participantName: str = Field(..., min_length=2, max_length=120)
     phoneNumber: str = Field(..., min_length=8, max_length=32)
     ticketNumbers: list[str] = Field(..., min_length=1, max_length=10)
-    agentCode: str = Field(default="", max_length=64)
+    agentCode: str | None = Field(default=None, max_length=64)
     cashReceiptRef: str = Field(default="", max_length=64)
-    transactionRef: str = Field(default="", max_length=64)
+    transactionRef: str | None = Field(default=None, max_length=64)
 
 
 class DrawExecutePayload(BaseModel):
@@ -3186,17 +3186,17 @@ async def create_ticket_order(
         normalized_tx_ref = normalize_transaction_ref(body.get("transactionRef") or body.get("telebirrRef") or "")
         agent_code = re.sub(r"[^A-Za-z0-9_\-]", "", str(body.get("agentCode") or "").strip())[:64]
 
-    if not normalized_tx_ref or not re.fullmatch(r"[A-Z0-9_\-./]{3,64}", normalized_tx_ref):
+    if normalized_tx_ref and not re.fullmatch(r"[A-Z0-9_\-./]{3,64}", normalized_tx_ref):
         raise HTTPException(
             status_code=400,
-            detail="Transaction Reference / ID is required (e.g., Telebirr DET... or CBE FT...).",
+            detail="Invalid Transaction Reference / ID.",
         )
 
     with ORDER_TX_LOCK:
         db = store.get_all()
         cleanup_expired_pending_orders(db)
 
-        if is_duplicate_active_transaction_ref(db, normalized_tx_ref):
+        if normalized_tx_ref and is_duplicate_active_transaction_ref(db, normalized_tx_ref):
             return JSONResponse(
                 status_code=409,
                 content={
@@ -3702,7 +3702,7 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
                 detail=f'Reference "{raw_cash_ref}" is already used by another active or confirmed order.',
             )
 
-        agent_code = re.sub(r"[^A-Za-z0-9_\-]", "", payload.agentCode.strip())[:64]
+        agent_code = re.sub(r"[^A-Za-z0-9_\-]", "", (payload.agentCode or "").strip())[:64]
 
         cap = min(int(lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY)), MAX_PARTICIPANTS_PER_LOTTERY)
         grid_total = min(cap, TICKET_GRID_MAX)
