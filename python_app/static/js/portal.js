@@ -1257,6 +1257,8 @@
       var permitNumber = btn.getAttribute('data-permit-number') || '';
       var inspectionLocation = btn.getAttribute('data-inspection-location') || '';
       var requireFullSold = btn.getAttribute('data-require-full-sold') === '1';
+      var twitchChannel = btn.getAttribute('data-twitch-channel') || '';
+      var twitchLiveActive = btn.getAttribute('data-twitch-live-active') === '1';
       var totalTickets = Math.min(Number(btn.getAttribute('data-total-tickets') || maxCap), maxCap);
       var ticketsSold = Number(btn.getAttribute('data-tickets-sold') || '0');
       var status = btn.getAttribute('data-status') || 'active';
@@ -1278,6 +1280,10 @@
       if (editImageEl) editImageEl.value = '';
       var editLockEl = document.getElementById('edit-require-full-sold');
       if (editLockEl) editLockEl.checked = requireFullSold;
+      var editTwitchChannelEl = document.getElementById('edit-twitch-channel');
+      if (editTwitchChannelEl) editTwitchChannelEl.value = twitchChannel;
+      var editTwitchLiveActiveEl = document.getElementById('edit-twitch-live-active');
+      if (editTwitchLiveActiveEl) editTwitchLiveActiveEl.checked = twitchLiveActive;
       var totalEl = document.getElementById('edit-total-tickets');
       totalEl.value = String(totalTickets);
       totalEl.min = String(Math.min(Math.max(1, ticketsSold), maxCap));
@@ -1309,6 +1315,12 @@
       var inspectionLocation = editInspEl ? editInspEl.value.trim() : '';
       var editLockEl = document.getElementById('edit-require-full-sold');
       var requireFullSoldBeforeDraw = Boolean(editLockEl && editLockEl.checked);
+      var editTwitchChannelEl = document.getElementById('edit-twitch-channel');
+      var twitchChannel = editTwitchChannelEl
+        ? editTwitchChannelEl.value.trim().toLowerCase().replace(/^@/, '')
+        : '';
+      var editTwitchLiveActiveEl = document.getElementById('edit-twitch-live-active');
+      var twitchLiveActive = Boolean(editTwitchLiveActiveEl && editTwitchLiveActiveEl.checked);
       var totalTickets = Number(document.getElementById('edit-total-tickets').value);
       var status = document.getElementById('edit-status').value;
 
@@ -1342,6 +1354,14 @@
         showEditError('Total participant limit cannot exceed ' + maxCap.toLocaleString('en-US') + '.');
         return;
       }
+      if (twitchChannel && !/^[a-z0-9_]{3,25}$/.test(twitchChannel)) {
+        showEditError('Twitch channel username must be 3-25 letters, numbers, or underscores.');
+        return;
+      }
+      if (twitchLiveActive && !twitchChannel) {
+        showEditError('Enter a Twitch channel username before activating Live Draw.');
+        return;
+      }
 
       if (editErrorBox) editErrorBox.classList.add('hidden');
       if (saveEditBtn) {
@@ -1359,6 +1379,8 @@
           operatorEmail: operatorEmail,
           ticketPriceEtb: Math.round(ticketPriceEtb),
           requireFullSoldBeforeDraw: requireFullSoldBeforeDraw,
+          twitchChannel: twitchChannel,
+          twitchLiveActive: twitchLiveActive,
           totalTickets: Math.round(totalTickets),
           status: status,
         };

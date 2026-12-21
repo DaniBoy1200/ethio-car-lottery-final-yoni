@@ -2172,6 +2172,8 @@ class LotteryUpdatePayload(BaseModel):
     permitNumber: str | None = Field(default=None, max_length=120)
     inspectionLocation: str | None = Field(default=None, max_length=200)
     requireFullSoldBeforeDraw: bool | None = None
+    twitchChannel: str = Field("", max_length=25)
+    twitchLiveActive: bool = False
     totalTickets: int = Field(..., ge=1, le=MAX_PARTICIPANTS_PER_LOTTERY)
     status: Literal["active", "paused", "drawn"]
 
@@ -4310,6 +4312,19 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
         lottery["inspectionLocation"] = payload.inspectionLocation.strip()[:200]
     if payload.requireFullSoldBeforeDraw is not None:
         lottery["requireFullSoldBeforeDraw"] = bool(payload.requireFullSoldBeforeDraw)
+    twitch_channel = payload.twitchChannel.strip().lower().replace("@", "", 1)
+    if twitch_channel and not re.fullmatch(r"[a-z0-9_]{3,25}", twitch_channel):
+        raise HTTPException(
+            status_code=400,
+            detail="Twitch channel username must be 3-25 letters, numbers, or underscores.",
+        )
+    if payload.twitchLiveActive and not twitch_channel:
+        raise HTTPException(
+            status_code=400,
+            detail="Enter a Twitch channel username before activating Live Draw.",
+        )
+    lottery["twitchChannel"] = twitch_channel
+    lottery["twitchLiveActive"] = bool(payload.twitchLiveActive)
     lottery["totalTickets"] = payload.totalTickets
     lottery["status"] = payload.status
 

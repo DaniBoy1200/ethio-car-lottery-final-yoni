@@ -297,6 +297,13 @@ export const ActiveLotteries: React.FC<ActiveLotteriesProps> = ({
     'draw-soonest'
   );
   const t = TRANSLATIONS[lang].lotteries;
+  const twitchLottery = lotteries.find((lottery) =>
+    Boolean(lottery.twitchChannel?.trim())
+  );
+  const twitchChannel = twitchLottery?.twitchChannel?.trim().replace(/^@/, '') ?? '';
+  const twitchPlayerUrl = /^[a-z0-9_]{3,25}$/.test(twitchChannel)
+    ? `https://player.twitch.tv/?channel=${encodeURIComponent(twitchChannel)}&parent=ethio-car-lottery-final-yoni.onrender.com&parent=localhost&parent=127.0.0.1&muted=false`
+    : '';
 
   const filteredLotteries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -343,6 +350,35 @@ export const ActiveLotteries: React.FC<ActiveLotteriesProps> = ({
       className="py-16 sm:py-20 bg-slate-50 dark:bg-[#090B0E] border-b border-slate-200 dark:border-zinc-800/80"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        {twitchPlayerUrl && (
+          <div className="mb-8 rounded-xl border border-purple-500/40 bg-purple-500/10 p-4 sm:p-5">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="font-display text-lg font-bold text-purple-700 dark:text-purple-300">
+                LIVE DRAW
+              </h2>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">
+                <span className="h-2 w-2 rounded-full bg-white animate-pulse" aria-hidden="true" />
+                LIVE
+              </span>
+            </div>
+            <iframe
+              src={twitchPlayerUrl}
+              title="Twitch live draw"
+              className="aspect-video w-full rounded-xl"
+              allow="autoplay; fullscreen"
+              allowFullScreen
+            />
+            <a
+              href={`https://www.twitch.tv/${encodeURIComponent(twitchChannel)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 inline-flex text-sm font-semibold text-purple-700 hover:underline dark:text-purple-300"
+            >
+              Watch on Twitch
+            </a>
+          </div>
+        )}
+
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-8">
           <div className="max-w-2xl">
             <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400 mb-2">

@@ -951,6 +951,13 @@ class DataStore:
             for field in ("permitNumber", "inspectionLocation", "location"):
                 if not isinstance(lottery.get(field), str):
                     lottery[field] = ""
+            if not isinstance(lottery.get("twitchChannel"), str):
+                lottery["twitchChannel"] = ""
+            else:
+                lottery["twitchChannel"] = lottery["twitchChannel"].strip().lower().replace("@", "", 1)
+                if not re.fullmatch(r"[a-z0-9_]{3,25}", lottery["twitchChannel"]):
+                    lottery["twitchChannel"] = ""
+            lottery["twitchLiveActive"] = bool(lottery.get("twitchLiveActive", False))
             status = lottery.get("status")
             if not isinstance(status, str) or not status.strip():
                 lottery["status"] = "active"

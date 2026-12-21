@@ -224,6 +224,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [editPermitNumber, setEditPermitNumber] = useState('');
   const [editInspectionLocation, setEditInspectionLocation] = useState('');
   const [editRequireFullSold, setEditRequireFullSold] = useState(false);
+  const [editTwitchChannel, setEditTwitchChannel] = useState('');
+  const [editTwitchLiveActive, setEditTwitchLiveActive] = useState(false);
   const [editStatus, setEditStatus] = useState<'active' | 'paused' | 'drawn'>('active');
   const [editError, setEditError] = useState('');
 
@@ -534,6 +536,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     setEditPermitNumber(lottery.permitNumber || '');
     setEditInspectionLocation(lottery.inspectionLocation || '');
     setEditRequireFullSold(Boolean(lottery.requireFullSoldBeforeDraw));
+    setEditTwitchChannel(lottery.twitchChannel || '');
+    setEditTwitchLiveActive(Boolean(lottery.twitchLiveActive));
     setEditStatus(lottery.status ?? 'active');
     setEditError('');
   };
@@ -549,6 +553,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     const parsedFee = Math.max(0, Math.round(Number(editServiceFee || 50)));
     const cleanPermit = editPermitNumber.trim();
     const cleanInspection = editInspectionLocation.trim();
+    const cleanTwitchChannel = editTwitchChannel.trim().toLowerCase().replace(/^@/, '');
 
     if (cleanName.length < 2 || cleanName.length > 120) {
       setEditError('Vehicle name must be between 2 and 120 characters.');
@@ -578,6 +583,17 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       );
       return;
     }
+    if (
+      cleanTwitchChannel &&
+      !/^[a-z0-9_]{3,25}$/.test(cleanTwitchChannel)
+    ) {
+      setEditError('Twitch channel username must be 3-25 letters, numbers, or underscores.');
+      return;
+    }
+    if (editTwitchLiveActive && !cleanTwitchChannel) {
+      setEditError('Enter a Twitch channel username before activating Live Draw.');
+      return;
+    }
 
     const drawDateIso = editDrawDate ? `${editDrawDate}:00+03:00` : editingLottery.drawDateIso;
     const drawDateDisplay = editDrawDate
@@ -605,6 +621,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             permitNumber: cleanPermit,
             inspectionLocation: cleanInspection,
             requireFullSoldBeforeDraw: editRequireFullSold,
+            twitchChannel: cleanTwitchChannel,
+            twitchLiveActive: editTwitchLiveActive,
             totalTickets: Math.round(parsedTotal),
             status: editStatus,
           }),
@@ -626,6 +644,8 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           permitNumber: cleanPermit,
           inspectionLocation: cleanInspection,
           requireFullSoldBeforeDraw: editRequireFullSold,
+          twitchChannel: cleanTwitchChannel,
+          twitchLiveActive: editTwitchLiveActive,
           totalTickets: Math.round(parsedTotal),
           status: editStatus,
           updatedAt: serverTimestamp(),
@@ -3485,6 +3505,34 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   onChange={(e) => setEditOperatorEmail(e.target.value)}
                   className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
                 />
+              </div>
+
+              <div className="rounded-lg border border-purple-500/30 bg-purple-500/10 p-3 space-y-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                    Live Draw (Twitch)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={25}
+                    value={editTwitchChannel}
+                    onChange={(e) => setEditTwitchChannel(e.target.value)}
+                    placeholder="yonicarekub"
+                    className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-purple-500 focus:outline-none"
+                  />
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">
+                    Enter the Twitch channel username only.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editTwitchLiveActive}
+                    onChange={(e) => setEditTwitchLiveActive(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-purple-600 focus:ring-purple-500"
+                  />
+                  <span>Live Draw Active</span>
+                </label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

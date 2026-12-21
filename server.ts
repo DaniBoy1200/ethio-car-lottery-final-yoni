@@ -128,6 +128,8 @@ interface LotteryRow {
   location: string;
   operatorEmail: string;
   status: 'active' | 'paused' | 'drawn';
+  twitchChannel?: string;
+  twitchLiveActive?: boolean;
 }
 
 type PaymentChannel = 'Telebirr' | 'CBE' | 'Cash / In-Person';
@@ -4804,6 +4806,21 @@ async function startServer() {
       }
       if (authCheck.isAdmin && body.operatorEmail !== undefined && String(body.operatorEmail).trim()) {
         lottery.operatorEmail = String(body.operatorEmail).trim().toLowerCase().slice(0, 160);
+      }
+      if (body.twitchChannel !== undefined) {
+        const twitchChannel = String(body.twitchChannel || '').trim().toLowerCase().replace(/^@/, '').slice(0, 25);
+        if (twitchChannel && !/^[a-z0-9_]{3,25}$/.test(twitchChannel)) {
+          res.status(400).json({ detail: 'Twitch channel username must be 3-25 letters, numbers, or underscores.' });
+          return;
+        }
+        lottery.twitchChannel = twitchChannel;
+      }
+      if (body.twitchLiveActive !== undefined) {
+        lottery.twitchLiveActive = Boolean(body.twitchLiveActive);
+      }
+      if (lottery.twitchLiveActive && !lottery.twitchChannel) {
+        res.status(400).json({ detail: 'Enter a Twitch channel username before activating Live Draw.' });
+        return;
       }
 
       appendOperatorAuditLog(state, {
