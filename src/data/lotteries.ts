@@ -1,5 +1,6 @@
 export const MAX_PARTICIPANTS_PER_LOTTERY = 2400;
 export const TICKET_GRID_MAX = 2400;
+export const DEFAULT_TWITCH_CHANNEL = 'yonicarekub';
 export const MIN_PICK_DIGIT = 0;
 export const MAX_PICK_DIGIT = 9;
 const SERVICE_FEE_PER_TICKET_ETB = 0;

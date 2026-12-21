@@ -45,6 +45,14 @@
           {{ sec_label }}
         </a>
       {% endfor %}
+      <button
+        type="button"
+        data-open-live-draw
+        class="inline-flex items-center gap-2 whitespace-nowrap py-1 text-sm font-semibold text-purple-700 dark:text-purple-300 hover:text-purple-500"
+      >
+        <span class="h-2.5 w-2.5 rounded-full bg-gradient-to-r from-red-500 to-purple-500 animate-pulse" aria-hidden="true"></span>
+        <span>Live Draw</span>
+      </button>
     </nav>
 
     <div class="nav-controls flex items-center gap-2.5 shrink-0">
@@ -157,6 +165,14 @@
         {{ sec_label }}
       </a>
     {% endfor %}
+    <button
+      type="button"
+      data-open-live-draw
+      class="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-500/10"
+    >
+      <span class="h-2.5 w-2.5 rounded-full bg-gradient-to-r from-red-500 to-purple-500 animate-pulse" aria-hidden="true"></span>
+      <span>Live Draw</span>
+    </button>
 
     <button
       type="button"

@@ -957,7 +957,8 @@ class DataStore:
                 lottery["twitchChannel"] = lottery["twitchChannel"].strip().lower().replace("@", "", 1)
                 if not re.fullmatch(r"[a-z0-9_]{3,25}", lottery["twitchChannel"]):
                     lottery["twitchChannel"] = ""
-            lottery["twitchLiveActive"] = bool(lottery.get("twitchLiveActive", False))
+            if "twitchLiveActive" in lottery:
+                lottery["twitchLiveActive"] = bool(lottery["twitchLiveActive"])
             status = lottery.get("status")
             if not isinstance(status, str) or not status.strip():
                 lottery["status"] = "active"

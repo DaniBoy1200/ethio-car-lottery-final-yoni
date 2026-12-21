@@ -78,8 +78,6 @@ class SectionRouteTests(unittest.TestCase):
                 "totalTickets": 500,
                 "ticketsSold": 125,
                 "carModelYear": 2024,
-                "twitchChannel": "yonicarekub",
-                "twitchLiveActive": True,
             },
             {
                 "id": "later-draw",
@@ -109,11 +107,12 @@ class SectionRouteTests(unittest.TestCase):
         self.assertIn('data-toggle-lang="en"', html)
         self.assertIn('data-open-auth="login"', html)
         self.assertIn('data-open-checkout="future-draw"', html)
+        self.assertIn('data-open-live-draw', html)
+        self.assertIn("Live Car Draw — Watch on Twitch", html)
         self.assertIn('title="Twitch live draw"', html)
         self.assertIn("channel=yonicarekub", html)
         self.assertIn("parent=ethio-car-lottery-final-yoni.onrender.com", html)
         self.assertIn("parent=localhost", html)
-        self.assertIn("parent=127.0.0.1", html)
         self.assertIn("muted=false", html)
         self.assertIn("Watch on Twitch", html)
         self.assertNotIn('data-home-hero', html)

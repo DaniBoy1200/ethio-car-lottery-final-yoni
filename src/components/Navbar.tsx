@@ -16,6 +16,7 @@ interface NavbarProps {
   onLogout?: () => void;
   onOpenMyTickets?: () => void;
   onOpenMessages?: () => void;
+  onOpenLiveDraw: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -30,6 +31,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onLogout,
   onOpenMyTickets,
   onOpenMessages,
+  onOpenLiveDraw,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const t = TRANSLATIONS[lang];
@@ -38,6 +40,8 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const navLinks = [
     { id: 'lotteries', label: t.nav.lotteries },
+    { id: 'how-it-works', label: t.nav.howItWorks },
+    { id: 'rules', label: t.nav.rules },
     { id: 'winners', label: t.nav.winners },
     { id: 'dashboard', label: t.nav.dashboard },
   ];
@@ -108,6 +112,14 @@ export const Navbar: React.FC<NavbarProps> = ({
               </a>
             );
           })}
+          <button
+            type="button"
+            onClick={onOpenLiveDraw}
+            className="inline-flex items-center gap-2 whitespace-nowrap py-1 text-sm font-semibold text-purple-700 dark:text-purple-300 hover:text-purple-500"
+          >
+            <span className="h-2.5 w-2.5 rounded-full bg-gradient-to-r from-red-500 to-purple-500 animate-pulse" aria-hidden="true" />
+            <span>Live Draw</span>
+          </button>
         </nav>
 
         <div className="app-nav-controls flex items-center gap-2.5 shrink-0">
@@ -243,6 +255,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               {link.label}
             </a>
           ))}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              onOpenLiveDraw();
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-500/10"
+          >
+            <span className="h-2.5 w-2.5 rounded-full bg-gradient-to-r from-red-500 to-purple-500 animate-pulse" aria-hidden="true" />
+            <span>Live Draw</span>
+          </button>
 
           {customerSession ? (
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2">

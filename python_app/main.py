@@ -94,6 +94,7 @@ CUSTOMER_SESSION_TTL_SEC = 7 * 24 * 60 * 60
 SESSION_SECRET = os.getenv("SESSION_SECRET", "").strip() or secrets.token_hex(32)
 OTP_SIGNING_SECRET = os.getenv("OTP_SIGNING_SECRET", "").strip() or SESSION_SECRET
 PORTAL_PASSCODE = os.getenv("PORTAL_PASSCODE", "").strip()
+DEFAULT_TWITCH_CHANNEL = "yonicarekub"
 
 # Telebirr H5 Web Checkout & +251 SMS Gateway config (server-side only)
 TELEBIRR_SANDBOX_MODE = os.getenv("TELEBIRR_SANDBOX_MODE", "true").strip().lower() != "false"
@@ -1354,6 +1355,26 @@ def _render_customer_page(
         if (l.get("status") or "active") == "active"
         and _is_customer_visible_lottery(l)
     ]
+    twitch_setting = next(
+        (
+            lottery
+            for lottery in active_lotteries
+            if lottery.get("twitchChannel") or "twitchLiveActive" in lottery
+        ),
+        None,
+    )
+    twitch_channel = (
+        str(twitch_setting.get("twitchChannel") or "").strip().lower().replace("@", "", 1)
+        if twitch_setting
+        else ""
+    )
+    if not re.fullmatch(r"[a-z0-9_]{3,25}", twitch_channel):
+        twitch_channel = DEFAULT_TWITCH_CHANNEL
+    twitch_live_active = (
+        bool(twitch_setting.get("twitchLiveActive", True))
+        if twitch_setting
+        else True
+    )
     registered_members_count = len(db.get("participants", []))
     upcoming_draws: list[tuple[datetime, str]] = []
     now_utc = datetime.now(timezone.utc)
@@ -1399,6 +1420,8 @@ def _render_customer_page(
         "active_section": active_section,
         "unauthorized": unauthorized,
         "lotteries": active_lotteries,
+        "twitch_channel": twitch_channel,
+        "twitch_live_active": twitch_live_active,
         "lottery_detail": lottery_detail,
         "registered_members_count": registered_members_count,
         "cars_awarded_count": 2,

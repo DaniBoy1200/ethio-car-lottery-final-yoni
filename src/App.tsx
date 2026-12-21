@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   ACTIVE_LOTTERIES,
+  DEFAULT_TWITCH_CHANNEL,
   AdminUserRecord,
   AuditRecord,
   CarLottery,
@@ -74,6 +75,7 @@ import { FaqSection } from './components/FaqSection';
 import { ContactSection } from './components/ContactSection';
 import { Footer } from './components/Footer';
 import { TicketPurchaseModal } from './components/TicketPurchaseModal';
+import { LiveDrawModal } from './components/LiveDrawModal';
 import { AuthModalTab, CustomerAuthModal } from './components/CustomerAuthModal';
 import { TelebirrCheckoutView } from './components/TelebirrCheckoutView';
 import { AdminConsole } from './components/AdminConsole';
@@ -164,6 +166,7 @@ export default function App() {
     getInitialTelebirrOrderId
   );
   const [unauthorizedNotice, setUnauthorizedNotice] = useState(false);
+  const [isLiveDrawOpen, setIsLiveDrawOpen] = useState(false);
 
   // Firebase Auth & Role Verification state
   const [user, setUser] = useState<User | null>(null);
@@ -593,6 +596,19 @@ export default function App() {
     () => effectiveLotteries.filter(isCustomerVisibleLottery),
     [effectiveLotteries]
   );
+  const twitchChannel = useMemo(() => {
+    const configured = publicVisibleLotteries.find((lottery) =>
+      Boolean(lottery.twitchChannel?.trim())
+    );
+    const channel = configured?.twitchChannel?.trim().toLowerCase().replace(/^@/, '') ?? '';
+    return /^[a-z0-9_]{3,25}$/.test(channel) ? channel : DEFAULT_TWITCH_CHANNEL;
+  }, [publicVisibleLotteries]);
+  const liveDrawActive = useMemo(() => {
+    const setting = publicVisibleLotteries.find(
+      (lottery) => lottery.twitchLiveActive !== undefined
+    );
+    return setting ? setting.twitchLiveActive !== false : true;
+  }, [publicVisibleLotteries]);
   const nextDrawDate = useMemo(() => {
     const nextDraw = publicVisibleLotteries
       .map((lottery) => new Date(lottery.drawDateIso))
@@ -1241,6 +1257,8 @@ export default function App() {
             onJoinRaffle={(lottery) => handleOpenCheckout(lottery)}
             isDark={isDark}
             onToggleTheme={() => setIsDark((prev) => !prev)}
+            liveDrawActive={liveDrawActive}
+            onOpenLiveDraw={() => setIsLiveDrawOpen(true)}
           />
         );
       case 'how-it-works':
@@ -1366,6 +1384,7 @@ export default function App() {
         onLogout={handleCustomerLogout}
         onOpenMyTickets={handleOpenMyTickets}
         onOpenMessages={handleOpenMessages}
+        onOpenLiveDraw={() => setIsLiveDrawOpen(true)}
       />
 
       {activeSection ? (
@@ -1400,11 +1419,19 @@ export default function App() {
             onJoinRaffle={(lottery) => handleOpenCheckout(lottery)}
             isDark={isDark}
             onToggleTheme={() => setIsDark((prev) => !prev)}
+            liveDrawActive={liveDrawActive}
+            onOpenLiveDraw={() => setIsLiveDrawOpen(true)}
           />
         </main>
       )}
 
       <Footer lang={lang} onSelectSection={handleSelectSection} />
+
+      <LiveDrawModal
+        isOpen={isLiveDrawOpen}
+        channel={twitchChannel}
+        onClose={() => setIsLiveDrawOpen(false)}
+      />
 
       <CustomerAuthModal
         lang={lang}

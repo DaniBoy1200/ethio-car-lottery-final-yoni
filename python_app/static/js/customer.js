@@ -14,6 +14,30 @@
     } catch (_) {}
   }
   var currency = boot.currency || (lang === 'am' ? 'ብር' : 'ETB');
+  var liveDrawModal = document.getElementById('live-draw-modal');
+  if (liveDrawModal) {
+    var closeLiveDraw = function () {
+      liveDrawModal.classList.add('hidden');
+      document.body.style.overflow = '';
+    };
+    document.querySelectorAll('[data-open-live-draw]').forEach(function (button) {
+      button.addEventListener('click', function () {
+        liveDrawModal.classList.remove('hidden');
+        document.body.style.overflow = 'hidden';
+      });
+    });
+    document.querySelectorAll('[data-close-live-draw]').forEach(function (button) {
+      button.addEventListener('click', closeLiveDraw);
+    });
+    liveDrawModal.addEventListener('click', function (event) {
+      if (event.target === liveDrawModal) closeLiveDraw();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && !liveDrawModal.classList.contains('hidden')) {
+        closeLiveDraw();
+      }
+    });
+  }
   var serviceFeePerTicket = 0;
   function speakCustomerGuide(step) {
     if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
