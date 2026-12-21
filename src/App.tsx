@@ -62,8 +62,6 @@ import {
   handleFirestoreError,
 } from './lib/firebase';
 import { Navbar } from './components/Navbar';
-import { HeroSection } from './components/HeroSection';
-import { StatsStrip } from './components/StatsStrip';
 import {
   ActiveLotteries,
   isCustomerVisibleLottery,
@@ -1394,18 +1392,15 @@ export default function App() {
         </main>
       ) : (
         <main className="flex-1">
-          <HeroSection
+          <ActiveLotteries
             lang={lang}
-            onViewLotteries={() => handleSelectSection('lotteries')}
-            onWatchLiveDraw={() => handleSelectSection('live-draw')}
+            lotteries={publicVisibleLotteries}
+            savedIds={savedIds}
+            onToggleSave={handleToggleSave}
+            onJoinRaffle={(lottery) => handleOpenCheckout(lottery)}
+            isDark={isDark}
+            onToggleTheme={() => setIsDark((prev) => !prev)}
           />
-
-          <StatsStrip
-            lang={lang}
-            nextDrawDate={nextDrawDate}
-            registeredMembersCount={registeredMembersCount}
-          />
-
         </main>
       )}
 

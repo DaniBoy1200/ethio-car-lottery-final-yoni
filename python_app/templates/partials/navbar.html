@@ -36,10 +36,6 @@
         ('winners', t.nav.winners, '/winners?lang=' ~ lang),
         ('dashboard', t.nav.dashboard, '/dashboard?lang=' ~ lang),
       ] %}
-      <a
-        href="/?lang={{ lang }}"
-        class="transition-colors whitespace-nowrap shrink-0 py-1 border-b {{ 'text-amber-700 dark:text-amber-300 border-amber-500 dark:border-amber-400 font-semibold' if not active_section else 'border-transparent hover:text-slate-900 dark:hover:text-white hover:border-amber-400' }}"
-      >{{ t.nav.home }}</a>
       {% for sec_id, sec_label, sec_href in nav_links %}
         {% set is_nav_active = (active_section == sec_id) or (sec_id == 'winners' and active_section == 'live-draw') %}
         <a
@@ -153,7 +149,6 @@
         <span>{{ t.nav.backBtn }}</span>
       </a>
     {% endif %}
-    <a href="/?lang={{ lang }}" class="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800/70">{{ t.nav.home }}</a>
     {% for sec_id, sec_label, sec_href in nav_links %}
       <a
         href="{{ sec_href }}"

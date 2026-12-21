@@ -62,7 +62,7 @@ class SectionRouteTests(unittest.TestCase):
                 self.assertEqual(page_resp.status_code, 200)
                 self.assertIn(expected_marker, page_resp.body.decode("utf-8"))
 
-    def test_homepage_renders_hero_stats_and_footer_without_lotteries(self):
+    def test_homepage_renders_active_lotteries_without_hero(self):
         self.db["lotteries"] = [
             {
                 "id": "future-draw",
@@ -102,13 +102,14 @@ class SectionRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         html = response.body.decode("utf-8")
-        self.assertIn("Could you be our next car winner?", html)
-        self.assertIn('data-home-hero', html)
+        self.assertIn("Active Car Lotteries", html)
+        self.assertIn('id="lottery-cards-grid"', html)
         self.assertIn('data-toggle-lang="en"', html)
         self.assertIn('data-open-auth="login"', html)
-        self.assertIn('src="/static/images/hero_luxury_land_cruiser_1795673878564.jpg"', html)
-        self.assertNotIn('id="lottery-cards-grid"', html)
-        self.assertNotIn('data-open-checkout="future-draw"', html)
+        self.assertIn('data-open-checkout="future-draw"', html)
+        self.assertNotIn('data-home-hero', html)
+        self.assertNotIn('data-home-language', html)
+        self.assertNotIn('>Home<', html)
         self.assertNotIn("<footer", html)
         self.assertNotIn('href="#"', html)
 

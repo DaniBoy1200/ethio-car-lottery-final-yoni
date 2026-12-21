@@ -85,24 +85,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
 
         <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-slate-600 dark:text-zinc-300">
-          <a
-            href={`/?lang=${lang}`}
-            onClick={(e) => {
-              e.preventDefault();
-              onSelectSection(null);
-            }}
-            className={`transition-colors whitespace-nowrap shrink-0 py-1 border-b ${
-              activeSection === null
-                ? 'text-amber-300 border-amber-400 font-semibold'
-                : 'border-transparent hover:text-white hover:border-amber-400'
-            }`}
-          >
-            {t.nav.home}
-          </a>
           {navLinks.map((link) => {
             const isCurrent =
               activeSection === link.id ||
-              (link.id === 'winners' && activeSection === 'live-draw');
+              (link.id === 'winners' && activeSection === 'live-draw') ||
+              (link.id === 'lotteries' && activeSection === null);
             return (
               <a
                 key={link.id}
@@ -242,17 +229,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span>{t.nav.backBtn}</span>
             </a>
           )}
-          <a
-            href={`/?lang=${lang}`}
-            onClick={(e) => {
-              e.preventDefault();
-              setMobileOpen(false);
-              onSelectSection(null);
-            }}
-            className="block rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-100 dark:hover:bg-zinc-800/70"
-          >
-            {t.nav.home}
-          </a>
           {navLinks.map((link) => (
             <a
               key={link.id}

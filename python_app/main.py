@@ -1478,9 +1478,7 @@ def customer_home(
         lang,
         active_section,
         unauthorized,
-        "index.html"
-        if active_section is None
-        else PUBLIC_SECTION_TEMPLATES.get(active_section, "customer.html"),
+        "customer.html",
     )
 
 
