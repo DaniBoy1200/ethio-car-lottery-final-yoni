@@ -1145,6 +1145,19 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         grantedBy: user.email || PRIMARY_ADMIN_EMAIL,
         createdAt: serverTimestamp(),
       });
+      await fetch('/api/operators', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({
+          uid: cleanUid,
+          email: cleanEmail,
+          label: companyNameInput.trim() || 'Lottery Operator',
+        }),
+      }).catch(() => undefined);
       setCompanyUidInput('');
       setCompanyEmailInput('');
       setCompanyNameInput('');

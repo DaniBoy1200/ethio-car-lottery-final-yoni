@@ -1705,26 +1705,63 @@ def portal_login_submit(
         apps = db.get("operator_applications", [])
         lower_id = user_id.lower()
         phone_key = normalize_phone_key(user_id)
-        op = next(
-            (
-                a
-                for a in apps
-                if (lower_id and a.get("email", "").strip().lower() == lower_id)
-                or (phone_key and a.get("compactPhone") == phone_key)
-            ),
-            None,
-        )
+        matching_apps = [
+            a
+            for a in apps
+            if (lower_id and a.get("email", "").strip().lower() == lower_id)
+            or (phone_key and a.get("compactPhone") == phone_key)
+        ]
+        op = None
+        approved_matches = [
+            a
+            for a in matching_apps
+            if a.get("status") == "approved"
+            and _verify_operator_password(pwd, a.get("passwordHash", ""))
+        ]
+        if len(approved_matches) == 1:
+            op = approved_matches[0]
+        elif len(approved_matches) > 1:
+            logging.warning(
+                "Operator login failed: duplicate approved operator credentials for login_id=%s",
+                lower_id if "@" in lower_id else "[phone]",
+            )
+            return RedirectResponse(
+                url=f"/portal/login?portal=company&lang={lang}&error=Duplicate+approved+operator+credentials.+Contact+the+Super+Admin.",
+                status_code=303,
+            )
+        if op is None and len(matching_apps) == 1:
+            op = matching_apps[0]
 
         if not op:
             is_admin, is_company = _get_user_roles(lower_id, db)
+            matching_operators = [
+                o
+                for o in db.get("operators", [])
+                if o.get("email", "").strip().lower() == lower_id
+                or (
+                    phone_key
+                    and normalize_phone_key(
+                        o.get("compactPhone")
+                        or o.get("phoneNumber")
+                        or ""
+                    ) == phone_key
+                )
+            ]
+            if matching_operators:
+                is_company = True
             if (
                 (is_admin or is_company)
                 and PORTAL_PASSCODE
                 and hmac.compare_digest(pwd.strip(), PORTAL_PASSCODE)
             ):
+                session_email = (
+                    matching_operators[0].get("email", "").strip().lower()
+                    if matching_operators
+                    else lower_id
+                )
                 token = _sign_session(
                     {
-                        "email": lower_id,
+                        "email": session_email,
                         "exp": int(time.time()) + 60 * 60 * 12,
                     }
                 )
@@ -1738,6 +1775,16 @@ def portal_login_submit(
                 )
                 return response
 
+            if not is_admin and not is_company:
+                logging.warning(
+                    "Operator login failed: operator not found for login_id=%s",
+                    lower_id if "@" in lower_id else "[phone]",
+                )
+            else:
+                logging.warning(
+                    "Operator login failed: password mismatch for login_id=%s",
+                    lower_id,
+                )
             return RedirectResponse(
                 url=f"/portal/login?portal=company&lang={lang}&error=Invalid+Login+ID+or+password.+If+you+have+not+applied+yet,+switch+to+Register+Operator+/+Company.",
                 status_code=303,
@@ -1761,7 +1808,17 @@ def portal_login_submit(
                 status_code=303,
             )
 
-        if op.get("status") != "approved" or not _verify_operator_password(pwd, op.get("passwordHash", "")):
+        if op.get("status") != "approved":
+            return RedirectResponse(
+                url=f"/portal/login?portal=company&lang={lang}&error=Invalid+Login+ID+or+password.",
+                status_code=303,
+            )
+
+        if not _verify_operator_password(pwd, op.get("passwordHash", "")):
+            logging.warning(
+                "Operator login failed: password mismatch for login_id=%s",
+                lower_id if "@" in lower_id else "[phone]",
+            )
             return RedirectResponse(
                 url=f"/portal/login?portal=company&lang={lang}&error=Invalid+Login+ID+or+password.",
                 status_code=303,
@@ -1790,7 +1847,7 @@ def portal_login_submit(
 
     if not PORTAL_PASSCODE:
         return RedirectResponse(
-            url=f"/portal/login?portal={target_portal}&lang={lang}&error=Portal+passcode+not+configured+in+environment.",
+            url=f"/portal/login?portal={target_portal}&lang={lang}&error=Missing+server+environment+variable:+PORTAL_PASSCODE.",
             status_code=303,
         )
 
@@ -2261,6 +2318,7 @@ class StaffGrantPayload(BaseModel):
     uid: str = Field(..., pattern=r"^[a-zA-Z0-9_-]{2,128}$")
     email: str = Field(..., min_length=5, max_length=160)
     label: str = Field(..., min_length=2, max_length=80)
+    phoneNumber: str | None = Field(default=None, max_length=32)
 
 
 class CustomerRegisterPayload(BaseModel):
@@ -4749,16 +4807,110 @@ def add_operator(request: Request, payload: StaffGrantPayload):
     staff = _current_staff_user(request, db)
     if not staff or not staff["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin access required.")
+    clean_email = payload.email.strip().lower()
+    clean_phone = normalize_phone_key(payload.phoneNumber or "")
+    duplicate_phone = None
+    if clean_phone:
+        existing_grants = [
+            o
+            for o in db.get("operators", [])
+            if (
+                normalize_phone_key(
+                    o.get("compactPhone")
+                    or o.get("phoneNumber")
+                    or ""
+                )
+                == clean_phone
+            )
+            and o.get("uid") != payload.uid.strip()
+        ]
+        existing_applications = [
+            a
+            for a in db.get("operator_applications", [])
+            if normalize_phone_key(
+                a.get("compactPhone")
+                or a.get("phoneNumber")
+                or ""
+            ) == clean_phone
+        ]
+        duplicate_phone = next(
+            (
+                record
+                for record in [*existing_grants, *existing_applications]
+                if record
+            ),
+            None,
+        )
+    if duplicate_phone:
+        raise HTTPException(
+            status_code=409,
+            detail="An operator with this phone number already exists.",
+        )
+    phone_number = normalize_ethio_phone(payload.phoneNumber or "") if payload.phoneNumber else ""
+    compact_phone = normalize_phone_key(phone_number) if phone_number else ""
     record = {
         "uid": payload.uid.strip(),
-        "email": payload.email.strip().lower(),
+        "email": clean_email,
         "name": payload.label.strip(),
+        "phoneNumber": phone_number,
+        "compactPhone": compact_phone,
         "grantedBy": staff["email"],
     }
     db["operators"] = [o for o in db["operators"] if o["uid"] != record["uid"]]
     db["operators"].insert(0, record)
     store.save_all(db)
     return record
+
+
+@app.post("/api/admin/operators/{operator_id}/approve")
+def approve_operator_application(operator_id: str, request: Request):
+    db = store.get_all()
+    staff = _current_staff_user(request, db)
+    if not staff or not staff["is_admin"]:
+        raise HTTPException(status_code=403, detail="Admin access required.")
+
+    applications = db.get("operator_applications", [])
+    application = next(
+        (app for app in applications if str(app.get("id") or "") == operator_id),
+        None,
+    )
+    if not application:
+        raise HTTPException(status_code=404, detail="Operator application not found.")
+
+    email = str(application.get("email") or "").strip().lower()
+    phone_number = str(application.get("phoneNumber") or "").strip()
+    compact_phone = (
+        normalize_phone_key(application.get("compactPhone") or phone_number)
+    )
+    temporary_password = secrets.token_urlsafe(10)
+    application["status"] = "approved"
+    application["passwordHash"] = _hash_operator_password(temporary_password)
+    application["mustChangePassword"] = True
+    application["approvedAt"] = datetime.now(timezone.utc).isoformat()
+    application["approvedBy"] = staff["email"]
+    application["updatedAt"] = datetime.now(timezone.utc).isoformat()
+
+    grant = {
+        "uid": str(application.get("id") or f"OP-{secrets.token_hex(6)}"),
+        "email": email,
+        "name": str(application.get("companyName") or "Lottery Operator"),
+        "phoneNumber": phone_number,
+        "compactPhone": compact_phone,
+        "grantedBy": staff["email"],
+    }
+    grants = db.get("operators", [])
+    grants = [item for item in grants if str(item.get("uid") or "") != grant["uid"]]
+    grants.insert(0, grant)
+    db["operators"] = grants
+    db["operator_applications"] = applications
+    store.save_all(db)
+
+    return {
+        "approved": True,
+        "operator": grant,
+        "loginId": email or compact_phone,
+        "temporaryPassword": temporary_password,
+    }
 
 
 @app.delete("/api/operators/{uid}")
