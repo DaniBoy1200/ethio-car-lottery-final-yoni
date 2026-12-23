@@ -119,7 +119,7 @@ function getInitialPortalRoute(): PortalRoute {
   const params = new URLSearchParams(window.location.search);
   const portalParam = (params.get('portal') || params.get('role') || '').toLowerCase();
   if (path === '/admin' || portalParam === 'admin') return 'admin';
-  if (path === '/company' || portalParam === 'company') return 'company';
+  if (path === '/company' || path === '/operator' || portalParam === 'company') return 'company';
   return null;
 }
 

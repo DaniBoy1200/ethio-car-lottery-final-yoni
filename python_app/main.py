@@ -1834,6 +1834,15 @@ def portal_logout(
     return response
 
 
+@app.get("/operator", response_class=HTMLResponse)
+def operator_portal_alias(
+    request: Request,
+    ethio_car_lottery_lang: str | None = Cookie(default=None),
+):
+    lang = _resolve_lang(request, ethio_car_lottery_lang)
+    return RedirectResponse(url=f"/company?lang={lang}", status_code=302)
+
+
 @app.get("/company", response_class=HTMLResponse)
 def company_portal(
     request: Request,

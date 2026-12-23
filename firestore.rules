@@ -276,7 +276,7 @@ service cloud.firestore {
         incoming().userId == request.auth.uid &&
         incoming().status in ['PENDING', 'Confirmed'] &&
         incoming().createdAt == request.time &&
-        exists(/databases/$(database)/documents/lotteries/$(incoming().lotteryId));
+        exists(/databases/$(database)/documents/lotteries/$(incrdredoming().lotteryId));
       allow update: if isValidId(orderId) && isValidTicketOrder(incoming()) &&
         incoming().id == existing().id &&
         incoming().userId == existing().userId &&
