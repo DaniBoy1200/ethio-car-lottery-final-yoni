@@ -2793,8 +2793,8 @@ async def mark_customer_messages_read(request: Request):
 def list_admin_notifications(request: Request):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff or not staff["is_admin"]:
-        raise HTTPException(status_code=403, detail="Admin access required.")
+    if not staff or not (staff["is_admin"] or staff["is_company"]):
+        raise HTTPException(status_code=403, detail="Admin or operator access required.")
     campaigns = sorted(
         db.get("admin_notifications", []),
         key=lambda item: str(item.get("createdAt") or ""),
@@ -2845,8 +2845,8 @@ def create_admin_notification(
     with ORDER_TX_LOCK:
         db = store.get_all()
         staff = _current_staff_user(request, db)
-        if not staff or not staff["is_admin"]:
-            raise HTTPException(status_code=403, detail="Admin access required.")
+        if not staff or not (staff["is_admin"] or staff["is_company"]):
+            raise HTTPException(status_code=403, detail="Admin or operator access required.")
 
         members = _build_notification_members(db)
         member_map = {str(member["id"]): member for member in members}
@@ -2907,7 +2907,7 @@ def create_admin_notification(
             db,
             action="ADMIN_NOTIFICATION_CREATED",
             actor_email=staff["email"],
-            actor_role="admin",
+            actor_role="admin" if staff["is_admin"] else "operator",
             summary=f"Created notification {notification_id} for {campaign['targetDescription']} via {payload.channel}.",
         )
         store.save_all(db)

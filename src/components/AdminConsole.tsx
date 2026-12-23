@@ -119,16 +119,9 @@ interface AdminConsoleProps {
 }
 
 type AdminSection =
-  | 'overview'
-  | 'lotteries'
-  | 'draw'
-  | 'orders'
-  | 'winners'
-  | 'prizes'
-  | 'results'
-  | 'inquiries'
   | 'operators'
-  | 'access';
+  | 'financial'
+  | 'winners';
 
 const DEFAULT_SHOWROOM_IMAGE = '/src/assets/images/car_hyundai_tucson_2024_1795673880237.jpg';
 
@@ -185,7 +178,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const t = TRANSLATIONS[lang].portal;
   const tl = TRANSLATIONS[lang];
 
-  const [section, setSection] = useState<AdminSection>('overview');
+  const [section, setSection] = useState<AdminSection>('operators');
   const [actionBusy, setActionBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState('');
   const [resultsFilter, setResultsFilter] = useState<
@@ -1498,7 +1491,7 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   }, [orders, pendingPreviewOrderId]);
 
   const handleJumpToOrder = async (orderId: string) => {
-    setSection('orders');
+    setSection('operators');
     setOrderTab('all');
     setOrderSearch(orderId);
     setPendingPreviewOrderId(orderId);
@@ -1548,19 +1541,12 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'overview', label: t.overview, icon: LayoutDashboard },
-    { id: 'lotteries', label: t.lotteries, icon: Car },
-    { id: 'draw', label: t.draw, icon: Dices },
-    { id: 'orders', label: t.orders, icon: Ticket },
-    { id: 'winners', label: t.winners, icon: Award },
-    { id: 'prizes', label: t.prizes, icon: Trophy },
-    { id: 'results', label: t.results, icon: Clock },
-    { id: 'inquiries', label: t.inquiries, icon: Inbox },
     { id: 'operators', label: t.operators, icon: Building2 },
-    { id: 'access', label: t.access, icon: Users },
+    { id: 'financial', label: 'Financial Summary & Export', icon: Banknote },
+    { id: 'winners', label: 'Winners & Audit', icon: Award },
   ];
 
-  const activeLabel = navItems.find((n) => n.id === section)?.label ?? t.overview;
+  const activeLabel = navItems.find((n) => n.id === section)?.label ?? 'Company Operators';
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-[#090B0E] text-slate-900 dark:text-zinc-100 flex flex-col lg:flex-row">
@@ -1649,13 +1635,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onSwitchRoleView('company')}
-                className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                {t.roleCompany}
-              </button>
-              <button
-                type="button"
                 onClick={() => onSwitchRoleView('customer')}
                 className="rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
@@ -1696,27 +1675,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               })}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowOfflineModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-300 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Banknote className="h-4 w-4" aria-hidden="true" />
-              <span>{t.bookOfflineCashBtn}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSection('lotteries');
-                resetCreateModalFields();
-                setShowCreateModal(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs sm:text-sm font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>{t.newLottery}</span>
-            </button>
           </div>
         </header>
 
@@ -1875,6 +1833,17 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
               />
 
               <OperatorAuditLogPanel lang={lang} logs={operatorAuditLogs} />
+            </div>
+          )}
+
+          {section === 'financial' && (
+            <div className="space-y-6">
+              <FinancialSummaryPanel
+                lang={lang}
+                user={user}
+                summaries={financialSummaries}
+                onError={(msg) => setStatusBanner(msg)}
+              />
             </div>
           )}
 

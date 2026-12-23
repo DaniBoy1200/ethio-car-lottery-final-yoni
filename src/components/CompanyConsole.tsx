@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  Megaphone,
   PauseCircle,
   Pencil,
   PlayCircle,
@@ -91,7 +92,8 @@ type CompanySection =
   | 'draw'
   | 'orders'
   | 'prizes'
-  | 'results';
+  | 'results'
+  | 'notifications';
 
 const DEFAULT_SHOWROOM_IMAGE = '/src/assets/images/car_hyundai_tucson_2024_1795673880237.jpg';
 
@@ -167,6 +169,10 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   const [section, setSection] = useState<CompanySection>('overview');
   const [actionBusy, setActionBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState('');
+  const [broadcastTitle, setBroadcastTitle] = useState('');
+  const [broadcastBody, setBroadcastBody] = useState('');
+  const [broadcastChannel, setBroadcastChannel] = useState<'In-App' | 'SMS (+251)' | 'Both'>('In-App');
+  const [broadcastBusy, setBroadcastBusy] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [resultsFilter, setResultsFilter] = useState<
     'all' | 'REGISTERED_MATCH' | 'UNREGISTERED_REDRAW'
@@ -950,6 +956,40 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     setStatusBanner(`Winner SMS sent for ticket ${ticketId}.`);
   };
 
+  const handleSendBroadcast = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!broadcastTitle.trim() || !broadcastBody.trim()) {
+      setStatusBanner('Enter a broadcast title and message.');
+      return;
+    }
+    setBroadcastBusy(true);
+    try {
+      const response = await fetch('/api/admin/notifications', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: await buildStaffHeaders(true),
+        body: JSON.stringify({
+          title: broadcastTitle.trim(),
+          body: broadcastBody.trim(),
+          channel: broadcastChannel,
+          audienceType: 'ALL',
+          participantIds: [],
+          sendMode: 'NOW',
+          scheduledAt: null,
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { detail?: string };
+      if (!response.ok) throw new Error(data.detail || `Unable to send broadcast (HTTP ${response.status}).`);
+      setBroadcastTitle('');
+      setBroadcastBody('');
+      setStatusBanner('Broadcast notification sent.');
+    } catch (error) {
+      setStatusBanner(error instanceof Error ? error.message : 'Unable to send broadcast.');
+    } finally {
+      setBroadcastBusy(false);
+    }
+  };
+
   const navItems: {
     id: CompanySection;
     label: string;
@@ -962,6 +1002,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     { id: 'orders', label: t.orders, icon: Ticket },
     { id: 'prizes', label: t.prizes, icon: Trophy },
     { id: 'results', label: t.results, icon: Clock },
+    { id: 'notifications', label: 'Broadcast Notifications', icon: Megaphone },
   ];
 
   return (
@@ -1691,6 +1732,60 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+          {section === 'notifications' && (
+            <div className="max-w-3xl space-y-5">
+              <div>
+                <h2 className="font-display text-lg font-bold">Broadcast Notifications</h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
+                  Send an in-app or SMS broadcast to registered members.
+                </p>
+              </div>
+              <form
+                onSubmit={handleSendBroadcast}
+                className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 space-y-4"
+              >
+                <div>
+                  <label className="block text-xs font-medium mb-1.5">Title</label>
+                  <input
+                    value={broadcastTitle}
+                    onChange={(e) => setBroadcastTitle(e.target.value)}
+                    maxLength={120}
+                    className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1.5">Message</label>
+                  <textarea
+                    value={broadcastBody}
+                    onChange={(e) => setBroadcastBody(e.target.value)}
+                    maxLength={1000}
+                    rows={5}
+                    className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium mb-1.5">Channel</label>
+                  <select
+                    value={broadcastChannel}
+                    onChange={(e) => setBroadcastChannel(e.target.value as 'In-App' | 'SMS (+251)' | 'Both')}
+                    className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm"
+                  >
+                    <option value="In-App">In-App</option>
+                    <option value="SMS (+251)">SMS (+251)</option>
+                    <option value="Both">In-App + SMS</option>
+                  </select>
+                </div>
+                <button
+                  type="submit"
+                  disabled={broadcastBusy}
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-4 py-2 text-sm font-semibold text-white"
+                >
+                  {broadcastBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Megaphone className="h-4 w-4" />}
+                  Send Broadcast
+                </button>
+              </form>
             </div>
           )}
         </main>
