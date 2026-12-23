@@ -1840,7 +1840,9 @@ def operator_portal_alias(
     ethio_car_lottery_lang: str | None = Cookie(default=None),
 ):
     lang = _resolve_lang(request, ethio_car_lottery_lang)
-    return RedirectResponse(url=f"/company?lang={lang}", status_code=302)
+    response = RedirectResponse(url=f"/company?lang={lang}", status_code=302)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/company", response_class=HTMLResponse)
@@ -1932,7 +1934,9 @@ def admin_portal(
         store.save_all(db)
     staff = _current_staff_user(request, db)
     if not staff:
-        return RedirectResponse(url=f"/portal/login?portal=admin&lang={lang}", status_code=302)
+        response = RedirectResponse(url=f"/portal/login?portal=admin&lang={lang}", status_code=302)
+        response.headers["Cache-Control"] = "private, no-store"
+        return response
     if not staff["is_admin"]:
         return RedirectResponse(url=f"/?lang={lang}&unauthorized=1", status_code=302)
 
