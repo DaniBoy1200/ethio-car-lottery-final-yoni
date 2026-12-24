@@ -19,6 +19,7 @@
           ('members', 'Members & Ticket History', 'users'),
           ('draw', t.portal.draw, 'dices'),
           ('orders', t.portal.orders, 'ticket'),
+          ('notifications', t.portal.notificationBroadcastSection, 'send'),
           ('financials', t.portal.financialSummaryTitle, 'file-spreadsheet'),
           ('prizes', t.portal.prizes, 'trophy'),
           ('results', t.portal.results, 'history'),
@@ -617,6 +618,154 @@
               {% endfor %}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {# Broadcast Notifications #}
+      <div data-portal-section="notifications" class="portal-section hidden space-y-6">
+        <div>
+          <h2 class="font-display text-xl font-bold">{{ t.portal.notificationBroadcastSection }}</h2>
+          <p class="mt-1 text-sm text-slate-500 dark:text-zinc-400">{{ t.portal.notificationBroadcastSubtitle }}</p>
+        </div>
+
+        <div class="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-3">
+          {% for item in [
+            ('campaigns', t.portal.notificationKpiCampaigns),
+            ('scheduled', t.portal.notificationKpiScheduled),
+            ('targeted', t.portal.notificationTotalTargeted),
+            ('delivered', t.portal.notificationKpiDelivered),
+            ('failed', t.portal.notificationFailed),
+            ('read', t.portal.notificationKpiRead)
+          ] %}
+          <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4">
+            <p class="text-xs text-slate-500 dark:text-zinc-400">{{ item[1] }}</p>
+            <p id="notification-kpi-{{ item[0] }}" class="mt-1 font-mono-tabular text-2xl font-bold">0</p>
+          </div>
+          {% endfor %}
+        </div>
+        <div id="notification-load-error" class="hidden rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300" role="alert">
+          <span id="notification-load-error-text"></span>
+          <button id="notification-retry-load" type="button" class="ml-2 underline font-semibold">{{ t.portal.notificationRetryLoad }}</button>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 sm:p-6">
+          <form id="admin-notification-form" class="space-y-5">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <label for="notification-title" class="mb-1.5 block text-xs font-semibold">{{ t.portal.notificationTitleLabel }}</label>
+                <input id="notification-title" type="text" required maxlength="120" placeholder="{{ t.portal.notificationTitlePlaceholder }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-sm" />
+              </div>
+              <div>
+                <label for="notification-channel" class="mb-1.5 block text-xs font-semibold">{{ t.portal.notificationChannelLabel }}</label>
+                <select id="notification-channel" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-sm">
+                  <option value="In-App">{{ t.portal.notificationChannelInApp }}</option>
+                  <option value="SMS (+251)">{{ t.portal.notificationChannelSms }}</option>
+                  <option value="Both">{{ t.portal.notificationChannelBoth }}</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label for="notification-body" class="mb-1.5 block text-xs font-semibold">{{ t.portal.notificationBodyLabel }}</label>
+              <textarea id="notification-body" rows="4" required maxlength="1000" aria-describedby="notification-body-guidance notification-body-count notification-gateway-note" placeholder="{{ t.portal.notificationBodyPlaceholder }}" class="w-full resize-y rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-sm"></textarea>
+              <div class="mt-1 flex flex-wrap items-start justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400">
+                <p id="notification-body-guidance">{{ t.portal.notificationBodyGuidance }}</p>
+                <span id="notification-body-count" aria-live="polite">0 / 1000</span>
+              </div>
+              <p id="notification-gateway-note" class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">{{ t.portal.notificationGatewayNote }}</p>
+            </div>
+
+            <fieldset class="space-y-3">
+              <legend class="mb-2 text-xs font-semibold">{{ t.portal.notificationAudienceLabel }}</legend>
+              <div class="flex flex-wrap gap-3">
+                <label class="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs cursor-pointer">
+                  <input type="radio" name="notification-audience" value="ALL" checked />
+                  <span>{{ t.portal.notificationAllUsers }} ({{ notification_members|length }})</span>
+                </label>
+                <label class="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs cursor-pointer">
+                  <input type="radio" name="notification-audience" value="SELECTED" />
+                  <span>{{ t.portal.notificationSelectedUsers }}</span>
+                </label>
+              </div>
+              <div id="notification-member-picker" class="hidden space-y-2 rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-3">
+                <input id="notification-member-search" type="search" placeholder="{{ t.portal.notificationMembersSearch }}" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-3 py-2 text-xs" />
+                <p class="text-[11px] text-slate-500 dark:text-zinc-400">{{ t.portal.notificationSelectMembersHint }} <span id="notification-selected-count">0</span></p>
+                <div id="notification-member-list" class="max-h-56 overflow-y-auto divide-y divide-slate-200 dark:divide-zinc-800">
+                  {% for member in notification_members %}
+                  <label data-notification-member-row data-search="{{ member.searchText }}" class="flex items-start gap-2.5 py-2.5 text-xs cursor-pointer">
+                    <input type="checkbox" data-notification-member value="{{ member.id }}" class="mt-0.5" />
+                    <span class="min-w-0">
+                      <span class="block font-semibold text-slate-800 dark:text-zinc-200">{{ member.name }}</span>
+                      <span class="block font-mono-tabular text-[11px] text-slate-500 dark:text-zinc-400">{{ member.phoneNumber }}</span>
+                      <span class="block text-[11px] text-slate-500 dark:text-zinc-500">{{ member.roundNames|join(', ') }}</span>
+                    </span>
+                  </label>
+                  {% endfor %}
+                </div>
+              </div>
+            </fieldset>
+
+            <fieldset class="space-y-3">
+              <legend class="mb-2 text-xs font-semibold">{{ t.portal.notificationSendNow }}</legend>
+              <div class="flex flex-wrap gap-3">
+                <label class="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs cursor-pointer">
+                  <input type="radio" name="notification-send-mode" value="NOW" checked />
+                  <span>{{ t.portal.notificationSendNow }}</span>
+                </label>
+                <label class="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs cursor-pointer">
+                  <input type="radio" name="notification-send-mode" value="SCHEDULED" />
+                  <span>{{ t.portal.notificationScheduleLater }}</span>
+                </label>
+              </div>
+              <div id="notification-schedule-wrap" class="hidden max-w-sm">
+                <label for="notification-scheduled-at" class="mb-1.5 block text-xs font-semibold">{{ t.portal.notificationScheduleLabel }}</label>
+                <input id="notification-scheduled-at" type="datetime-local" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-sm" />
+              </div>
+            </fieldset>
+
+            <div id="notification-form-error" class="hidden rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300" role="alert"></div>
+            <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 dark:border-zinc-800 pt-4">
+              <span id="notification-form-status" class="text-xs text-slate-500 dark:text-zinc-400" role="status"></span>
+              <button id="notification-send-btn" type="submit" class="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-4 py-2.5 text-sm font-semibold text-white cursor-pointer">
+                {{ icon('send', 'h-4 w-4') }} {{ t.portal.notificationSendButton }}
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-hidden">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-zinc-800 px-5 py-4">
+            <h3 class="font-display text-base font-semibold">{{ t.portal.notificationHistoryTitle }}</h3>
+            <div class="flex flex-wrap gap-2">
+              <input id="notification-history-search" type="search" placeholder="{{ t.portal.notificationHistorySearch }}" class="rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2 text-xs" />
+              <select id="notification-history-status" class="rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2 text-xs">
+                <option value="ALL">{{ t.portal.notificationStatusAll }}</option>
+                <option value="SENT">{{ t.portal.notificationStatusSent }}</option>
+                <option value="SCHEDULED">{{ t.portal.notificationScheduleLater }}</option>
+                <option value="FAILED">{{ t.portal.notificationStatusFailed }}</option>
+                <option value="CANCELLED">{{ t.portal.notificationStatusCancelled }}</option>
+              </select>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[980px] text-left text-xs">
+              <thead class="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500 dark:text-zinc-400">
+                <tr>
+                  <th class="px-4 py-3">{{ t.portal.notificationTitleLabel }}</th>
+                  <th class="px-4 py-3">{{ t.portal.notificationAudienceColumn }}</th>
+                  <th class="px-4 py-3">{{ t.portal.notificationChannelColumn }}</th>
+                  <th class="px-4 py-3">{{ t.portal.notificationDateColumn }}</th>
+                  <th class="px-4 py-3">{{ t.portal.notificationStatusColumn }}</th>
+                  <th class="px-4 py-3">{{ t.portal.notificationTotalTargeted }}</th>
+                  <th class="px-4 py-3">{{ t.portal.notificationDelivered }}</th>
+                  <th class="px-4 py-3">{{ t.portal.notificationFailed }}</th>
+                  <th class="px-4 py-3">{{ t.portal.notificationReadOpened }}</th>
+                  <th class="px-4 py-3 text-right">{{ t.portal.notificationActionsColumn }}</th>
+                </tr>
+              </thead>
+              <tbody id="notification-history-body" class="divide-y divide-slate-100 dark:divide-zinc-800"></tbody>
+            </table>
+          </div>
+          <p id="notification-history-empty" class="hidden px-5 py-8 text-center text-xs text-slate-500 dark:text-zinc-400">{{ t.portal.notificationNoHistory }}</p>
         </div>
       </div>
 

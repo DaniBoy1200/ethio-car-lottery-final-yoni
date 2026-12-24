@@ -1970,6 +1970,7 @@ def company_portal(
             "is_admin_preview": False,
             "lotteries": assigned_lotteries,
             "orders": assigned_orders,
+            "notification_members": _build_notification_members(db),
             "prizes": assigned_prizes,
             "draw_results": assigned_draw_results,
             "financial_summaries": build_financial_summaries(db, staff["email"]),
@@ -2080,6 +2081,7 @@ def admin_portal(
                 "is_admin_preview": True,
                 "lotteries": lotteries_with_inputs,
                 "orders": db["orders"],
+                "notification_members": _build_notification_members(db),
                 "prizes": _sanitize_prizes(db.get("prizes", [])),
                 "draw_results": db.get("draw_results", []),
                 "financial_summaries": build_financial_summaries(db),
@@ -3100,8 +3102,8 @@ def cancel_scheduled_admin_notification(notification_id: str, request: Request):
     with ORDER_TX_LOCK:
         db = store.get_all()
         staff = _current_staff_user(request, db)
-        if not staff or not staff["is_admin"]:
-            raise HTTPException(status_code=403, detail="Admin access required.")
+        if not staff or not (staff["is_admin"] or staff["is_company"]):
+            raise HTTPException(status_code=403, detail="Admin or operator access required.")
         campaign = next(
             (item for item in db.get("admin_notifications", []) if item.get("id") == notification_id),
             None,
@@ -3116,7 +3118,7 @@ def cancel_scheduled_admin_notification(notification_id: str, request: Request):
             db,
             action="ADMIN_NOTIFICATION_CANCELLED",
             actor_email=staff["email"],
-            actor_role="admin",
+            actor_role="admin" if staff["is_admin"] else "operator",
             summary=f"Cancelled scheduled notification {notification_id} before dispatch.",
         )
         store.save_all(db)
