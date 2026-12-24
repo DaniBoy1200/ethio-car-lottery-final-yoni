@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Lock,
+  Search,
   ShieldCheck,
   Smartphone,
   Shuffle,
@@ -26,6 +27,7 @@ import {
   MAX_PARTICIPANTS_PER_LOTTERY,
   PaymentChannel,
   PurchasedTicketRecord,
+  TICKET_GRID_MAX,
   buildLotteryTicketGrid,
   formatCombinationBracket,
   formatTicketNumber3,
@@ -77,7 +79,8 @@ const DEFAULT_RECEIVING_ACCOUNTS: ReceivingAccounts = {
 };
 
 type FlowStep = 'details' | 'payment' | 'confirmed';
-const TICKET_PAGE_SIZE = 40;
+const PAGE_SIZE = 30;
+const TOTAL_TICKETS = TICKET_GRID_MAX;
 const TICKET_RANGE_SIZE = 400;
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 const ALLOWED_RECEIPT_TYPES = new Set(['image/png', 'image/jpeg']);
@@ -144,7 +147,7 @@ const TicketCell = React.memo(function TicketCell({
             ? soldError
             : `#${ticketNumber}`
       }
-      className={`min-h-0 w-full min-w-0 rounded-md border px-0.5 py-1 text-center transition-colors flex items-center justify-center gap-1 sm:min-h-[40px] sm:rounded-lg sm:px-1 sm:py-2 ${tileClasses} ${
+      className={`min-h-10 w-full min-w-0 rounded-md border px-0.5 py-1 text-center transition-colors flex items-center justify-center gap-1 sm:rounded-lg sm:px-1 sm:py-2 ${tileClasses} ${
         highlighted ? 'ring-2 ring-amber-300 ring-offset-2 ring-offset-[#090B0E]' : ''
       }`}
     >
@@ -215,6 +218,8 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
   const [targetQty, setTargetQty] = useState<number>(1);
   const [activePage, setActivePage] = useState<number>(1);
   const [highlightedTicket, setHighlightedTicket] = useState<string>('');
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [ticketSearchOutOfRange, setTicketSearchOutOfRange] = useState(false);
   const [showTicketPicker, setShowTicketPicker] = useState<boolean>(true);
   const [remoteAvailability, setRemoteAvailability] = useState<{
     lotteryId: string;
@@ -243,6 +248,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const gridTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const t = TRANSLATIONS[lang].checkout;
   const speakGuide = (step: 'choose' | 'pay' | 'member') => {
     if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') return;
@@ -328,6 +334,8 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
       setTargetQty(1);
       setActivePage(1);
       setHighlightedTicket('');
+      setTicketSearch('');
+      setTicketSearchOutOfRange(false);
       setShowTicketPicker(true);
       setPaymentChannel('Telebirr');
       setTransactionRef('');
@@ -477,11 +485,12 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
     return map;
   }, [ticketCatalog]);
 
-  const totalTicketPages = Math.max(1, Math.ceil(ticketCatalog.length / TICKET_PAGE_SIZE));
-  const activePageStart = (activePage - 1) * TICKET_PAGE_SIZE + 1;
+  const totalTicketCount = Math.min(TOTAL_TICKETS, ticketCatalog.length);
+  const totalTicketPages = Math.max(1, Math.ceil(totalTicketCount / PAGE_SIZE));
+  const activePageStart = (activePage - 1) * PAGE_SIZE + 1;
   const activePageEnd = Math.min(
-    ticketCatalog.length,
-    activePage * TICKET_PAGE_SIZE
+    totalTicketCount,
+    activePage * PAGE_SIZE
   );
   const activePageItems = useMemo(
     () => ticketCatalog.slice(activePageStart - 1, activePageEnd),
@@ -494,17 +503,16 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
         (_, index) => ({
           index,
           start: index * TICKET_RANGE_SIZE + 1,
-          end: Math.min(ticketCatalog.length, (index + 1) * TICKET_RANGE_SIZE),
+          end: Math.min(totalTicketCount, (index + 1) * TICKET_RANGE_SIZE),
         })
       ),
-    [ticketCatalog.length]
+    [totalTicketCount]
   );
-  const activeRangeIndex = Math.floor((activePageStart - 1) / TICKET_RANGE_SIZE);
-  const pageRangeStatus = t.pageRangeStatus
-    .replace('{page}', String(activePage))
-    .replace('{pages}', String(totalTicketPages))
-    .replace('{start}', formatTicketNumber3(activePageStart))
-    .replace('{end}', formatTicketNumber3(activePageEnd));
+  const searchedTicketNumber = /^\d{4}$/.test(ticketSearch) ? Number(ticketSearch) : 0;
+  const activeRangeNumber = searchedTicketNumber >= activePageStart && searchedTicketNumber <= activePageEnd
+    ? searchedTicketNumber
+    : activePageEnd;
+  const activeRangeIndex = Math.max(0, Math.floor((activeRangeNumber - 1) / TICKET_RANGE_SIZE));
 
   useEffect(() => {
     if (activePage > totalTicketPages) setActivePage(totalTicketPages);
@@ -620,7 +628,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
 
   const jumpToTicketNumber = useCallback((ticketNumber: string) => {
     const number = Number(ticketNumber);
-    const page = Math.ceil(number / TICKET_PAGE_SIZE);
+    const page = Math.ceil(number / PAGE_SIZE);
     setActivePage(page);
     setHighlightedTicket(ticketNumber);
     if (highlightTimerRef.current) {
@@ -631,6 +639,47 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
       1400
     );
   }, []);
+
+  const handleTicketLookup = useCallback((value: string) => {
+    const trimmed = value.trim();
+    if (!/^\d{1,4}$/.test(trimmed)) {
+      setTicketSearchOutOfRange(true);
+      return;
+    }
+
+    const number = Number(trimmed);
+    const match = ticketCatalog.find((item) => Number(item.ticketNumber) === number);
+    if (number < 1 || number > totalTicketCount || !match) {
+      setTicketSearchOutOfRange(true);
+      return;
+    }
+
+    setTicketSearch(formatTicketNumber3(number));
+    setTicketSearchOutOfRange(false);
+    jumpToTicketNumber(match.ticketNumber);
+  }, [jumpToTicketNumber, ticketCatalog, totalTicketCount]);
+
+  const handleGridTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    const touch = event.changedTouches[0];
+    gridTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleGridTouchEnd = (event: React.TouchEvent<HTMLDivElement>) => {
+    const start = gridTouchStartRef.current;
+    const touch = event.changedTouches[0];
+    gridTouchStartRef.current = null;
+    if (!start || !touch) return;
+
+    const deltaX = touch.clientX - start.x;
+    const deltaY = touch.clientY - start.y;
+    if (Math.abs(deltaX) < 48 || Math.abs(deltaX) < Math.abs(deltaY)) return;
+
+    setActivePage((page) => (
+      deltaX < 0
+        ? Math.min(totalTicketPages, page + 1)
+        : Math.max(1, page - 1)
+    ));
+  };
 
   const handleQuickPick = (overrideCount?: number) => {
     setErrorMsg('');
@@ -863,18 +912,20 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
   ];
   const currentStepNumber =
     step === 'details' ? 1 : step === 'payment' ? 2 : 3;
+  const ticketPickerIsVisible =
+    step === 'details' && (showTicketPicker || qty === 0);
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 overflow-hidden"
       role="dialog"
       aria-modal="true"
-      aria-labelledby={step === 'details' && showTicketPicker ? 'ticket-picker-title' : 'purchase-modal-title'}
+      aria-labelledby={ticketPickerIsVisible ? 'ticket-picker-title' : 'purchase-modal-title'}
     >
       <div className="relative flex h-[100dvh] max-h-[100dvh] w-full max-w-2xl flex-col overflow-hidden bg-white dark:bg-[#11151B] shadow-2xl sm:h-[calc(100dvh-2rem)] sm:rounded-2xl sm:border sm:border-slate-200 sm:dark:border-zinc-800">
         <div className="h-[3px] w-full bg-gradient-to-r from-emerald-600 via-amber-500 to-red-600" />
 
-        {!(step === 'details' && showTicketPicker) && (
+        {!ticketPickerIsVisible && (
         <>
         <div className="flex items-center justify-between border-b border-slate-200 dark:border-zinc-800 px-6 py-4">
           <div>
@@ -939,8 +990,10 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
         </>
         )}
 
-        <div className="flex flex-1 min-h-0 flex-col overflow-y-auto p-4 sm:p-6">
-          {step === 'details' && (
+        <div className={`flex min-h-0 flex-1 flex-col ${
+          ticketPickerIsVisible ? 'overflow-hidden p-2' : 'overflow-y-auto p-4 sm:p-6'
+        }`}>
+          {step === 'details' && !ticketPickerIsVisible && (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-3.5">
               <div className="text-xs text-slate-600 dark:text-zinc-400">
                 {t.selectedVehicle}
@@ -963,7 +1016,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
             </div>
           )}
 
-          {errorMsg && (
+          {errorMsg && !ticketPickerIsVisible && (
             <div
               role="alert"
               className="rounded-lg border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-sm text-red-700 dark:text-red-300"
@@ -973,7 +1026,10 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
           )}
 
           {step === 'details' && (
-            <form onSubmit={handleContinueFromStep1} className="flex min-h-0 flex-1 flex-col gap-4">
+            <form
+              onSubmit={handleContinueFromStep1}
+              className={`flex min-h-0 flex-1 flex-col ${ticketPickerIsVisible ? 'gap-0' : 'gap-4'}`}
+            >
               {!showTicketPicker && qty > 0 && (
               <>
               {/* Step 1 Summary Card */}
@@ -1087,97 +1143,141 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
               </>
               )}
 
-              {/* Ticket selection remains isolated from checkout details to fit without scrolling. */}
               {(showTicketPicker || qty === 0) && (
-                <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-3 sm:p-4">
-                  <div className="shrink-0 space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 id="ticket-picker-title" className="font-display text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                          {t.chooseTitle}
-                        </h3>
-                        <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-                          {(targetQty === 1 ? t.selectionProgressOne : t.selectionProgressMany)
-                            .replace('{count}', String(targetQty))
-                            .replace('{selected}', String(qty))}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleQuickPick(targetQty)}
-                          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 px-2.5 text-xs font-semibold text-slate-700 dark:text-zinc-200"
-                        >
-                          <Shuffle className="h-3.5 w-3.5" aria-hidden="true" />
-                          {t.shuffleTickets}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={onClose}
-                          aria-label={t.closeTicketPicker}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-300"
-                        >
-                          <X className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </div>
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-zinc-800 dark:bg-[#090B0E] sm:p-4">
+                  <div className="shrink-0 space-y-1.5">
+                    <div className="flex h-8 items-center gap-1.5">
+                      <h3
+                        id="ticket-picker-title"
+                        className="min-w-0 flex-1 truncate whitespace-nowrap font-display text-sm font-bold text-slate-900 dark:text-white"
+                      >
+                        {t.chooseTitle}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickPick(targetQty)}
+                        aria-label={t.shuffleTickets}
+                        title={t.shuffleTickets}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-300 text-slate-700 dark:border-zinc-700 dark:text-zinc-200"
+                      >
+                        <Shuffle className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label={t.closeTicketPicker}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-300 text-slate-600 dark:border-zinc-700 dark:text-zinc-300"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={handlePickRandomTicket}
-                      className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-3 py-2 text-sm font-semibold text-white transition-colors hover:bg-[#047857]"
-                    >
-                      <Zap className="h-4 w-4" aria-hidden="true" />
-                      {t.randomTicket}
-                    </button>
+                    <p className="truncate text-[10px] leading-4 text-slate-500 dark:text-zinc-400">
+                      {(targetQty === 1 ? t.selectionProgressOne : t.selectionProgressMany)
+                        .replace('{count}', String(targetQty))
+                        .replace('{selected}', String(qty))}
+                    </p>
 
                     <div
-                      className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 dark:text-zinc-300"
+                      className="flex h-4 items-center justify-between gap-1 text-[9px] leading-none text-slate-600 dark:text-zinc-300"
                       aria-label={t.ticketStatusLegend}
                     >
-                      <div className="flex items-center gap-1.5">
-                        <span className="h-3 w-3 rounded-sm bg-[#10B981]" />
-                        <span>{t.legendSelected}</span>
+                      <div className="flex min-w-0 items-center gap-1">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-[#10B981]" />
+                        <span className="truncate">{t.legendSelected}</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="h-3 w-3 rounded-sm bg-amber-400" />
-                        <span>{t.legendPending}</span>
+                      <div className="flex min-w-0 items-center gap-1">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-amber-400" />
+                        <span className="truncate">{t.legendPending}</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="h-3 w-3 rounded-sm bg-rose-500" />
-                        <span>{t.legendSold}</span>
+                      <div className="flex min-w-0 items-center gap-1">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-rose-500" />
+                        <span className="truncate">{t.legendSold}</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="h-3 w-3 rounded-sm border border-zinc-500" />
-                        <span>{t.legendAvailable}</span>
+                      <div className="flex min-w-0 items-center gap-1">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-zinc-500" />
+                        <span className="truncate">{t.legendAvailable}</span>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="shrink-0 text-xs font-medium text-slate-500 dark:text-zinc-400">
-                        {t.ticketRangeLabel}
-                      </span>
-                      <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto scrollbar-none">
-                        {ticketRanges.map((range) => (
-                          <button
-                            key={range.index}
-                            type="button"
-                            onClick={() => setActivePage(Math.floor((range.start - 1) / TICKET_PAGE_SIZE) + 1)}
-                            aria-current={activeRangeIndex === range.index ? 'true' : undefined}
-                            className={`shrink-0 rounded-lg border px-2.5 py-2 font-mono-tabular text-[11px] font-semibold ${
-                              activeRangeIndex === range.index
-                                ? 'border-[#10B981] bg-[#10B981]/10 text-emerald-800 dark:text-emerald-200'
-                                : 'border-slate-300 dark:border-zinc-700 text-slate-600 dark:text-zinc-400'
-                            }`}
-                          >
-                            {formatTicketNumber3(range.start)}-{formatTicketNumber3(range.end)}
-                          </button>
-                        ))}
-                      </div>
+                    <div className="grid h-8 grid-cols-[minmax(0,1fr)_auto] gap-1.5">
+                      <label className="flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-300 px-2 dark:border-zinc-700">
+                        <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
+                        <input
+                          type="search"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={ticketSearch}
+                          aria-label={t.ticketSearchPlaceholder}
+                          aria-invalid={ticketSearchOutOfRange}
+                          placeholder={t.ticketSearchPlaceholder}
+                          onChange={(event) => {
+                            const nextValue = event.target.value.replace(/\D/g, '').slice(0, 4);
+                            setTicketSearch(nextValue);
+                            setTicketSearchOutOfRange(false);
+                            if (nextValue.length === 4) handleTicketLookup(nextValue);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault();
+                              handleTicketLookup(ticketSearch);
+                            }
+                          }}
+                          className="h-full min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400 dark:text-white dark:placeholder:text-zinc-500"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={handlePickRandomTicket}
+                        aria-label={t.randomTicket}
+                        title={t.randomTicket}
+                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#059669] px-2 text-[10px] font-semibold text-white"
+                      >
+                        <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t.randomTicketShort}</span>
+                      </button>
+                    </div>
+                    {ticketSearchOutOfRange && (
+                      <p role="status" className="text-[10px] leading-3 text-rose-600 dark:text-rose-400">
+                        {t.ticketSearchOutOfRange}
+                      </p>
+                    )}
+
+                    <div
+                      role="group"
+                      aria-label={t.ticketRangeLabel}
+                      className="grid min-w-0 gap-1"
+                      style={{
+                        gridTemplateColumns: `repeat(${Math.max(1, ticketRanges.length)}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {ticketRanges.map((range) => (
+                        <button
+                          key={range.index}
+                          type="button"
+                          onClick={() => {
+                            setTicketSearch('');
+                            setTicketSearchOutOfRange(false);
+                            setActivePage(Math.floor((range.start - 1) / PAGE_SIZE) + 1);
+                          }}
+                          aria-label={`${formatTicketNumber3(range.start)}-${formatTicketNumber3(range.end)}`}
+                          aria-current={activeRangeIndex === range.index ? 'true' : undefined}
+                          className={`h-7 min-w-0 truncate rounded-md border px-0 font-mono-tabular text-[8px] font-semibold ${
+                            activeRangeIndex === range.index
+                              ? 'border-[#10B981] bg-[#10B981]/10 text-emerald-800 dark:text-emerald-200'
+                              : 'border-slate-300 text-slate-600 dark:border-zinc-700 dark:text-zinc-400'
+                          }`}
+                        >
+                          {range.start}-{range.end}
+                        </button>
+                      ))}
                     </div>
                   </div>
 
-                  <div className="mt-2 grid min-h-0 flex-1 grid-cols-5 grid-rows-[repeat(8,minmax(0,1fr))] gap-1.5 sm:grid-cols-8 sm:grid-rows-[repeat(5,minmax(0,1fr))] sm:gap-2">
+                  <div
+                    onTouchStart={handleGridTouchStart}
+                    onTouchEnd={handleGridTouchEnd}
+                    className="mt-1 grid min-h-0 flex-1 touch-none grid-cols-5 grid-rows-[repeat(6,minmax(40px,1fr))] gap-1 sm:grid-cols-6 sm:grid-rows-[repeat(5,minmax(40px,1fr))] sm:gap-1.5"
+                  >
                     {activePageItems.map((item) => {
                       const statusTag =
                         item.status === 'selected'
@@ -1203,33 +1303,51 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                     })}
                   </div>
 
-                  <div className="mt-2 shrink-0 space-y-2">
-                    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+                  <div className="mt-1 shrink-0">
+                    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5">
                       <button
                         type="button"
                         disabled={activePage <= 1}
                         onClick={() => setActivePage((page) => Math.max(1, page - 1))}
-                        className="min-h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-700 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200"
+                        className="h-8 rounded-lg border border-slate-300 px-2 text-[11px] font-semibold text-slate-700 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200"
                       >
-                        {t.pickerPrevious}
+                        {t.prevPage}
                       </button>
-                      <span className="min-w-0 text-center font-mono-tabular text-[11px] text-slate-600 dark:text-zinc-300">
-                        {pageRangeStatus}
-                      </span>
+                      <select
+                        value={activePage}
+                        onChange={(event) => setActivePage(Number(event.target.value))}
+                        aria-label={t.pageLabel}
+                        className="h-8 min-w-0 w-full rounded-lg border border-slate-300 bg-white px-1 text-center font-mono-tabular text-[10px] text-slate-700 dark:border-zinc-700 dark:bg-[#11151B] dark:text-zinc-200"
+                      >
+                        {Array.from({ length: totalTicketPages }, (_, index) => {
+                          const start = index * PAGE_SIZE + 1;
+                          const end = Math.min(totalTicketCount, (index + 1) * PAGE_SIZE);
+                          return (
+                            <option key={index + 1} value={index + 1}>
+                              {formatTicketNumber3(start)}-{formatTicketNumber3(end)}
+                            </option>
+                          );
+                        })}
+                      </select>
                       <button
                         type="button"
                         disabled={activePage >= totalTicketPages}
                         onClick={() => setActivePage((page) => Math.min(totalTicketPages, page + 1))}
-                        className="min-h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-700 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200"
+                        className="h-8 rounded-lg border border-slate-300 px-2 text-[11px] font-semibold text-slate-700 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200"
                       >
-                        {t.pickerNext}
+                        {t.nextPage}
                       </button>
                     </div>
+                  </div>
+                  <div
+                    className="mt-1 shrink-0 border-t border-slate-200 pt-1.5 dark:border-zinc-800"
+                    style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 0.25rem)' }}
+                  >
                     <button
                       type="button"
                       onClick={() => setShowTicketPicker(false)}
                       disabled={qty === 0}
-                      className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 py-2 text-sm font-bold text-white transition-colors hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 text-sm font-bold text-white transition-colors hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-black px-1.5 font-mono-tabular text-xs text-white">
                         {qty}
