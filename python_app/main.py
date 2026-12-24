@@ -96,6 +96,12 @@ OTP_SIGNING_SECRET = os.getenv("OTP_SIGNING_SECRET", "").strip() or SESSION_SECR
 PORTAL_PASSCODE = os.getenv("PORTAL_PASSCODE", "").strip()
 DEFAULT_TWITCH_CHANNEL = "yonicarekub"
 
+
+def _is_https_request(request: Request) -> bool:
+    forwarded_proto = str(request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or forwarded_proto == "https"
+
+
 # Telebirr H5 Web Checkout & +251 SMS Gateway config (server-side only)
 TELEBIRR_SANDBOX_MODE = os.getenv("TELEBIRR_SANDBOX_MODE", "true").strip().lower() != "false"
 TELEBIRR_BASE_URL = os.getenv("TELEBIRR_BASE_URL", "https://developerportal.ethiotelebirr.et:38443/apiaccess/payment/gateway").strip()
@@ -1601,6 +1607,8 @@ def portal_login_page(
     if portal not in ("admin", "company"):
         portal = "company"
     error_msg = request.query_params.get("error", "")
+    if portal == "company" and error_msg.startswith("Invalid Login ID or password"):
+        error_msg = _template_globals(lang)["t"]["portal"]["opInvalidCredentials"]
     pending_msg = ""
     if request.query_params.get("pending"):
         pending_msg = "Your operator registration is pending Super Admin approval. You will receive an email with your login credentials once approved."
@@ -1695,7 +1703,7 @@ def portal_login_submit(
     # Operator password sign-in branch
     if target_portal == "company" and (login_id or password):
         user_id = (login_id or "").strip()
-        pwd = password or ""
+        pwd = (password or "").strip()
         if not user_id or not pwd:
             return RedirectResponse(
                 url=f"/portal/login?portal=company&lang={lang}&error=Please+enter+your+Login+ID+and+password.",
@@ -1770,6 +1778,7 @@ def portal_login_submit(
                     SESSION_COOKIE_NAME,
                     token,
                     httponly=True,
+                    secure=_is_https_request(request),
                     samesite="lax",
                     max_age=60 * 60 * 12,
                 )
@@ -1835,6 +1844,7 @@ def portal_login_submit(
             SESSION_COOKIE_NAME,
             token,
             httponly=True,
+            secure=_is_https_request(request),
             samesite="lax",
             max_age=60 * 60 * 12,
         )
@@ -1842,7 +1852,7 @@ def portal_login_submit(
 
     # Standard Admin / Passcode sign-in branch
     clean_email = (email or "").strip().lower()
-    clean_passcode = passcode or ""
+    clean_passcode = (passcode or "").strip()
     is_admin, is_company = _get_user_roles(clean_email, db)
 
     if not PORTAL_PASSCODE:
@@ -1874,6 +1884,7 @@ def portal_login_submit(
         SESSION_COOKIE_NAME,
         token,
         httponly=True,
+        secure=_is_https_request(request),
         samesite="lax",
         max_age=60 * 60 * 12,
     )
@@ -2180,6 +2191,170 @@ def admin_portal(
 # ---------------------------------------------------------------------------
 # JSON API Endpoints
 # ---------------------------------------------------------------------------
+
+class OperatorLoginPayload(BaseModel):
+    loginId: str = Field(..., min_length=1, max_length=160)
+    password: str = Field(..., min_length=1, max_length=256)
+
+
+@app.post("/api/operator/login")
+def login_operator_api(request: Request, payload: OperatorLoginPayload):
+    user_id = payload.loginId.strip().lower()
+    password = payload.password.strip()
+    if not user_id or not password:
+        raise HTTPException(status_code=400, detail="Enter your Login ID and password.")
+
+    db = store.get_all()
+    phone_key = normalize_phone_key(user_id)
+    matching_apps = [
+        application
+        for application in db.get("operator_applications", [])
+        if (
+            application.get("email", "").strip().lower() == user_id
+            or (
+                phone_key
+                and normalize_phone_key(
+                    application.get("compactPhone")
+                    or application.get("phoneNumber")
+                    or ""
+                ) == phone_key
+            )
+        )
+    ]
+    if len(matching_apps) == 1:
+        application_status = str(matching_apps[0].get("status") or "").lower()
+        if application_status == "pending":
+            raise HTTPException(
+                status_code=403,
+                detail="Your operator registration is pending approval.",
+            )
+        if application_status == "suspended":
+            raise HTTPException(
+                status_code=403,
+                detail="This operator account has been suspended.",
+            )
+        if application_status == "rejected":
+            raise HTTPException(
+                status_code=403,
+                detail="This operator application was rejected.",
+            )
+
+    for application in matching_apps:
+        if application.get("status") == "approved" and _verify_operator_password(
+            password,
+            application.get("passwordHash", ""),
+        ):
+            token = _sign_session(
+                {
+                    "email": application.get("email", "").strip().lower(),
+                    "exp": int(time.time()) + 60 * 60 * 12,
+                }
+            )
+            response = JSONResponse(
+                {
+                    "ok": True,
+                    "authenticated": True,
+                    "mustChangePassword": bool(application.get("mustChangePassword")),
+                    "operator": {
+                        "id": application.get("id"),
+                        "email": application.get("email", "").strip().lower(),
+                        "companyName": application.get("companyName", ""),
+                        "fullName": application.get("fullName", ""),
+                        "phoneNumber": application.get("phoneNumber", ""),
+                        "status": application.get("status"),
+                        "mustChangePassword": bool(application.get("mustChangePassword")),
+                    },
+                }
+            )
+            response.set_cookie(
+                SESSION_COOKIE_NAME,
+                token,
+                httponly=True,
+                secure=_is_https_request(request),
+                samesite="lax",
+                max_age=60 * 60 * 12,
+            )
+            return response
+
+    is_admin, is_company = _get_user_roles(user_id, db)
+    matching_grants = [
+        grant
+        for grant in db.get("operators", [])
+        if grant.get("email", "").strip().lower() == user_id
+        or (
+            phone_key
+            and normalize_phone_key(
+                grant.get("compactPhone")
+                or grant.get("phoneNumber")
+                or ""
+            ) == phone_key
+        )
+    ]
+    if matching_grants:
+        is_company = True
+
+    if (
+        (is_admin or is_company)
+        and PORTAL_PASSCODE
+        and hmac.compare_digest(password, PORTAL_PASSCODE)
+    ):
+        session_email = (
+            matching_grants[0].get("email", "").strip().lower()
+            if matching_grants
+            else user_id
+        )
+        token = _sign_session(
+            {
+                "email": session_email,
+                "exp": int(time.time()) + 60 * 60 * 12,
+            }
+        )
+        response = JSONResponse(
+            {
+                "ok": True,
+                "authenticated": True,
+                "mustChangePassword": False,
+                "operator": {
+                    "id": matching_grants[0].get("uid") if matching_grants else "admin",
+                    "email": session_email,
+                    "companyName": (
+                        matching_grants[0].get("name", "")
+                        if matching_grants
+                        else "Administrator"
+                    ),
+                    "fullName": "",
+                    "phoneNumber": (
+                        matching_grants[0].get("phoneNumber", "")
+                        if matching_grants
+                        else ""
+                    ),
+                    "status": "approved",
+                    "mustChangePassword": False,
+                },
+            }
+        )
+        response.set_cookie(
+            SESSION_COOKIE_NAME,
+            token,
+            httponly=True,
+            secure=_is_https_request(request),
+            samesite="lax",
+            max_age=60 * 60 * 12,
+        )
+        return response
+
+    logging.warning(
+        "Operator API login failed: %s",
+        "password mismatch" if is_admin or is_company or matching_apps else "operator not found",
+    )
+    return JSONResponse(
+        status_code=401,
+        content={
+            "code": "INVALID_CREDENTIALS",
+            "detail": "Invalid Login ID or password. If you have not applied yet, switch to Register Operator / Company.",
+        },
+    )
+
 
 class PhoneRegisterPayload(BaseModel):
     phoneNumber: str = Field(..., min_length=8, max_length=32)

@@ -736,6 +736,8 @@ export const TRANSLATIONS = {
       opLoginIdPlaceholder: 'operator@company.com or +251 911 223 344',
       opPasswordLabel: 'Password',
       opPasswordPlaceholder: 'Enter your operator password',
+      opInvalidCredentials:
+        'Invalid Login ID or password. If you have not applied yet, switch to Register Operator / Company.',
       opSignInBtn: 'Sign In to Operator Portal',
       opSigningInBtn: 'Signing In...',
       opCompanyNameLabel: 'Company / Ekub Name',
@@ -1606,6 +1608,8 @@ export const TRANSLATIONS = {
       opLoginIdPlaceholder: 'operator@company.com ወይም +251 911 223 344',
       opPasswordLabel: 'የይለፍ ቃል',
       opPasswordPlaceholder: 'የኦፕሬተር ይለፍ ቃል ያስገቡ',
+      opInvalidCredentials:
+        'የመግቢያ መለያ ወይም የይለፍ ቃል ልክ ያልነው ነው። እስካሁን ካልተመዘገቡ፣ ወደ “ኦፕሬተር / ኩባንያ ይመዝግቡ” ይቀይሩ።',
       opSignInBtn: 'ወደ ኦፕሬተር ፖርታል ይግቡ',
       opSigningInBtn: 'በመግባት ላይ...',
       opCompanyNameLabel: 'የኩባንያ / የዕቁብ ስም',
@@ -2481,6 +2485,8 @@ export const TRANSLATIONS = {
       opLoginIdPlaceholder: 'operator@company.com ykn +251 911 223 344',
       opPasswordLabel: 'Jecha Darbii',
       opPasswordPlaceholder: 'Jecha darbii ooppireetaraa galchaa',
+      opInvalidCredentials:
+        'Maqaa seensaa ykn jecha icciitii dogoggoraa. Yoo amma hin galmoofne ta’e, gara “Ooppireetara / Dhaabbata Galmeessi” jijjiiraa.',
       opSignInBtn: 'Gara Poortaalii Ooppireetaraatti Seeni',
       opSigningInBtn: 'Seenaa jira...',
       opCompanyNameLabel: 'Maqaa Dhaabbataa / Ekubii',

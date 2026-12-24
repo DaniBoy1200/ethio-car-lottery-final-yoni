@@ -73,8 +73,8 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
           'X-Requested-With': 'XMLHttpRequest',
         },
         body: JSON.stringify({
-          loginId: loginId.trim(),
-          password,
+          loginId: loginId.trim().toLowerCase(),
+          password: password.trim(),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -86,6 +86,11 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
       if (!res.ok) {
         if (data.code === 'PENDING_APPROVAL') {
           setPendingMsg(data.detail || t.opPendingNotice);
+        } else if (
+          data.code === 'INVALID_CREDENTIALS'
+          || (data.detail || '').toLowerCase().includes('invalid login id or password')
+        ) {
+          setErrorMsg(t.opInvalidCredentials);
         } else {
           setErrorMsg(data.detail || `Login failed (HTTP ${res.status})`);
         }
@@ -419,6 +424,9 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
                       onChange={(e) => setLoginId(e.target.value)}
                       placeholder={t.opLoginIdPlaceholder}
                       autoComplete="username"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       className="w-full rounded-lg border border-zinc-700 bg-[#090B0E] pl-9 pr-3 py-2.5 text-sm text-white placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
                     />
                   </div>
