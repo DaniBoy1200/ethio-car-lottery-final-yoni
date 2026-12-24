@@ -7,6 +7,26 @@
   --surface-obsidian: #090B0E;
 }
 
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
+
+.operator-nav-scroll {
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+
+@media (max-width: 1023px) {
+  .operator-nav-scroll {
+    touch-action: pan-x;
+  }
+}
+
 [class~="bg-emerald-600"],
 [class~="bg-emerald-500"],
 [class~="bg-emerald-700"] {

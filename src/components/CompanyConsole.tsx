@@ -1208,7 +1208,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
             </span>
           </div>
 
-          <nav className="p-3 flex lg:flex-col gap-1 overflow-x-auto">
+          <nav className="operator-nav-scroll scrollbar-none p-3 flex lg:flex-col gap-1 overflow-x-auto">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -1266,7 +1266,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
       <div className="flex-1 flex flex-col min-w-0">
         <header className="min-h-16 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0D1015] px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4">
-          <div className="text-sm font-semibold text-slate-900 dark:text-white">
+          <div className="hidden text-sm font-semibold text-slate-900 dark:text-white lg:block">
             {t.companyTitle}
           </div>
 
@@ -2083,7 +2083,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 className="font-display text-lg font-bold">
-                  {tl.winners.resultsTitle} ({visibleResults.length})
+                  {t.resultsCountLabel} ({visibleResults.length})
                 </h2>
                 <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
                   {(
