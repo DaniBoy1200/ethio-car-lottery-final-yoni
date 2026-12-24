@@ -85,6 +85,81 @@ import { OperatorAuthPortal } from './components/OperatorAuthPortal';
 type PortalRoute = 'admin' | 'company' | null;
 type RoleView = 'admin' | 'company' | 'customer';
 
+const OPERATOR_SESSION_STORAGE_KEY = 'yoni_operator_session_v1';
+const STAFF_SESSION_STORAGE_KEY = 'yoni_staff_portal_session_v1';
+
+interface StoredOperatorSession {
+  operator: OperatorSessionProfile;
+  mustChangePassword: boolean;
+}
+
+interface StoredStaffSession {
+  uid: string;
+  email: string;
+  isDelegatedAdmin: boolean;
+  isCompanyOperator: boolean;
+}
+
+function readStoredOperatorSession(): StoredOperatorSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(OPERATOR_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredOperatorSession>;
+    if (!parsed?.operator || typeof parsed.operator.email !== 'string') return null;
+    return {
+      operator: parsed.operator,
+      mustChangePassword: Boolean(parsed.mustChangePassword ?? parsed.operator.mustChangePassword),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredOperatorSession(session: StoredOperatorSession | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!session) {
+      window.localStorage.removeItem(OPERATOR_SESSION_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(OPERATOR_SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readStoredStaffSession(): StoredStaffSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(STAFF_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredStaffSession>;
+    if (!parsed?.uid || !parsed?.email) return null;
+    return {
+      uid: String(parsed.uid),
+      email: String(parsed.email),
+      isDelegatedAdmin: Boolean(parsed.isDelegatedAdmin),
+      isCompanyOperator: Boolean(parsed.isCompanyOperator),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredStaffSession(session: StoredStaffSession | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!session) {
+      window.localStorage.removeItem(STAFF_SESSION_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(STAFF_SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const SECTION_ALIASES: Record<string, string> = {
   'draw-rules': 'rules',
 };
@@ -169,17 +244,31 @@ export default function App() {
   const [isLiveDrawOpen, setIsLiveDrawOpen] = useState(false);
 
   // Firebase Auth & Role Verification state
+  const [initialStaffSession] = useState<StoredStaffSession | null>(readStoredStaffSession);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [isDelegatedAdmin, setIsDelegatedAdmin] = useState(false);
-  const [isCompanyOperator, setIsCompanyOperator] = useState(false);
+  const [isDelegatedAdmin, setIsDelegatedAdmin] = useState<boolean>(
+    () => Boolean(initialStaffSession?.isDelegatedAdmin)
+  );
+  const [isCompanyOperator, setIsCompanyOperator] = useState<boolean>(
+    () => Boolean(initialStaffSession?.isCompanyOperator)
+  );
   const [signingIn, setSigningIn] = useState(false);
   const [signInError, setSignInError] = useState('');
 
-  // Operator Email/Phone + Password Session State
-  const [operatorSession, setOperatorSession] = useState<OperatorSessionProfile | null>(null);
-  const [operatorMustChangePwd, setOperatorMustChangePwd] = useState(false);
-  const [operatorAuthReady, setOperatorAuthReady] = useState(false);
+  // Operator Email/Phone + Password Session State (persisted in localStorage)
+  const [initialOperatorSession] = useState<StoredOperatorSession | null>(
+    readStoredOperatorSession
+  );
+  const [operatorSession, setOperatorSession] = useState<OperatorSessionProfile | null>(
+    () => initialOperatorSession?.operator ?? null
+  );
+  const [operatorMustChangePwd, setOperatorMustChangePwd] = useState<boolean>(
+    () => Boolean(initialOperatorSession?.mustChangePassword)
+  );
+  const [operatorAuthReady, setOperatorAuthReady] = useState<boolean>(
+    () => Boolean(initialOperatorSession?.operator)
+  );
 
   // Firestore synced collections + local fallback until seeded
   const [remoteLotteries, setRemoteLotteries] = useState<CarLottery[] | null>(null);
@@ -262,9 +351,19 @@ export default function App() {
   const handleSelectLang = (next: Language) => {
     setLang(next);
     if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(LANG_STORAGE_KEY, next);
+        document.documentElement.lang = next;
+      } catch {
+        // ignore storage errors
+      }
       const url = new URL(window.location.href);
       url.searchParams.set('lang', next);
-      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${url.pathname}${url.search}${url.hash}`
+      );
     }
   };
 
@@ -393,14 +492,18 @@ export default function App() {
         operator?: OperatorSessionProfile | null;
       };
       if (data.authenticated && data.operator) {
+        const mustChange = Boolean(
+          data.mustChangePassword ?? data.operator.mustChangePassword
+        );
         setOperatorSession(data.operator);
-        setOperatorMustChangePwd(Boolean(data.mustChangePassword ?? data.operator.mustChangePassword));
-      } else {
-        setOperatorSession(null);
-        setOperatorMustChangePwd(false);
+        setOperatorMustChangePwd(mustChange);
+        writeStoredOperatorSession({
+          operator: data.operator,
+          mustChangePassword: mustChange,
+        });
       }
     } catch {
-      // ignore offline
+      // Preserve persisted session when offline or backend endpoint is unavailable
     } finally {
       setOperatorAuthReady(true);
     }
@@ -423,7 +526,6 @@ export default function App() {
   // Listen to Firebase Auth state and verify Admin / Company role docs
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
-      setAuthReady(false);
       setUser(currentUser);
 
       if (currentUser && currentUser.emailVerified) {
@@ -435,7 +537,7 @@ export default function App() {
             const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid));
             adminFound = adminSnap.exists();
           } catch {
-            adminFound = false;
+            adminFound = Boolean(readStoredStaffSession()?.isDelegatedAdmin);
           }
         }
 
@@ -443,11 +545,18 @@ export default function App() {
           const companySnap = await getDoc(doc(db, 'companies', currentUser.uid));
           companyFound = companySnap.exists();
         } catch {
-          companyFound = false;
+          companyFound = Boolean(readStoredStaffSession()?.isCompanyOperator);
         }
 
-        setIsDelegatedAdmin(adminFound && currentUser.email !== PRIMARY_ADMIN_EMAIL);
+        const delegated = adminFound && currentUser.email !== PRIMARY_ADMIN_EMAIL;
+        setIsDelegatedAdmin(delegated);
         setIsCompanyOperator(companyFound);
+        writeStoredStaffSession({
+          uid: currentUser.uid,
+          email: currentUser.email || '',
+          isDelegatedAdmin: delegated,
+          isCompanyOperator: companyFound,
+        });
       } else {
         setIsDelegatedAdmin(false);
         setIsCompanyOperator(false);
@@ -467,12 +576,13 @@ export default function App() {
     const authorizedForCompany = portalRoute === 'company' && (isCompany || isAdmin);
 
     if (!authorizedForAdmin && !authorizedForCompany) {
-      window.history.replaceState({}, '', `/?lang=${lang}`);
+      const currentLang = window.localStorage.getItem(LANG_STORAGE_KEY) || 'en';
+      window.history.replaceState({}, '', `/?lang=${currentLang}`);
       setPortalRoute(null);
       setRoleView('customer');
       setUnauthorizedNotice(true);
     }
-  }, [authReady, portalRoute, user, isAdmin, isCompany, operatorSession, lang]);
+  }, [authReady, portalRoute, user, isAdmin, isCompany, operatorSession]);
 
   // Public Firestore Listeners: lotteries, winners, auditLogs
   useEffect(() => {
@@ -911,6 +1021,7 @@ export default function App() {
 
   useEffect(() => {
     const handlePopState = () => {
+      setPortalRoute(getInitialPortalRoute());
       setActiveSection(getInitialSection());
       setTelebirrOrderId(getInitialTelebirrOrderId());
     };
@@ -978,7 +1089,7 @@ export default function App() {
     if (!isAdmin) return;
     setRoleView(target);
     setPortalRoute('admin');
-    window.history.replaceState({}, '', `/?portal=admin&lang=${lang}`);
+    window.history.replaceState({}, '', `/admin?portal=admin&lang=${lang}`);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -989,6 +1100,7 @@ export default function App() {
     setOperatorSession(operator);
     setOperatorMustChangePwd(mustChange);
     setOperatorAuthReady(true);
+    writeStoredOperatorSession({ operator, mustChangePassword: mustChange });
     if (!mustChange) {
       refreshBackendState();
     }
@@ -1006,8 +1118,15 @@ export default function App() {
     } catch {
       // Clear client session regardless
     }
+    writeStoredOperatorSession(null);
     setOperatorSession(null);
     setOperatorMustChangePwd(false);
+  };
+
+  const handleAdminLogout = () => {
+    writeStoredStaffSession(null);
+    setIsDelegatedAdmin(false);
+    setIsCompanyOperator(false);
   };
 
   // Private Portal Routes: /admin (?portal=admin) or /company (?portal=company)
@@ -1194,6 +1313,7 @@ export default function App() {
           admins={admins}
           companies={companies}
           onSwitchRoleView={handleSwitchRoleView}
+          onAdminLogout={handleAdminLogout}
           onUpdatePrizeStatus={handleUpdatePrizeStatus}
           onRefreshBackendState={refreshBackendState}
         />

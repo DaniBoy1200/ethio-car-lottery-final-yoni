@@ -91,7 +91,27 @@ BASE_DIR = Path(__file__).resolve().parent
 SESSION_COOKIE_NAME = "ethio_portal_session"
 CUSTOMER_SESSION_COOKIE = "yoni_customer_session"
 CUSTOMER_SESSION_TTL_SEC = 7 * 24 * 60 * 60
-SESSION_SECRET = os.getenv("SESSION_SECRET", "").strip() or secrets.token_hex(32)
+
+
+def _load_or_create_session_secret() -> str:
+    env_secret = os.getenv("SESSION_SECRET", "").strip()
+    if env_secret:
+        return env_secret
+    secret_file = BASE_DIR / "data" / ".session_secret"
+    try:
+        if secret_file.exists():
+            stored = secret_file.read_text(encoding="utf-8").strip()
+            if len(stored) >= 32:
+                return stored
+        secret_file.parent.mkdir(parents=True, exist_ok=True)
+        generated = secrets.token_hex(32)
+        secret_file.write_text(generated, encoding="utf-8")
+        return generated
+    except OSError:
+        return secrets.token_hex(32)
+
+
+SESSION_SECRET = _load_or_create_session_secret()
 OTP_SIGNING_SECRET = os.getenv("OTP_SIGNING_SECRET", "").strip() or SESSION_SECRET
 PORTAL_PASSCODE = os.getenv("PORTAL_PASSCODE", "").strip()
 DEFAULT_TWITCH_CHANNEL = "yonicarekub"
@@ -2356,6 +2376,74 @@ def login_operator_api(request: Request, payload: OperatorLoginPayload):
             "detail": "Invalid Login ID or password. If you have not applied yet, switch to Register Operator / Company.",
         },
     )
+
+
+@app.get("/api/operator/me")
+def get_operator_me(request: Request):
+    token = request.cookies.get(SESSION_COOKIE_NAME)
+    session = _verify_session(token)
+    if not session:
+        return {"authenticated": False, "operator": None}
+    email = str(session.get("email", "")).strip().lower()
+    if not email:
+        return {"authenticated": False, "operator": None}
+    db = store.get_all()
+    matching_app = next(
+        (
+            app_row
+            for app_row in db.get("operator_applications", [])
+            if app_row.get("email", "").strip().lower() == email
+            and app_row.get("status") == "approved"
+        ),
+        None,
+    )
+    if matching_app:
+        return {
+            "authenticated": True,
+            "mustChangePassword": bool(matching_app.get("mustChangePassword")),
+            "operator": {
+                "id": matching_app.get("id"),
+                "email": email,
+                "companyName": matching_app.get("companyName", ""),
+                "fullName": matching_app.get("fullName", ""),
+                "phoneNumber": matching_app.get("phoneNumber", ""),
+                "status": matching_app.get("status"),
+                "mustChangePassword": bool(matching_app.get("mustChangePassword")),
+            },
+        }
+    is_admin, is_company = _get_user_roles(email, db)
+    if not is_admin and not is_company:
+        return {"authenticated": False, "operator": None}
+    grant = next(
+        (
+            g
+            for g in db.get("operators", [])
+            if g.get("email", "").strip().lower() == email
+        ),
+        None,
+    )
+    return {
+        "authenticated": True,
+        "mustChangePassword": False,
+        "operator": {
+            "id": grant.get("uid") if grant else "admin",
+            "email": email,
+            "companyName": grant.get("name", "") if grant else "Administrator",
+            "fullName": "",
+            "phoneNumber": grant.get("phoneNumber", "") if grant else "",
+            "status": "approved",
+            "mustChangePassword": False,
+        },
+    }
+
+
+@app.post("/api/operator/logout")
+def logout_operator_api(request: Request):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    response = JSONResponse({"ok": True, "authenticated": False})
+    response.delete_cookie(SESSION_COOKIE_NAME)
+    return response
 
 
 class PhoneRegisterPayload(BaseModel):

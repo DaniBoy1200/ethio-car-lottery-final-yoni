@@ -97,6 +97,29 @@ type CompanySection =
 
 const DEFAULT_SHOWROOM_IMAGE = '/src/assets/images/car_hyundai_tucson_2024_1795673880237.jpg';
 
+const COMPANY_TAB_STORAGE_KEY = 'yoni_company_portal_tab_v1';
+const VALID_COMPANY_TABS = new Set<CompanySection>([
+  'overview',
+  'lotteries',
+  'members',
+  'draw',
+  'orders',
+  'prizes',
+  'results',
+  'notifications',
+]);
+
+function readInitialCompanyTab(): CompanySection {
+  if (typeof window === 'undefined') return 'overview';
+  try {
+    const saved = window.sessionStorage.getItem(COMPANY_TAB_STORAGE_KEY) as CompanySection | null;
+    if (saved && VALID_COMPANY_TABS.has(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'overview';
+}
+
 function toLocalDateTimeInput(iso: string): string {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})/.exec(iso);
   if (match) return match[1];
@@ -166,7 +189,14 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     return headers;
   };
 
-  const [section, setSection] = useState<CompanySection>('overview');
+  const [section, setSection] = useState<CompanySection>(readInitialCompanyTab);
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(COMPANY_TAB_STORAGE_KEY, section);
+    } catch {
+      // ignore storage errors
+    }
+  }, [section]);
   const [actionBusy, setActionBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState('');
   const [broadcastTitle, setBroadcastTitle] = useState('');
@@ -1059,6 +1089,11 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
               if (operatorSession && onOperatorLogout) {
                 onOperatorLogout().catch(() => {});
               } else {
+                try {
+                  window.localStorage.removeItem('yoni_staff_portal_session_v1');
+                } catch {
+                  // ignore
+                }
                 signOut(auth).catch(() => {});
               }
             }}
@@ -1121,7 +1156,11 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                   <button
                     key={opt.code}
                     type="button"
-                    onClick={() => onSelectLang(opt.code)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectLang(opt.code);
+                    }}
                     aria-label={opt.label}
                     aria-pressed={active}
                     className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${

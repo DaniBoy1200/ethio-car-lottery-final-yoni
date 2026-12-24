@@ -114,6 +114,7 @@ interface AdminConsoleProps {
   admins: AdminUserRecord[];
   companies: CompanyOperatorRecord[];
   onSwitchRoleView: (target: 'admin' | 'company' | 'customer') => void;
+  onAdminLogout?: () => void;
   onUpdatePrizeStatus?: (prizeId: string, nextStatus: PrizeClaimStatus) => Promise<void>;
   onRefreshBackendState?: () => Promise<void>;
 }
@@ -122,6 +123,20 @@ type AdminSection =
   | 'operators'
   | 'financial'
   | 'winners';
+
+const ADMIN_TAB_STORAGE_KEY = 'yoni_admin_portal_tab_v1';
+const VALID_ADMIN_TABS = new Set<AdminSection>(['operators', 'financial', 'winners']);
+
+function readInitialAdminTab(): AdminSection {
+  if (typeof window === 'undefined') return 'operators';
+  try {
+    const saved = window.sessionStorage.getItem(ADMIN_TAB_STORAGE_KEY) as AdminSection | null;
+    if (saved && VALID_ADMIN_TABS.has(saved)) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'operators';
+}
 
 const DEFAULT_SHOWROOM_IMAGE = '/src/assets/images/car_hyundai_tucson_2024_1795673880237.jpg';
 
@@ -172,13 +187,21 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   admins,
   companies,
   onSwitchRoleView,
+  onAdminLogout,
   onUpdatePrizeStatus,
   onRefreshBackendState,
 }) => {
   const t = TRANSLATIONS[lang].portal;
   const tl = TRANSLATIONS[lang];
 
-  const [section, setSection] = useState<AdminSection>('operators');
+  const [section, setSection] = useState<AdminSection>(readInitialAdminTab);
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(ADMIN_TAB_STORAGE_KEY, section);
+    } catch {
+      // ignore storage errors
+    }
+  }, [section]);
   const [actionBusy, setActionBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState('');
   const [resultsFilter, setResultsFilter] = useState<
@@ -1604,7 +1627,10 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
           <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">{user.email}</p>
           <button
             type="button"
-            onClick={() => signOut(auth)}
+            onClick={() => {
+              onAdminLogout?.();
+              signOut(auth).catch(() => {});
+            }}
             className="w-full inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:text-red-500 cursor-pointer"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1660,7 +1686,11 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <button
                     key={opt.code}
                     type="button"
-                    onClick={() => onSelectLang(opt.code)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectLang(opt.code);
+                    }}
                     aria-label={opt.label}
                     aria-pressed={active}
                     className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${

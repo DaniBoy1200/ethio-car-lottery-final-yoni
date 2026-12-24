@@ -10,25 +10,44 @@
     } catch (_) {}
   }
 
+  function applyPortalLanguage(nextLang) {
+    if (nextLang !== 'en' && nextLang !== 'am' && nextLang !== 'om') return;
+    boot.lang = nextLang;
+    document.documentElement.lang = nextLang;
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, nextLang);
+      document.cookie = LANG_STORAGE_KEY + '=' + nextLang + '; path=/; max-age=31536000; SameSite=Lax';
+    } catch (_) {}
+
+    document.querySelectorAll('[data-toggle-lang]').forEach(function (btn) {
+      var active = btn.getAttribute('data-toggle-lang') === nextLang;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.classList.toggle('bg-emerald-600', active);
+      btn.classList.toggle('text-white', active);
+      btn.classList.toggle('text-slate-600', !active);
+      btn.classList.toggle('dark:text-zinc-300', !active);
+    });
+
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.set('lang', nextLang);
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    } catch (_) {}
+  }
+
   window.addEventListener('storage', function (e) {
     if (e.key === LANG_STORAGE_KEY && (e.newValue === 'en' || e.newValue === 'am' || e.newValue === 'om') && e.newValue !== boot.lang) {
-      var u = new URL(window.location.href);
-      u.searchParams.set('lang', e.newValue);
-      window.location.href = u.toString();
+      applyPortalLanguage(e.newValue);
     }
   });
 
-  // Language toggle across portal views
+  // Language toggle across portal views (updates state + localStorage without reloading or clearing auth)
   document.querySelectorAll('[data-toggle-lang]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
       var nextLang = btn.getAttribute('data-toggle-lang') || 'en';
-      try {
-        localStorage.setItem(LANG_STORAGE_KEY, nextLang);
-        document.cookie = LANG_STORAGE_KEY + '=' + nextLang + '; path=/; max-age=31536000; SameSite=Lax';
-      } catch (_) {}
-      var url = new URL(window.location.href);
-      url.searchParams.set('lang', nextLang);
-      window.location.href = url.toString();
+      applyPortalLanguage(nextLang);
     });
   });
 
