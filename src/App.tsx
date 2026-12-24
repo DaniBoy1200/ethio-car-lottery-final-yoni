@@ -596,13 +596,12 @@ export default function App() {
     const authorizedForCompany = portalRoute === 'company' && (isCompany || isAdmin);
 
     if (!authorizedForAdmin && !authorizedForCompany) {
-      const currentLang = window.localStorage.getItem(LANG_STORAGE_KEY) || 'en';
-      window.history.replaceState({}, '', `/?lang=${currentLang}`);
+      window.history.replaceState({}, '', `/?lang=${lang}`);
       setPortalRoute(null);
       setRoleView('customer');
       setUnauthorizedNotice(true);
     }
-  }, [authReady, portalRoute, user, isAdmin, isCompany, operatorSession]);
+  }, [authReady, portalRoute, user, isAdmin, isCompany, operatorSession, lang]);
 
   // Public Firestore Listeners: lotteries, winners, auditLogs
   useEffect(() => {
