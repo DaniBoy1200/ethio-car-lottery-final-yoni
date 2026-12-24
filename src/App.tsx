@@ -426,35 +426,55 @@ export default function App() {
     prizeId: string,
     claimStatus: PrizeClaimStatus
   ) => {
-    setPrizes((prev) =>
-      prev.map((item) =>
-        item.prizeId === prizeId ? { ...item, claimStatus } : item
-      )
-    );
-    try {
-      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
-      const res = await fetch(`/api/prizes/${encodeURIComponent(prizeId)}`, {
-        method: 'PATCH',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-        },
-        body: JSON.stringify({ claimStatus }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { prize?: PrizeRecord };
-        if (data.prize) {
-          setPrizes((prev) =>
-            prev.map((item) =>
-              item.prizeId === prizeId ? data.prize! : item
-            )
-          );
-        }
-      }
-    } catch {
-      // Optimistic state kept locally if offline
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+    const res = await fetch(`/api/prizes/${encodeURIComponent(prizeId)}`, {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify({ claimStatus }),
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { detail?: string };
+      throw new Error(data.detail || `Unable to update prize record (HTTP ${res.status}).`);
+    }
+    const data = (await res.json()) as { prize?: PrizeRecord };
+    if (data.prize) {
+      setPrizes((prev) =>
+        prev.map((item) =>
+          item.prizeId === prizeId ? data.prize! : item
+        )
+      );
+    }
+  };
+
+  const handleUpdatePrizeWorkflow = async (
+    prizeId: string,
+    updates: Partial<Pick<PrizeRecord, 'payoutStatus' | 'idVerificationStatus'>>
+  ) => {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+    const res = await fetch(`/api/prizes/${encodeURIComponent(prizeId)}`, {
+      method: 'PATCH',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify(updates),
+    });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { detail?: string };
+      throw new Error(data.detail || `Unable to update prize record (HTTP ${res.status}).`);
+    }
+    const data = (await res.json()) as { prize?: PrizeRecord };
+    if (data.prize) {
+      setPrizes((prev) =>
+        prev.map((item) => item.prizeId === prizeId ? data.prize! : item)
+      );
     }
   };
 
@@ -1158,6 +1178,7 @@ export default function App() {
             prizes={prizes}
             drawResults={drawResults}
             onUpdatePrizeStatus={handleUpdatePrizeStatus}
+            onUpdatePrizeWorkflow={handleUpdatePrizeWorkflow}
             onRefreshBackendState={refreshBackendState}
           />
         );
@@ -1179,6 +1200,7 @@ export default function App() {
             prizes={prizes}
             drawResults={drawResults}
             onUpdatePrizeStatus={handleUpdatePrizeStatus}
+            onUpdatePrizeWorkflow={handleUpdatePrizeWorkflow}
             onRefreshBackendState={refreshBackendState}
           />
         );

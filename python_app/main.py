@@ -2576,7 +2576,9 @@ class InquiryStatusPayload(BaseModel):
 
 
 class PrizeClaimStatusPayload(BaseModel):
-    claimStatus: Literal["Assigned", "Verification Pending", "Handed Over"]
+    claimStatus: Literal["Assigned", "Verification Pending", "Handed Over"] | None = None
+    payoutStatus: Literal["Pending", "Paid"] | None = None
+    idVerificationStatus: Literal["Pending", "Verified"] | None = None
 
 
 class StaffGrantPayload(BaseModel):
@@ -3226,6 +3228,71 @@ def get_operator_notifications(request: Request):
         "notifications": filtered[:100],
         "unreadCount": sum(1 for n in filtered if not n.get("read")),
     }
+
+
+@app.get("/api/operator/broadcasts")
+def list_operator_broadcasts(request: Request):
+    db = store.get_all()
+    staff = _current_staff_user(request, db)
+    if not staff or not (staff["is_admin"] or staff["is_company"]):
+        raise HTTPException(status_code=403, detail="Operator access required.")
+    campaigns = sorted(
+        db.get("admin_notifications", []),
+        key=lambda item: str(item.get("createdAt") or ""),
+        reverse=True,
+    )
+    return {
+        "broadcasts": [
+            _notification_campaign_for_admin(db, campaign)
+            for campaign in campaigns[:100]
+        ]
+    }
+
+
+class OperatorInquiryReplyPayload(BaseModel):
+    reply: str = Field(..., min_length=1, max_length=2000)
+
+
+@app.get("/api/operator/inquiries")
+def list_operator_inquiries(request: Request):
+    db = store.get_all()
+    staff = _current_staff_user(request, db)
+    if not staff or not (staff["is_admin"] or staff["is_company"]):
+        raise HTTPException(status_code=403, detail="Operator access required.")
+    return {"inquiries": db.get("inquiries", [])}
+
+
+@app.post("/api/operator/inquiries/{inquiry_id}/reply")
+def reply_to_operator_inquiry(
+    inquiry_id: str,
+    request: Request,
+    payload: OperatorInquiryReplyPayload,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    db = store.get_all()
+    staff = _current_staff_user(request, db)
+    if not staff or not (staff["is_admin"] or staff["is_company"]):
+        raise HTTPException(status_code=403, detail="Operator access required.")
+    inquiry = next(
+        (item for item in db.get("inquiries", []) if item.get("id") == inquiry_id),
+        None,
+    )
+    if not inquiry:
+        raise HTTPException(status_code=404, detail="Inquiry not found.")
+    inquiry["operatorReply"] = payload.reply.strip()
+    inquiry["repliedAt"] = datetime.now(timezone.utc).isoformat()
+    inquiry["repliedBy"] = staff["email"]
+    inquiry["status"] = "reviewed"
+    append_operator_audit_log(
+        db,
+        action="INQUIRY_REPLIED",
+        actor_email=staff["email"],
+        actor_role="admin" if staff["is_admin"] else "operator",
+        summary=f"Replied to customer inquiry {inquiry_id}.",
+    )
+    store.save_all(db)
+    return {"inquiry": inquiry}
 
 
 @app.post("/api/operator/notifications/read")
@@ -4795,7 +4862,10 @@ def update_prize_claim_status(
         if not lottery or lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
             raise HTTPException(status_code=403, detail="Forbidden for this prize.")
 
-    prize["claimStatus"] = payload.claimStatus
+    updates = payload.model_dump(exclude_none=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="Provide a prize status update.")
+    prize.update(updates)
     append_operator_audit_log(
         db,
         action="PRIZE_STATUS_UPDATED",
@@ -4803,7 +4873,11 @@ def update_prize_claim_status(
         actor_role="admin" if staff["is_admin"] else "operator",
         lottery_id=prize.get("lotteryId"),
         draw_id=prize.get("drawId"),
-        summary=f"Updated prize {prize.get('prizeId')} ({prize.get('vehicle')}) claim status to {payload.claimStatus}.",
+        summary=(
+            f"Updated prize {prize.get('prizeId')} ({prize.get('vehicle')}) status: "
+            + ", ".join(f"{key}={value}" for key, value in updates.items())
+            + "."
+        ),
     )
     store.save_all(db)
     return {"prize": _sanitize_prize(prize)}

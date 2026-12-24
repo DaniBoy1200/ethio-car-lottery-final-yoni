@@ -228,6 +228,8 @@ export interface PrizeRecord {
   maskedPhone: string;
   awardedAt: string;
   claimStatus: PrizeClaimStatus;
+  payoutStatus?: 'Pending' | 'Paid';
+  idVerificationStatus?: 'Pending' | 'Verified';
 }
 
 export interface DrawRoundResultRecord {

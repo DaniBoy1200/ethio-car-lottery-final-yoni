@@ -15,6 +15,7 @@ import {
   Loader2,
   LogOut,
   Megaphone,
+  MessageSquare,
   PauseCircle,
   Pencil,
   PlayCircle,
@@ -82,6 +83,10 @@ interface CompanyConsoleProps {
   prizes?: PrizeRecord[];
   drawResults?: DrawRoundResultRecord[];
   onUpdatePrizeStatus?: (prizeId: string, nextStatus: PrizeClaimStatus) => Promise<void>;
+  onUpdatePrizeWorkflow?: (
+    prizeId: string,
+    updates: Partial<Pick<PrizeRecord, 'payoutStatus' | 'idVerificationStatus'>>
+  ) => Promise<void>;
   onRefreshBackendState?: () => Promise<void>;
 }
 
@@ -93,7 +98,9 @@ type CompanySection =
   | 'orders'
   | 'prizes'
   | 'results'
-  | 'notifications';
+  | 'notifications'
+  | 'winnersAudit'
+  | 'inquiries';
 
 const DEFAULT_SHOWROOM_IMAGE = '/src/assets/images/car_hyundai_tucson_2024_1795673880237.jpg';
 
@@ -107,7 +114,31 @@ const VALID_COMPANY_TABS = new Set<CompanySection>([
   'prizes',
   'results',
   'notifications',
+  'winnersAudit',
+  'inquiries',
 ]);
+
+interface OperatorInquiry {
+  id: string;
+  fullName: string;
+  phone: string;
+  email: string;
+  message: string;
+  status: string;
+  createdAt: string;
+  operatorReply?: string;
+  repliedAt?: string;
+}
+
+interface BroadcastCampaign {
+  id: string;
+  title: string;
+  body: string;
+  channel: string;
+  status: string;
+  createdAt: string;
+  targetDescription?: string;
+}
 
 function readInitialCompanyTab(): CompanySection {
   if (typeof window === 'undefined') return 'overview';
@@ -167,6 +198,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   prizes = SEEDED_PRIZES,
   drawResults = SEEDED_DRAW_RESULTS,
   onUpdatePrizeStatus,
+  onUpdatePrizeWorkflow,
   onRefreshBackendState,
 }) => {
   const t = TRANSLATIONS[lang].portal;
@@ -203,6 +235,12 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   const [broadcastBody, setBroadcastBody] = useState('');
   const [broadcastChannel, setBroadcastChannel] = useState<'In-App' | 'SMS (+251)' | 'Both'>('In-App');
   const [broadcastBusy, setBroadcastBusy] = useState(false);
+  const [broadcasts, setBroadcasts] = useState<BroadcastCampaign[]>([]);
+  const [lotterySearch, setLotterySearch] = useState('');
+  const [lotteryStatusFilter, setLotteryStatusFilter] = useState<'all' | 'active' | 'soldOut' | 'completed'>('all');
+  const [inquiries, setInquiries] = useState<OperatorInquiry[]>([]);
+  const [inquiryReplies, setInquiryReplies] = useState<Record<string, string>>({});
+  const [inquiryBusyId, setInquiryBusyId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [resultsFilter, setResultsFilter] = useState<
     'all' | 'REGISTERED_MATCH' | 'UNREGISTERED_REDRAW'
@@ -270,6 +308,56 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   }, [orders.length, lotteries.length, prizes.length, effectiveOperatorEmail]);
 
   useEffect(() => {
+    if (section !== 'notifications') return;
+    let active = true;
+    const loadBroadcasts = async () => {
+      try {
+        const response = await fetch('/api/operator/broadcasts', {
+          credentials: 'same-origin',
+          headers: await buildStaffHeaders(false),
+        });
+        const data = (await response.json().catch(() => ({}))) as {
+          broadcasts?: BroadcastCampaign[];
+          detail?: string;
+        };
+        if (!response.ok) throw new Error(data.detail || `Unable to load broadcasts (HTTP ${response.status}).`);
+        if (active) setBroadcasts(Array.isArray(data.broadcasts) ? data.broadcasts : []);
+      } catch (error) {
+        if (active) setStatusBanner(error instanceof Error ? error.message : 'Unable to load broadcasts.');
+      }
+    };
+    void loadBroadcasts();
+    return () => {
+      active = false;
+    };
+  }, [section, effectiveOperatorEmail, user]);
+
+  useEffect(() => {
+    if (section !== 'inquiries') return;
+    let active = true;
+    const loadInquiries = async () => {
+      try {
+        const response = await fetch('/api/operator/inquiries', {
+          credentials: 'same-origin',
+          headers: await buildStaffHeaders(false),
+        });
+        const data = (await response.json().catch(() => ({}))) as {
+          inquiries?: OperatorInquiry[];
+          detail?: string;
+        };
+        if (!response.ok) throw new Error(data.detail || `Unable to load inquiries (HTTP ${response.status}).`);
+        if (active) setInquiries(Array.isArray(data.inquiries) ? data.inquiries : []);
+      } catch (error) {
+        if (active) setStatusBanner(error instanceof Error ? error.message : 'Unable to load inquiries.');
+      }
+    };
+    void loadInquiries();
+    return () => {
+      active = false;
+    };
+  }, [section, effectiveOperatorEmail, user]);
+
+  useEffect(() => {
     let active = true;
     setMemberHistoryLoading(true);
     setMemberHistoryError('');
@@ -308,6 +396,19 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     return lotteries.filter((l) => (l.operatorEmail || '').toLowerCase() === effectiveOperatorEmail);
   }, [lotteries, isAdminPreview, effectiveOperatorEmail]);
 
+  const filteredAssignedLotteries = useMemo(() => {
+    const query = lotterySearch.trim().toLowerCase();
+    return assignedLotteries.filter((lottery) => {
+      const status = lottery.status ?? 'active';
+      const soldOut = lottery.ticketsSold >= lottery.totalTickets;
+      if (query && !`${lottery.name} ${lottery.trim}`.toLowerCase().includes(query)) return false;
+      if (lotteryStatusFilter === 'active' && (status !== 'active' || soldOut)) return false;
+      if (lotteryStatusFilter === 'soldOut' && (!soldOut || status === 'drawn')) return false;
+      if (lotteryStatusFilter === 'completed' && status !== 'drawn') return false;
+      return true;
+    });
+  }, [assignedLotteries, lotterySearch, lotteryStatusFilter]);
+
   const activeAssigned = useMemo(
     () => assignedLotteries.filter((l) => (l.status ?? 'active') === 'active'),
     [assignedLotteries]
@@ -341,10 +442,13 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
       return (
         o.id.toLowerCase().includes(q) ||
         o.carName.toLowerCase().includes(q) ||
-        o.telebirrRef.toLowerCase().includes(q) ||
+        (o.telebirrRef || '').toLowerCase().includes(q) ||
+        (o.transactionRef || '').toLowerCase().includes(q) ||
         o.phoneNumber.toLowerCase().includes(q) ||
         (o.participantName || '').toLowerCase().includes(q) ||
-        (o.senderAccountNumber || '').toLowerCase().includes(q)
+        (o.senderAccountNumber || '').toLowerCase().includes(q) ||
+        (o.ticketNumbers || []).some((ticket) => ticket.toLowerCase().includes(q)) ||
+        (o.ticketIndexNumbers || []).some((ticket) => ticket.toLowerCase().includes(q))
       );
     });
   }, [assignedOrdersBase, orderTab, searchTerm]);
@@ -1012,11 +1116,62 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
       if (!response.ok) throw new Error(data.detail || `Unable to send broadcast (HTTP ${response.status}).`);
       setBroadcastTitle('');
       setBroadcastBody('');
-      setStatusBanner('Broadcast notification sent.');
+      setStatusBanner(t.broadcastSentNotice);
+      const historyResponse = await fetch('/api/operator/broadcasts', {
+        credentials: 'same-origin',
+        headers: await buildStaffHeaders(false),
+      });
+      if (historyResponse.ok) {
+        const history = (await historyResponse.json()) as { broadcasts?: BroadcastCampaign[] };
+        setBroadcasts(Array.isArray(history.broadcasts) ? history.broadcasts : []);
+      }
     } catch (error) {
       setStatusBanner(error instanceof Error ? error.message : 'Unable to send broadcast.');
     } finally {
       setBroadcastBusy(false);
+    }
+  };
+
+  const handleReplyToInquiry = async (inquiry: OperatorInquiry) => {
+    const reply = (inquiryReplies[inquiry.id] || '').trim();
+    if (!reply) {
+      setStatusBanner(t.inquiryReplyRequired);
+      return;
+    }
+    setInquiryBusyId(inquiry.id);
+    try {
+      const response = await fetch(`/api/operator/inquiries/${encodeURIComponent(inquiry.id)}/reply`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: await buildStaffHeaders(true),
+        body: JSON.stringify({ reply }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        inquiry?: OperatorInquiry;
+        detail?: string;
+      };
+      if (!response.ok) throw new Error(data.detail || `Unable to reply (HTTP ${response.status}).`);
+      if (data.inquiry) {
+        setInquiries((current) => current.map((item) => item.id === inquiry.id ? data.inquiry! : item));
+      }
+      setInquiryReplies((current) => ({ ...current, [inquiry.id]: '' }));
+      setStatusBanner(t.inquiryReplySent);
+    } catch (error) {
+      setStatusBanner(error instanceof Error ? error.message : t.inquiryReplyFailed);
+    } finally {
+      setInquiryBusyId(null);
+    }
+  };
+
+  const updatePrizeWorkflow = async (
+    prize: PrizeRecord,
+    updates: Partial<Pick<PrizeRecord, 'payoutStatus' | 'idVerificationStatus'>>
+  ) => {
+    try {
+      await onUpdatePrizeWorkflow?.(prize.prizeId, updates);
+      setStatusBanner(t.prizeUpdateSaved);
+    } catch (error) {
+      setStatusBanner(error instanceof Error ? error.message : t.prizeUpdateFailed);
     }
   };
 
@@ -1032,7 +1187,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     { id: 'orders', label: t.orders, icon: Ticket },
     { id: 'prizes', label: t.prizes, icon: Trophy },
     { id: 'results', label: t.results, icon: Clock },
-    { id: 'notifications', label: 'Broadcast Notifications', icon: Megaphone },
+    { id: 'notifications', label: t.broadcastNotifications, icon: Megaphone },
+    { id: 'winnersAudit', label: t.winners, icon: ShieldCheck },
+    { id: 'inquiries', label: t.inquiries, icon: MessageSquare },
   ];
 
   return (
@@ -1081,7 +1238,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
             </p>
           )}
           <p className="text-xs text-slate-500 dark:text-zinc-400 truncate">
-            {operatorSession?.email || user?.email || ''}
+            {[operatorSession?.email || user?.email || '', assignedLotteries[0]?.location || operatorSession?.companyName]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
           <button
             type="button"
@@ -1253,19 +1412,69 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
           )}
 
           {section === 'lotteries' && (
-            <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
-                  <tr>
-                    <th className="py-3 px-5 font-medium">{tl.rules.colVehicle}</th>
-                    <th className="py-3 px-4 font-medium">{tl.lotteries.ticketPrice}</th>
-                    <th className="py-3 px-4 font-medium">{tl.lotteries.sold}</th>
-                    <th className="py-3 px-4 font-medium">{tl.rules.colDate}</th>
-                    <th className="py-3 px-5 font-medium text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-zinc-800">
-                  {assignedLotteries.map((car) => {
+            <div className="space-y-4">
+              {assignedLotteries.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-6 py-12 text-center">
+                  <Car className="mx-auto h-10 w-10 text-slate-400" aria-hidden="true" />
+                  <h2 className="mt-3 font-display text-lg font-bold">{t.noCarLotteries}</h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetCreateModalFields();
+                      setShowCreateModal(true);
+                    }}
+                    className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    {t.createFirstLottery}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="relative w-full sm:max-w-xs">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      <input
+                        value={lotterySearch}
+                        onChange={(event) => setLotterySearch(event.target.value)}
+                        placeholder={t.searchVehicle}
+                        className="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
+                      {([
+                        ['all', t.lotteryFilterAll],
+                        ['active', t.lotteryFilterActive],
+                        ['soldOut', t.lotteryFilterSoldOut],
+                        ['completed', t.lotteryFilterCompleted],
+                      ] as const).map(([filter, label]) => (
+                        <button
+                          key={filter}
+                          type="button"
+                          onClick={() => setLotteryStatusFilter(filter)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                            lotteryStatusFilter === filter ? 'bg-emerald-600 text-white' : 'text-slate-600 dark:text-zinc-400'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
+                        <tr>
+                          <th className="py-3 px-5 font-medium">{tl.rules.colVehicle}</th>
+                          <th className="py-3 px-4 font-medium">{tl.lotteries.ticketPrice}</th>
+                          <th className="py-3 px-4 font-medium">{tl.lotteries.sold}</th>
+                          <th className="py-3 px-4 font-medium">{tl.rules.colDate}</th>
+                          <th className="py-3 px-4 font-medium">{t.lotteryStatusLabel}</th>
+                          <th className="py-3 px-5 font-medium text-right">{t.actionsCol}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200 dark:divide-zinc-800">
+                        {filteredAssignedLotteries.map((car) => {
                     const status = car.status ?? 'active';
                     return (
                       <tr key={car.id}>
@@ -1285,36 +1494,51 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                         <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-zinc-400">
                           {car.drawDateDisplay}
                         </td>
+                        <td className="py-3.5 px-4">
+                          {status === 'drawn'
+                            ? t.lotteryFilterCompleted
+                            : car.ticketsSold >= car.totalTickets
+                              ? t.lotteryFilterSoldOut
+                              : status === 'paused'
+                                ? t.lotteryPaused
+                                : t.lotteryFilterActive}
+                        </td>
                         <td className="py-3.5 px-5 text-right">
-                          <div className="inline-flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleCloneForNextRound(car)}
-                              disabled={actionBusy}
-                              title={t.cloneForNextRound}
-                              aria-label={t.cloneForNextRound}
-                              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors cursor-pointer"
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <a
+                              href={`/lotteries/${encodeURIComponent(car.id)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="rounded-md border border-slate-200 dark:border-zinc-700 px-2.5 py-1.5 text-xs font-medium hover:border-emerald-500"
                             >
-                              <CopyPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span className="hidden xl:inline">{t.cloneForNextRound}</span>
-                            </button>
+                              {t.viewLottery}
+                            </a>
                             <button
                               type="button"
                               onClick={() => openEditModal(car)}
                               disabled={actionBusy}
                               title={t.editLottery}
-                              aria-label={t.editLottery}
-                              className="rounded-md border border-slate-200 dark:border-zinc-700 p-1.5 text-slate-600 dark:text-zinc-300 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-zinc-700 px-2.5 py-1.5 text-xs font-medium hover:border-emerald-500"
                             >
-                              <Pencil className="h-4 w-4" aria-hidden="true" />
+                              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                              {t.editLottery}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCloneForNextRound(car)}
+                              disabled={actionBusy}
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                            >
+                              <CopyPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                              {t.cloneForNextRound}
                             </button>
                             {status !== 'drawn' ? (
                               <button
                                 type="button"
                                 onClick={() => handleToggleStatus(car)}
                                 disabled={actionBusy}
-                                title={status === 'paused' ? 'Resume' : 'Pause'}
-                                aria-label={status === 'paused' ? 'Resume' : 'Pause'}
+                                title={status === 'paused' ? t.resume : t.pause}
+                                aria-label={status === 'paused' ? t.resume : t.pause}
                                 className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 dark:border-zinc-700 px-2.5 py-1 text-xs font-medium cursor-pointer"
                               >
                                 {status === 'paused' ? (
@@ -1322,18 +1546,38 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                                 ) : (
                                   <PauseCircle className="h-3.5 w-3.5 text-amber-500" />
                                 )}
-                                <span className="capitalize">{status}</span>
+                                <span>{status === 'paused' ? t.resume : t.pause}</span>
                               </button>
                             ) : (
-                              <span className="text-xs capitalize text-slate-500">{status}</span>
+                              <span className="text-xs text-slate-500">{t.lotteryFilterCompleted}</span>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDrawLotteryId(car.id);
+                                setSection('draw');
+                              }}
+                              className="rounded-md bg-amber-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-500"
+                            >
+                              {t.goToDraw}
+                            </button>
                           </div>
                         </td>
                       </tr>
                     );
                   })}
-                </tbody>
-              </table>
+                        {filteredAssignedLotteries.length === 0 && (
+                          <tr>
+                            <td colSpan={6} className="px-5 py-10 text-center text-sm text-slate-500">
+                              {t.noMatchingLotteries}
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
             </div>
           )}
 
@@ -1453,7 +1697,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                     type="text"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="Search order, name, phone, sender account..."
+                    placeholder={t.paymentLookupPlaceholder}
                     className="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm"
                   />
                 </div>
@@ -1490,8 +1734,13 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                               </p>
                             )}
                             <p className="font-mono-tabular text-[11px] text-slate-500 dark:text-zinc-400">
-                              {ord.phoneNumber} · {ord.paymentChannel || 'Telebirr'} · {txRefVal}
+                              {ord.phoneNumber} · {ord.paymentChannel || 'Telebirr'}
                             </p>
+                            {isPending && (
+                              <p className="mt-0.5 font-mono-tabular text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                {t.paymentReference}: {txRefVal || ord.senderAccountNumber || '—'}
+                              </p>
+                            )}
                             <div className="mt-1 flex flex-wrap items-center gap-1.5">
                               {hold && (
                                 <span className="inline-flex rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-amber-700 dark:text-amber-300">
@@ -1688,6 +1937,148 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
             </div>
           )}
 
+          {section === 'winnersAudit' && (
+            <div className="space-y-6">
+              <section className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
+                <div className="border-b border-slate-200 dark:border-zinc-800 px-5 py-4">
+                  <h2 className="font-display text-base font-semibold">{t.winners}</h2>
+                </div>
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">{tl.rules.colVehicle}</th>
+                      <th className="px-4 py-3">{t.winner}</th>
+                      <th className="px-4 py-3">{tl.winners.colTicketId}</th>
+                      <th className="px-4 py-3">{t.payoutStatus}</th>
+                      <th className="px-4 py-3">{t.idVerification}</th>
+                      <th className="px-4 py-3">{t.vehicleHandover}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-zinc-800">
+                    {visiblePrizes.map((prize) => (
+                      <tr key={prize.prizeId}>
+                        <td className="px-4 py-3 text-xs">{prize.vehicle}</td>
+                        <td className="px-4 py-3 text-xs">{prize.participantName}</td>
+                        <td className="px-4 py-3 font-mono-tabular text-xs">{prize.winningTicketId}</td>
+                        <td className="px-4 py-3">
+                          <select
+                            aria-label={`${t.payoutStatus} ${prize.prizeId}`}
+                            value={prize.payoutStatus || 'Pending'}
+                            onChange={(event) => void updatePrizeWorkflow(prize, {
+                              payoutStatus: event.target.value as 'Pending' | 'Paid',
+                            })}
+                            className="rounded-md border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-2 py-1 text-xs"
+                          >
+                            <option value="Pending">{t.payoutPending}</option>
+                            <option value="Paid">{t.payoutPaid}</option>
+                          </select>
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            aria-label={`${t.idVerification} ${prize.prizeId}`}
+                            value={prize.idVerificationStatus || 'Pending'}
+                            onChange={(event) => void updatePrizeWorkflow(prize, {
+                              idVerificationStatus: event.target.value as 'Pending' | 'Verified',
+                            })}
+                            className="rounded-md border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-2 py-1 text-xs"
+                          >
+                            <option value="Pending">{t.verificationPending}</option>
+                            <option value="Verified">{t.verificationVerified}</option>
+                          </select>
+                        </td>
+                        <td className="px-4 py-3">
+                          <select
+                            aria-label={`${t.vehicleHandover} ${prize.prizeId}`}
+                            value={prize.claimStatus}
+                            onChange={async (event) => {
+                              try {
+                                await onUpdatePrizeStatus?.(prize.prizeId, event.target.value as PrizeClaimStatus);
+                                setStatusBanner(t.prizeUpdateSaved);
+                              } catch (error) {
+                                setStatusBanner(error instanceof Error ? error.message : t.prizeUpdateFailed);
+                              }
+                            }}
+                            className="rounded-md border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-2 py-1 text-xs"
+                          >
+                            <option value="Assigned">{t.handoverAssigned}</option>
+                            <option value="Verification Pending">{t.verificationPending}</option>
+                            <option value="Handed Over">{t.handoverComplete}</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                    {visiblePrizes.length === 0 && (
+                      <tr><td colSpan={6} className="px-4 py-8 text-center text-sm text-slate-500">{t.noWinnerRecords}</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </section>
+              {winners.length > 0 && (
+                <section className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5">
+                  <h3 className="font-semibold">{t.winnerHistory}</h3>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {winners.map((winner) => (
+                      <div key={winner.id} className="rounded-lg border border-slate-200 dark:border-zinc-800 p-3 text-sm">
+                        <p className="font-semibold">{winner.maskedName} · {winner.carWon}</p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {winner.ticketNumber} · {winner.auditRef}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+              <OperatorAuditLogPanel lang={lang} logs={operatorAuditLogs} />
+            </div>
+          )}
+
+          {section === 'inquiries' && (
+            <div className="space-y-4">
+              <h2 className="font-display text-lg font-bold">{t.inquiries}</h2>
+              {inquiries.length === 0 ? (
+                <p className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 text-sm text-slate-500">
+                  {t.noInquiries}
+                </p>
+              ) : inquiries.map((inquiry) => (
+                <article key={inquiry.id} className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 space-y-3">
+                  <div className="flex flex-wrap justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold">{inquiry.fullName}</h3>
+                      <p className="text-xs text-slate-500">{inquiry.phone} · {inquiry.email}</p>
+                    </div>
+                    <span className="text-xs text-slate-500">
+                      {(inquiry.status === 'reviewed' ? t.inquiryStatusReviewed : t.inquiryStatusNew)} · {inquiry.createdAt}
+                    </span>
+                  </div>
+                  <p className="whitespace-pre-wrap text-sm">{inquiry.message}</p>
+                  {inquiry.operatorReply && (
+                    <p className="rounded-lg bg-emerald-500/10 p-3 text-sm">
+                      <strong>{t.operatorReply}:</strong> {inquiry.operatorReply}
+                    </p>
+                  )}
+                  <div className="space-y-2">
+                    <textarea
+                      value={inquiryReplies[inquiry.id] || ''}
+                      onChange={(event) => setInquiryReplies((current) => ({ ...current, [inquiry.id]: event.target.value }))}
+                      placeholder={t.inquiryReplyPlaceholder}
+                      maxLength={2000}
+                      rows={3}
+                      className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      disabled={inquiryBusyId === inquiry.id}
+                      onClick={() => void handleReplyToInquiry(inquiry)}
+                      className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                    >
+                      {inquiryBusyId === inquiry.id ? <Loader2 className="inline h-4 w-4 animate-spin" /> : t.sendReply}
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+
           {section === 'results' && (
             <div className="space-y-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1776,9 +2167,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
           {section === 'notifications' && (
             <div className="max-w-3xl space-y-5">
               <div>
-                <h2 className="font-display text-lg font-bold">Broadcast Notifications</h2>
+                <h2 className="font-display text-lg font-bold">{t.broadcastNotifications}</h2>
                 <p className="mt-1 text-xs text-slate-500 dark:text-zinc-400">
-                  Send an in-app or SMS broadcast to registered members.
+                  {t.broadcastDescription}
                 </p>
               </div>
               <form
@@ -1786,7 +2177,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                 className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 space-y-4"
               >
                 <div>
-                  <label className="block text-xs font-medium mb-1.5">Title</label>
+                  <label className="block text-xs font-medium mb-1.5">{t.broadcastTitle}</label>
                   <input
                     value={broadcastTitle}
                     onChange={(e) => setBroadcastTitle(e.target.value)}
@@ -1795,7 +2186,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1.5">Message</label>
+                  <label className="block text-xs font-medium mb-1.5">{t.broadcastMessage}</label>
                   <textarea
                     value={broadcastBody}
                     onChange={(e) => setBroadcastBody(e.target.value)}
@@ -1805,15 +2196,15 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium mb-1.5">Channel</label>
+                  <label className="block text-xs font-medium mb-1.5">{t.broadcastChannel}</label>
                   <select
                     value={broadcastChannel}
                     onChange={(e) => setBroadcastChannel(e.target.value as 'In-App' | 'SMS (+251)' | 'Both')}
                     className="rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm"
                   >
-                    <option value="In-App">In-App</option>
-                    <option value="SMS (+251)">SMS (+251)</option>
-                    <option value="Both">In-App + SMS</option>
+                    <option value="In-App">{t.broadcastInApp}</option>
+                    <option value="SMS (+251)">{t.broadcastSms}</option>
+                    <option value="Both">{t.broadcastBoth}</option>
                   </select>
                 </div>
                 <button
@@ -1822,9 +2213,35 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                   className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-4 py-2 text-sm font-semibold text-white"
                 >
                   {broadcastBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Megaphone className="h-4 w-4" />}
-                  Send Broadcast
+                  {t.broadcastSend}
                 </button>
               </form>
+              <div className="space-y-2">
+                <h3 className="font-semibold">{t.broadcastHistory}</h3>
+                {broadcasts.length === 0 ? (
+                  <p className="rounded-xl border border-slate-200 dark:border-zinc-800 p-4 text-sm text-slate-500">
+                    {t.broadcastEmpty}
+                  </p>
+                ) : broadcasts.map((campaign) => (
+                  <article key={campaign.id} className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4">
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <h4 className="font-semibold">{campaign.title}</h4>
+                      <span className="text-xs text-slate-500">
+                        {(campaign.status === 'SCHEDULED' ? t.broadcastScheduled : t.broadcastQueued)} ·{' '}
+                        {campaign.channel === 'In-App'
+                          ? t.broadcastInApp
+                          : campaign.channel === 'SMS (+251)'
+                            ? t.broadcastSms
+                            : t.broadcastBoth}
+                      </span>
+                    </div>
+                    <p className="mt-2 whitespace-pre-wrap text-sm">{campaign.body}</p>
+                    <p className="mt-2 text-xs text-slate-500">
+                      {campaign.targetDescription || ''} · {campaign.createdAt}
+                    </p>
+                  </article>
+                ))}
+              </div>
             </div>
           )}
         </main>
