@@ -3,11 +3,9 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Ban,
   Building2,
   Check,
   CheckCircle2,
-  Clock,
   Copy,
   Image as ImageIcon,
   Loader2,
@@ -79,7 +77,7 @@ const DEFAULT_RECEIVING_ACCOUNTS: ReceivingAccounts = {
 };
 
 type FlowStep = 'details' | 'payment' | 'confirmed';
-const PAGE_SIZE = 30;
+const PAGE_SIZE = 40;
 const TOTAL_TICKETS = TICKET_GRID_MAX;
 const TICKET_RANGE_SIZE = 400;
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
@@ -129,8 +127,8 @@ const TicketCell = React.memo(function TicketCell({
     : isPending
       ? 'border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 opacity-85 cursor-not-allowed'
       : isSold
-        ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300 opacity-75 cursor-not-allowed'
-        : 'border-zinc-500 bg-transparent text-slate-800 dark:text-zinc-200 hover:border-zinc-300 hover:bg-zinc-500/10 cursor-pointer';
+        ? 'border-red-900 bg-red-950/40 text-red-300/70 opacity-90 cursor-not-allowed'
+        : 'border-zinc-700 bg-[#11151B] text-slate-800 dark:text-zinc-200 hover:border-zinc-500 hover:bg-zinc-800 cursor-pointer';
 
   return (
     <button
@@ -147,20 +145,13 @@ const TicketCell = React.memo(function TicketCell({
             ? soldError
             : `#${ticketNumber}`
       }
-      className={`min-h-10 w-full min-w-0 rounded-md border px-0.5 py-1 text-center transition-colors flex items-center justify-center gap-1 sm:rounded-lg sm:px-1 sm:py-2 ${tileClasses} ${
+      className={`min-h-10 w-full min-w-0 rounded-lg border px-0.5 py-1 text-center transition-colors flex items-center justify-center ${tileClasses} ${
         highlighted ? 'ring-2 ring-amber-300 ring-offset-2 ring-offset-[#090B0E]' : ''
       }`}
     >
-      <span className={`font-mono-tabular text-xs sm:text-sm font-bold ${isSold ? 'line-through' : ''}`}>
+      <span className={`font-mono-tabular text-[10px] sm:text-xs font-bold ${isSold ? 'line-through' : ''}`}>
         {ticketNumber}
       </span>
-      {isSelected ? (
-        <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
-      ) : isPending ? (
-        <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-      ) : isSold ? (
-        <Ban className="h-3 w-3 shrink-0" aria-hidden="true" />
-      ) : null}
       <span className="sr-only">{statusTag}</span>
     </button>
   );
@@ -1146,10 +1137,10 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
               {(showTicketPicker || qty === 0) && (
                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-2 dark:border-zinc-800 dark:bg-[#090B0E] sm:p-4">
                   <div className="shrink-0 space-y-1.5">
-                    <div className="flex h-8 items-center gap-1.5">
+                    <div className="flex items-center gap-2">
                       <h3
                         id="ticket-picker-title"
-                        className="min-w-0 flex-1 truncate whitespace-nowrap font-display text-sm font-bold text-slate-900 dark:text-white"
+                        className="min-w-0 flex-1 font-display text-base font-bold leading-tight text-slate-900 dark:text-white"
                       >
                         {t.chooseTitle}
                       </h3>
@@ -1158,48 +1149,59 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                         onClick={() => handleQuickPick(targetQty)}
                         aria-label={t.shuffleTickets}
                         title={t.shuffleTickets}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-300 text-slate-700 dark:border-zinc-700 dark:text-zinc-200"
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-700 dark:text-amber-300"
                       >
                         <Shuffle className="h-4 w-4" aria-hidden="true" />
+                        <span>{t.shuffleTickets}</span>
                       </button>
                       <button
                         type="button"
                         onClick={onClose}
                         aria-label={t.closeTicketPicker}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-300 text-slate-600 dark:border-zinc-700 dark:text-zinc-300"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-900 bg-red-950/60 text-xl font-semibold leading-none text-red-300"
                       >
-                        <X className="h-4 w-4" aria-hidden="true" />
+                        ×
                       </button>
                     </div>
-                    <p className="truncate text-[10px] leading-4 text-slate-500 dark:text-zinc-400">
+                    <p className="text-[11px] leading-4 text-slate-500 dark:text-zinc-400">
                       {(targetQty === 1 ? t.selectionProgressOne : t.selectionProgressMany)
                         .replace('{count}', String(targetQty))
                         .replace('{selected}', String(qty))}
                     </p>
 
+                    <button
+                      type="button"
+                      onClick={handlePickRandomTicket}
+                      aria-label={t.randomTicket}
+                      className="inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
+                    >
+                      <Zap className="h-4 w-4" aria-hidden="true" />
+                      <span>{t.randomTicket}</span>
+                    </button>
+
                     <div
-                      className="flex h-4 items-center justify-between gap-1 text-[9px] leading-none text-slate-600 dark:text-zinc-300"
+                      className="flex items-center gap-3 overflow-x-auto whitespace-nowrap py-0.5 text-[10px] leading-none text-slate-600 dark:text-zinc-300"
                       aria-label={t.ticketStatusLegend}
                     >
-                      <div className="flex min-w-0 items-center gap-1">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-[#10B981]" />
-                        <span className="truncate">{t.legendSelected}</span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="h-3 w-3 rounded-sm bg-[#10B981]" />
+                        <span>{t.legendSelected}</span>
                       </div>
-                      <div className="flex min-w-0 items-center gap-1">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-amber-400" />
-                        <span className="truncate">{t.legendPending}</span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="h-3 w-3 rounded-sm bg-amber-400" />
+                        <span>{t.legendPending}</span>
                       </div>
-                      <div className="flex min-w-0 items-center gap-1">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm bg-rose-500" />
-                        <span className="truncate">{t.legendSold}</span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="h-3 w-3 rounded-sm bg-red-600" />
+                        <span>{t.legendSold}</span>
                       </div>
-                      <div className="flex min-w-0 items-center gap-1">
-                        <span className="h-2.5 w-2.5 shrink-0 rounded-sm border border-zinc-500" />
-                        <span className="truncate">{t.legendAvailable}</span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="h-3 w-3 rounded-sm border border-zinc-500 bg-zinc-900" />
+                        <span>{t.legendAvailable}</span>
                       </div>
                     </div>
 
-                    <div className="grid h-8 grid-cols-[minmax(0,1fr)_auto] gap-1.5">
+                    <div className="grid h-9 grid-cols-1 gap-1.5">
                       <label className="flex min-w-0 items-center gap-1.5 rounded-lg border border-slate-300 px-2 dark:border-zinc-700">
                         <Search className="h-3.5 w-3.5 shrink-0 text-slate-500" aria-hidden="true" />
                         <input
@@ -1225,16 +1227,6 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                           className="h-full min-w-0 flex-1 bg-transparent text-xs text-slate-900 outline-none placeholder:text-slate-400 dark:text-white dark:placeholder:text-zinc-500"
                         />
                       </label>
-                      <button
-                        type="button"
-                        onClick={handlePickRandomTicket}
-                        aria-label={t.randomTicket}
-                        title={t.randomTicket}
-                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#059669] px-2 text-[10px] font-semibold text-white"
-                      >
-                        <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{t.randomTicketShort}</span>
-                      </button>
                     </div>
                     {ticketSearchOutOfRange && (
                       <p role="status" className="text-[10px] leading-3 text-rose-600 dark:text-rose-400">
@@ -1245,11 +1237,11 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                     <div
                       role="group"
                       aria-label={t.ticketRangeLabel}
-                      className="grid min-w-0 gap-1"
-                      style={{
-                        gridTemplateColumns: `repeat(${Math.max(1, ticketRanges.length)}, minmax(0, 1fr))`,
-                      }}
+                      className="flex min-w-0 flex-wrap items-center gap-1.5"
                     >
+                      <span className="shrink-0 text-[10px] font-semibold text-slate-600 dark:text-zinc-300">
+                        {t.ticketRangeLabel}:
+                      </span>
                       {ticketRanges.map((range) => (
                         <button
                           key={range.index}
@@ -1261,13 +1253,13 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                           }}
                           aria-label={`${formatTicketNumber3(range.start)}-${formatTicketNumber3(range.end)}`}
                           aria-current={activeRangeIndex === range.index ? 'true' : undefined}
-                          className={`h-7 min-w-0 truncate rounded-md border px-0 font-mono-tabular text-[8px] font-semibold ${
+                          className={`min-h-9 rounded-lg border px-3 font-mono-tabular text-[10px] font-semibold ${
                             activeRangeIndex === range.index
-                              ? 'border-[#10B981] bg-[#10B981]/10 text-emerald-800 dark:text-emerald-200'
-                              : 'border-slate-300 text-slate-600 dark:border-zinc-700 dark:text-zinc-400'
+                              ? 'border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                              : 'border-slate-300 bg-white text-slate-600 dark:border-zinc-700 dark:bg-[#11151B] dark:text-zinc-300'
                           }`}
                         >
-                          {range.start}-{range.end}
+                          {formatTicketNumber3(range.start)}-{formatTicketNumber3(range.end)}
                         </button>
                       ))}
                     </div>
@@ -1276,7 +1268,7 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                   <div
                     onTouchStart={handleGridTouchStart}
                     onTouchEnd={handleGridTouchEnd}
-                    className="mt-1 grid min-h-0 flex-1 touch-none grid-cols-5 grid-rows-[repeat(6,minmax(40px,1fr))] gap-1 sm:grid-cols-6 sm:grid-rows-[repeat(5,minmax(40px,1fr))] sm:gap-1.5"
+                    className="mt-1 grid min-h-0 flex-1 touch-none grid-cols-8 grid-rows-[repeat(5,minmax(40px,1fr))] gap-1.5"
                   >
                     {activePageItems.map((item) => {
                       const statusTag =
@@ -1309,33 +1301,24 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                         type="button"
                         disabled={activePage <= 1}
                         onClick={() => setActivePage((page) => Math.max(1, page - 1))}
-                        className="h-8 rounded-lg border border-slate-300 px-2 text-[11px] font-semibold text-slate-700 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200"
+                        className="h-10 rounded-lg border border-slate-300 px-3 text-[11px] font-semibold text-slate-700 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200"
                       >
-                        {t.prevPage}
+                        {t.pickerPrevious}
                       </button>
-                      <select
-                        value={activePage}
-                        onChange={(event) => setActivePage(Number(event.target.value))}
-                        aria-label={t.pageLabel}
-                        className="h-8 min-w-0 w-full rounded-lg border border-slate-300 bg-white px-1 text-center font-mono-tabular text-[10px] text-slate-700 dark:border-zinc-700 dark:bg-[#11151B] dark:text-zinc-200"
-                      >
-                        {Array.from({ length: totalTicketPages }, (_, index) => {
-                          const start = index * PAGE_SIZE + 1;
-                          const end = Math.min(totalTicketCount, (index + 1) * PAGE_SIZE);
-                          return (
-                            <option key={index + 1} value={index + 1}>
-                              {formatTicketNumber3(start)}-{formatTicketNumber3(end)}
-                            </option>
-                          );
-                        })}
-                      </select>
+                      <span className="min-w-0 text-center font-mono-tabular text-[10px] text-slate-600 dark:text-zinc-300">
+                        {t.pageRangeStatus
+                          .replace('{page}', String(activePage))
+                          .replace('{totalPages}', String(totalTicketPages))
+                          .replace('{start}', formatTicketNumber3(activePageStart))
+                          .replace('{end}', formatTicketNumber3(activePageEnd))}
+                      </span>
                       <button
                         type="button"
                         disabled={activePage >= totalTicketPages}
                         onClick={() => setActivePage((page) => Math.min(totalTicketPages, page + 1))}
-                        className="h-8 rounded-lg border border-slate-300 px-2 text-[11px] font-semibold text-slate-700 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200"
+                        className="h-10 rounded-lg border border-slate-300 px-3 text-[11px] font-semibold text-slate-700 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-200"
                       >
-                        {t.nextPage}
+                        {t.pickerNext}
                       </button>
                     </div>
                   </div>
@@ -1347,9 +1330,9 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                       type="button"
                       onClick={() => setShowTicketPicker(false)}
                       disabled={qty === 0}
-                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 text-sm font-bold text-white transition-colors hover:bg-[#047857] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white transition-colors hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <span className="flex h-6 min-w-6 items-center justify-center rounded-full bg-black px-1.5 font-mono-tabular text-xs text-white">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-zinc-950 font-mono-tabular text-xs text-amber-300">
                         {qty}
                       </span>
                       <span>{t.doneSelectingTickets}</span>
