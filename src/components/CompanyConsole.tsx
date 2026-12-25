@@ -240,7 +240,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   const [broadcastBusy, setBroadcastBusy] = useState(false);
   const [broadcasts, setBroadcasts] = useState<BroadcastCampaign[]>([]);
   const [lotterySearch, setLotterySearch] = useState('');
-  const [lotteryStatusFilter, setLotteryStatusFilter] = useState<'all' | 'active' | 'soldOut' | 'completed'>('all');
+  const [lotteryStatusFilter, setLotteryStatusFilter] = useState<'all' | 'active' | 'paused'>('all');
   const [inquiries, setInquiries] = useState<OperatorInquiry[]>([]);
   const [inquiryReplies, setInquiryReplies] = useState<Record<string, string>>({});
   const [inquiryBusyId, setInquiryBusyId] = useState<string | null>(null);
@@ -471,11 +471,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     const query = lotterySearch.trim().toLowerCase();
     return allLotteries.filter((lottery) => {
       const status = lottery.status ?? 'active';
-      const soldOut = lottery.ticketsSold >= lottery.totalTickets;
-      if (query && !`${lottery.name} ${lottery.trim}`.toLowerCase().includes(query)) return false;
-      if (lotteryStatusFilter === 'active' && (status !== 'active' || soldOut)) return false;
-      if (lotteryStatusFilter === 'soldOut' && (!soldOut || status === 'drawn')) return false;
-      if (lotteryStatusFilter === 'completed' && status !== 'drawn') return false;
+      const searchableText = `${lottery.name} ${lottery.trim} ${lottery.operatorEmail || ''}`.toLowerCase();
+      if (query && !searchableText.includes(query)) return false;
+      if (lotteryStatusFilter !== 'all' && status !== lotteryStatusFilter) return false;
       return true;
     });
   }, [allLotteries, lotterySearch, lotteryStatusFilter]);
@@ -1550,6 +1548,48 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                   {t.lotteryDataUnavailable}
                 </p>
               )}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative w-full sm:max-w-xs">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                  <input
+                    value={lotterySearch}
+                    onChange={(event) => setLotterySearch(event.target.value)}
+                    placeholder={t.searchVehicle}
+                    className="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
+                    {([
+                      ['all', t.lotteryFilterAll],
+                      ['active', t.lotteryFilterActive],
+                      ['paused', t.lotteryFilterPaused],
+                    ] as const).map(([filter, label]) => (
+                      <button
+                        key={filter}
+                        type="button"
+                        onClick={() => setLotteryStatusFilter(filter)}
+                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
+                          lotteryStatusFilter === filter ? 'bg-emerald-600 text-white' : 'text-slate-600 dark:text-zinc-400'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetCreateModalFields();
+                      setShowCreateModal(true);
+                    }}
+                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    {t.newLottery}
+                  </button>
+                </div>
+              </div>
               {allLotteries.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-6 py-12 text-center">
                   <Car className="mx-auto h-10 w-10 text-slate-400" aria-hidden="true" />
@@ -1568,44 +1608,14 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                 </div>
               ) : (
                 <>
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="relative w-full sm:max-w-xs">
-                      <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                      <input
-                        value={lotterySearch}
-                        onChange={(event) => setLotterySearch(event.target.value)}
-                        placeholder={t.searchVehicle}
-                        className="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div className="flex flex-wrap gap-1 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
-                      {([
-                        ['all', t.lotteryFilterAll],
-                        ['active', t.lotteryFilterActive],
-                        ['soldOut', t.lotteryFilterSoldOut],
-                        ['completed', t.lotteryFilterCompleted],
-                      ] as const).map(([filter, label]) => (
-                        <button
-                          key={filter}
-                          type="button"
-                          onClick={() => setLotteryStatusFilter(filter)}
-                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                            lotteryStatusFilter === filter ? 'bg-emerald-600 text-white' : 'text-slate-600 dark:text-zinc-400'
-                          }`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
                   <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
                     <table className="w-full text-left text-sm">
                       <thead className="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
                         <tr>
                           <th className="py-3 px-5 font-medium">{tl.rules.colVehicle}</th>
+                          <th className="py-3 px-4 font-medium">{t.assignedBadge}</th>
                           <th className="py-3 px-4 font-medium">{tl.lotteries.ticketPrice}</th>
                           <th className="py-3 px-4 font-medium">{tl.lotteries.sold}</th>
-                          <th className="py-3 px-4 font-medium">{tl.rules.colDate}</th>
                           <th className="py-3 px-4 font-medium">{t.lotteryStatusLabel}</th>
                           <th className="py-3 px-5 font-medium text-right">{t.actionsCol}</th>
                         </tr>
@@ -1621,6 +1631,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                             {car.trim}
                           </p>
                         </td>
+                        <td className="py-3.5 px-4 font-mono-tabular text-xs text-slate-600 dark:text-zinc-300">
+                          {car.operatorEmail || '—'}
+                        </td>
                         <td className="py-3.5 px-4 font-mono-tabular text-xs font-semibold">
                           {formatCurrency(car.ticketPriceEtb, lang)}
                         </td>
@@ -1628,17 +1641,12 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                           {car.ticketsSold.toLocaleString('en-US')} /{' '}
                           {Math.min(car.totalTickets, MAX_PARTICIPANTS_PER_LOTTERY).toLocaleString('en-US')}
                         </td>
-                        <td className="py-3.5 px-4 text-xs text-slate-500 dark:text-zinc-400">
-                          {car.drawDateDisplay}
-                        </td>
                         <td className="py-3.5 px-4">
                           {status === 'drawn'
                             ? t.lotteryFilterCompleted
-                            : car.ticketsSold >= car.totalTickets
-                              ? t.lotteryFilterSoldOut
-                              : status === 'paused'
-                                ? t.lotteryPaused
-                                : t.lotteryFilterActive}
+                            : status === 'paused'
+                              ? t.lotteryPaused
+                              : t.lotteryFilterActive}
                         </td>
                         <td className="py-3.5 px-5 text-right">
                           <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
