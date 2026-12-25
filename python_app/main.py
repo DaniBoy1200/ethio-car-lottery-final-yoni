@@ -153,6 +153,7 @@ def _load_or_create_session_secret() -> str:
 SESSION_SECRET = _load_or_create_session_secret()
 OTP_SIGNING_SECRET = os.getenv("OTP_SIGNING_SECRET", "").strip() or SESSION_SECRET
 PORTAL_PASSCODE = os.getenv("PORTAL_PASSCODE", "").strip()
+DEFAULT_OPERATOR_PASSWORD = os.environ.get("DEFAULT_OPERATOR_PASSWORD", "").strip()
 DEFAULT_TWITCH_CHANNEL = "yonicarekub"
 
 
@@ -526,6 +527,9 @@ def _migrate_operator_password_storage() -> None:
             stored = _hash_operator_password(stored)
         if stored and operator.get("password_hash") != stored:
             operator["password_hash"] = stored
+            changed = True
+        if not operator.get("password_hash") and DEFAULT_OPERATOR_PASSWORD:
+            operator["password_hash"] = _hash_operator_password(DEFAULT_OPERATOR_PASSWORD)
             changed = True
         normalized_email = _normalize_operator_email(operator.get("email"))
         if operator.get("email") != normalized_email:

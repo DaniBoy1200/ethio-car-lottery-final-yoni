@@ -299,6 +299,39 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertTrue(main._verify_operator_password(password, operator["password_hash"]))
         save_all.assert_called_once_with(self.db)
 
+    def test_default_operator_password_only_fills_missing_hashes(self):
+        default_password = "render-default-operator-password"
+        saved_hash = main._hash_operator_password("already-assigned-password")
+        self.db["operators"] = [
+            {"uid": "op-missing"},
+            {"uid": "op-empty", "password_hash": ""},
+            {"uid": "op-none", "password_hash": None},
+            {"uid": "op-existing", "password_hash": saved_hash},
+        ]
+
+        with patch.object(main, "DEFAULT_OPERATOR_PASSWORD", default_password), patch.object(
+            main.store, "save_all"
+        ) as save_all:
+            main._migrate_operator_password_storage()
+
+        for operator in self.db["operators"][:3]:
+            stored_hash = operator["password_hash"]
+            self.assertNotEqual(stored_hash, default_password)
+            self.assertTrue(main._verify_operator_password(default_password, stored_hash))
+        self.assertEqual(self.db["operators"][3]["password_hash"], saved_hash)
+        save_all.assert_called_once_with(self.db)
+
+    def test_default_operator_password_does_not_add_hash_when_unconfigured(self):
+        self.db["operators"] = [{"uid": "op-no-default", "email": "no-default@example.com"}]
+
+        with patch.object(main, "DEFAULT_OPERATOR_PASSWORD", ""), patch.object(
+            main.store, "save_all"
+        ) as save_all:
+            main._migrate_operator_password_storage()
+
+        self.assertNotIn("password_hash", self.db["operators"][0])
+        save_all.assert_not_called()
+
     def test_admin_creates_and_resets_hashed_operator_credentials(self):
         self._authorize_admin()
         password = "a-private-operator-password"
