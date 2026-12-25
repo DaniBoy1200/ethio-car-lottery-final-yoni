@@ -9,7 +9,7 @@
     data-lottery-id="{{ car.id }}"
     data-name="{{ car.name }}"
     data-trim="{{ car.trim }}"
-    data-category="{{ car.category }}"
+    data-category="{{ car.category or '' }}"
     data-price="{{ car.ticketPriceEtb }}"
     data-sold="{{ car.ticketsSold }}"
     data-total="{{ car.totalTickets }}"

@@ -102,7 +102,7 @@ class TicketRangeTests(unittest.TestCase):
             payload = main.LotteryCreatePayload(
                 name="Example Vehicle",
                 trim="Standard Edition",
-                category="SUV",
+                category="",
                 marketValueEtb=1000000,
                 ticketPriceEtb=100,
                 totalTickets=2000,
@@ -122,6 +122,7 @@ class TicketRangeTests(unittest.TestCase):
         self.assertEqual(created["inspectionLocation"], "")
         self.assertEqual(created["location"], "")
         self.assertEqual(created["specs"], "")
+        self.assertEqual(created["category"], "")
         self.assertEqual(created["status"], "active")
         self.assertTrue(main._is_customer_visible_lottery(created))
 

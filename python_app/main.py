@@ -1708,9 +1708,17 @@ def _build_live_draw_showcase(db: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _customer_lottery_exclusion_reason(lottery: dict[str, Any]) -> str | None:
+    status = str(lottery.get("status") or "active").strip().lower()
+    if status != "active":
+        return f"status={status}"
+    if not str(lottery.get("operatorEmail") or "").strip():
+        return "missing operatorEmail"
+    return None
+
+
 def _is_customer_visible_lottery(lottery: dict[str, Any]) -> bool:
-    operator_email = str(lottery.get("operatorEmail") or "").strip()
-    return bool(operator_email)
+    return _customer_lottery_exclusion_reason(lottery) is None
 
 
 # ---------------------------------------------------------------------------
@@ -1728,12 +1736,19 @@ def _render_customer_page(
     db = store.get_all()
     if cleanup_expired_pending_orders(db):
         store.save_all(db)
-    active_lotteries = [
-        {**l, "serviceFeeEtb": get_lottery_service_fee_etb(l)}
-        for l in db["lotteries"]
-        if (l.get("status") or "active") == "active"
-        and _is_customer_visible_lottery(l)
-    ]
+    active_lotteries = []
+    for l in db["lotteries"]:
+        exclusion_reason = _customer_lottery_exclusion_reason(l)
+        if exclusion_reason:
+            logging.info(
+                "Customer lottery excluded: lotteryId=%s reason=%s",
+                str(l.get("id") or ""),
+                exclusion_reason,
+            )
+            continue
+        active_lotteries.append(
+            {**l, "serviceFeeEtb": get_lottery_service_fee_etb(l)}
+        )
     twitch_setting = next(
         (
             lottery
@@ -2559,7 +2574,7 @@ def _parse_market_value_input(raw: int | str) -> int:
 class LotteryCreatePayload(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     trim: str = Field(..., min_length=2, max_length=120)
-    category: str = Field(..., min_length=2, max_length=60)
+    category: str = Field("", max_length=60)
     carModelYear: str = Field("", max_length=120)
     startingTicketNumber: str = Field("", max_length=20)
     image: str = "/static/images/car_hyundai_tucson_2024_1795673880237.jpg"
@@ -2724,6 +2739,20 @@ def get_platform_state(request: Request, response: Response):
     if cleanup_expired_pending_orders(db):
         store.save_all(db)
     response.headers["Cache-Control"] = "private, no-store"
+    staff = _current_staff_user(request, db)
+    public_lotteries = []
+    for lottery in db.get("lotteries", []):
+        exclusion_reason = _customer_lottery_exclusion_reason(lottery)
+        if exclusion_reason:
+            logging.info(
+                "Customer lottery excluded from /api/state: lotteryId=%s reason=%s",
+                str(lottery.get("id") or ""),
+                exclusion_reason,
+            )
+            continue
+        public_lotteries.append(lottery)
+    if staff:
+        public_lotteries = db.get("lotteries", [])
     customer_session = _resolve_customer_session_payload(request, db)
     customer = customer_session.get("customer")
     customer_phone = str(customer.get("compactPhone") or "") if customer else ""
@@ -2740,7 +2769,7 @@ def get_platform_state(request: Request, response: Response):
                 "serviceFeeEtb": get_lottery_service_fee_etb(l),
                 "requireFullSoldBeforeDraw": bool(l.get("requireFullSoldBeforeDraw", False)),
             }
-            for l in db.get("lotteries", [])
+            for l in public_lotteries
         ],
         "orders": customer_session.get("orders", []),
         "smsReceipts": sms_receipts,

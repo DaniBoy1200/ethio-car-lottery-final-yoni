@@ -109,11 +109,16 @@
           </div>
         </div>
 
-        <div id="lottery-empty-state" class="hidden py-10 text-center">
+        <div id="lottery-empty-state" class="{{ 'hidden' if lotteries|length > 0 else 'py-10 text-center' }}">
           <p class="font-display text-lg font-semibold text-slate-900 dark:text-white">{{ t.lotteries.noResultsTitle }}</p>
+          {% if lotteries|length == 0 %}
+          <p class="mt-2 text-sm text-slate-500 dark:text-zinc-400">There are no active published car lotteries right now.</p>
+          {% else %}
+          <p class="mt-2 text-sm text-slate-500 dark:text-zinc-400">{{ t.lotteries.noResultsDesc }}</p>
           <button type="button" id="reset-lottery-filters-btn" class="mt-4 inline-flex items-center justify-center rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-medium text-white transition-colors cursor-pointer">
             {{ t.lotteries.resetFilters }}
           </button>
+          {% endif %}
         </div>
 
         {% include "partials/lottery_cards.html" %}

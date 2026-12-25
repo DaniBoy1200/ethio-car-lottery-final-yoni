@@ -663,6 +663,55 @@
     });
   }
 
+  if (lotteries.length === 0 && lotteryCardsGrid) {
+    lotteryCardsGrid.classList.add('hidden');
+  }
+
+  var lotterySignature = JSON.stringify(lotteries.map(function (lottery) {
+    return [
+      lottery.id,
+      lottery.name,
+      lottery.trim,
+      lottery.category,
+      lottery.status,
+      lottery.ticketPriceEtb,
+      lottery.totalTickets,
+      lottery.ticketsSold,
+      lottery.carModelYear,
+      lottery.drawDateIso,
+      lottery.image,
+    ];
+  }));
+  window.setInterval(async function () {
+    try {
+      var res = await fetch('/api/state', { cache: 'no-store', credentials: 'same-origin' });
+      if (!res.ok) return;
+      var data = await res.json();
+      var latest = Array.isArray(data.lotteries) ? data.lotteries.filter(function (lottery) {
+        return String(lottery.operatorEmail || '').trim().length > 0 &&
+          (lottery.status || 'active') === 'active';
+      }) : [];
+      var latestSignature = JSON.stringify(latest.map(function (lottery) {
+        return [
+          lottery.id,
+          lottery.name,
+          lottery.trim,
+          lottery.category,
+          lottery.status,
+          lottery.ticketPriceEtb,
+          lottery.totalTickets,
+          lottery.ticketsSold,
+          lottery.carModelYear,
+          lottery.drawDateIso,
+          lottery.image,
+        ];
+      }));
+      if (latestSignature !== lotterySignature) {
+        window.location.reload();
+      }
+    } catch (_) {}
+  }, 15000);
+
   // Transparent Rules Audit Log Toggle
   var toggleAuditBtn = document.getElementById('toggle-audit-btn');
   var auditPanel = document.getElementById('audit-log-panel');

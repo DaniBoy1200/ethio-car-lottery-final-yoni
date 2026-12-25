@@ -1192,8 +1192,8 @@
       var fullSoldEl = document.getElementById('new-require-full-sold');
       var fullSoldVal = Boolean(fullSoldEl && fullSoldEl.checked);
 
-      if (nameVal.length < 2 || trimVal.length < 2 || categoryVal.length < 2 || carModelYearVal.length < 2) {
-        showCreateError('Please fill in Vehicle Name, Trim / Edition, Category, and Car Model & Year.');
+      if (nameVal.length < 2 || trimVal.length < 2 || carModelYearVal.length < 2) {
+        showCreateError('Please fill in Vehicle Name, Trim / Edition, and Car Model & Year.');
         return;
       }
       if (!startTktVal) {
