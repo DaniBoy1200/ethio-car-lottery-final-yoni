@@ -856,35 +856,7 @@ def get_lottery_registered_tickets(db: dict[str, Any], lottery_id: str) -> list[
 
 def default_seed_data() -> dict[str, Any]:
     return {
-        "lotteries": [
-            {
-                "id": "leopard-8-5000",
-             "name": "leopard 8",
-             "trim": "BYD LEOPARD 8",
-             "category": "SUV",
-             "image": "/static/images/car_leopard_8_byd_2026.jpg",
-             "marketValueEtb": 24000000,
-             "ticketPriceEtb": 3000,
-             "serviceFeeEtb": 0,
-             "permitNumber": "NLB-ET-2026-0120",
-             "inspectionLocation": "Bole Showroom & Inspection Yard, Addis Ababa",
-             "terms": DEFAULT_LOTTERY_TERMS,
-             "requireFullSoldBeforeDraw": True,
-             "totalTickets": MAX_PARTICIPANTS_PER_LOTTERY,
-             "ticketsSold": 0,
-             "drawDateIso": "2026-12-30T18:00:00+03:00",
-             "drawDateDisplay": "Dec 30, 2026 · 6:00 PM EAT",
-             "specs": "2.0T Plug-In Hybrid · AWD · Flagship 7-Seat SUV",
-             "location": "Bole Showroom, Addis Ababa",
-             "operatorEmail": PRIMARY_ADMIN_EMAIL,
-             "status": "active",
-             "carModelYear": "BYD 2026",
-             "startingTicketNumber": "0001",
-             "marketValueDisplay": "24,000,000",
-            },
-            
-            
-        ],
+        "lotteries": [],
         "winners": [],
         "audit_logs": [],
         "orders": [],

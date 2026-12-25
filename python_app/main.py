@@ -3440,7 +3440,8 @@ def register_phone_direct(payload: PhoneRegisterPayload):
 
 
 @app.get("/api/lotteries/{lottery_id}/availability")
-def get_lottery_availability(lottery_id: str):
+def get_lottery_availability(lottery_id: str, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
     db = store.get_all()
     if cleanup_expired_pending_orders(db):
         store.save_all(db)

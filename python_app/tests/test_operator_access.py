@@ -43,7 +43,34 @@ class OperatorAccessTests(unittest.TestCase):
     def test_company_portal_shows_all_lotteries_and_allows_management(self):
         self.db.clear()
         self.db.update(default_seed_data())
-        lottery_id = "leopard-8-5000"
+        lottery_id = "test-lottery-001"
+        self.db["lotteries"] = [
+            {
+                "id": lottery_id,
+                "name": "test vehicle",
+                "trim": "test edition",
+                "category": "SUV",
+                "image": "/static/images/test-car.jpg",
+                "marketValueEtb": 1000000,
+                "marketValueDisplay": "1,000,000",
+                "ticketPriceEtb": 3000,
+                "serviceFeeEtb": 0,
+                "permitNumber": "TEST-001",
+                "inspectionLocation": "Test Showroom",
+                "terms": main.DEFAULT_LOTTERY_TERMS,
+                "requireFullSoldBeforeDraw": True,
+                "totalTickets": 2000,
+                "ticketsSold": 0,
+                "drawDateIso": "2027-01-20T18:00:00+03:00",
+                "drawDateDisplay": "Jan 20, 2027 · 6:00 PM EAT",
+                "specs": "Test vehicle specifications",
+                "location": "Test Location",
+                "operatorEmail": "danielaklilu35@gmail.com",
+                "status": "active",
+                "carModelYear": "2027",
+                "startingTicketNumber": "0001",
+            }
+        ]
         lottery = next(item for item in self.db["lotteries"] if item["id"] == lottery_id)
         assigned_email = "danielaklilu35@gmail.com"
         operator_email = "operator@yonicarekub.com"
@@ -69,11 +96,11 @@ class OperatorAccessTests(unittest.TestCase):
 
         portal = self.client.get("/operator", follow_redirects=True)
         self.assertEqual(portal.status_code, 200)
-        self.assertIn('data-company-lottery-row="leopard-8-5000"', portal.text)
-        self.assertIn("BYD LEOPARD 8", portal.text)
+        self.assertIn(f'data-company-lottery-row="{lottery_id}"', portal.text)
+        self.assertIn("test edition", portal.text)
         self.assertIn('id="company-lottery-search"', portal.text)
         self.assertEqual(
-            portal.text.count('data-company-lottery-row="leopard-8-5000"'),
+            portal.text.count(f'data-company-lottery-row="{lottery_id}"'),
             2,
         )
         self.assertIn('class="space-y-3 md:hidden"', portal.text)
@@ -81,10 +108,10 @@ class OperatorAccessTests(unittest.TestCase):
             'class="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-[#11151B] md:block"',
             portal.text,
         )
-        self.assertIn('data-edit-lottery="leopard-8-5000"', portal.text)
-        self.assertIn('data-trim="BYD LEOPARD 8"', portal.text)
-        self.assertIn('data-clone-lottery="leopard-8-5000"', portal.text)
-        self.assertIn('data-toggle-lottery="leopard-8-5000"', portal.text)
+        self.assertIn(f'data-edit-lottery="{lottery_id}"', portal.text)
+        self.assertIn('data-trim="test edition"', portal.text)
+        self.assertIn(f'data-clone-lottery="{lottery_id}"', portal.text)
+        self.assertIn(f'data-toggle-lottery="{lottery_id}"', portal.text)
         self.assertIn('id="edit-lottery-form"', portal.text)
         self.assertIn('id="edit-trim"', portal.text)
         self.assertIn('type="submit" id="save-edit-lottery-btn"', portal.text)
@@ -98,8 +125,8 @@ class OperatorAccessTests(unittest.TestCase):
         update = self.client.put(
             f"/api/lotteries/{lottery_id}",
             json={
-                "name": "leopard 8 updated",
-                "trim": "Yuanap EV Edition",
+                "name": "test vehicle updated",
+                "trim": "updated test edition",
                 "drawDateLocal": "2027-01-20T18:00",
                 "ticketPriceEtb": 3000,
                 "totalTickets": 2000,
@@ -111,8 +138,8 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertEqual(update.json()["operatorEmail"], assigned_email)
         self.assertEqual(update.json()["status"], "active")
         self.assertEqual(update.json()["image"], "/static/images/test-car.jpg")
-        self.assertEqual(update.json()["trim"], "Yuanap EV Edition")
-        self.assertEqual(lottery["trim"], "Yuanap EV Edition")
+        self.assertEqual(update.json()["trim"], "updated test edition")
+        self.assertEqual(lottery["trim"], "updated test edition")
 
         rules_update = self.client.patch(
             f"/api/lotteries/{lottery_id}/rules",
@@ -124,14 +151,19 @@ class OperatorAccessTests(unittest.TestCase):
         customer_home = self.client.get("/")
         self.assertEqual(customer_home.status_code, 200)
         self.assertIn("no-store", customer_home.headers.get("cache-control", ""))
-        self.assertIn("Yuanap EV Edition", customer_home.text)
+        self.assertIn("test vehicle updated", customer_home.text)
+        self.assertIn("updated test edition", customer_home.text)
         state = self.client.get("/api/state")
         self.assertEqual(state.status_code, 200)
         saved_lottery = next(
             item for item in state.json()["lotteries"] if item["id"] == lottery_id
         )
-        self.assertEqual(saved_lottery["name"], "leopard 8 updated")
+        self.assertEqual(saved_lottery["name"], "test vehicle updated")
         self.assertEqual(saved_lottery["operatorEmail"], assigned_email)
+
+        availability = self.client.get(f"/api/lotteries/{lottery_id}/availability")
+        self.assertEqual(availability.status_code, 200)
+        self.assertIn("no-store", availability.headers.get("cache-control", ""))
 
         toggled = self.client.post(f"/api/lotteries/{lottery_id}/toggle")
         self.assertEqual(toggled.status_code, 200)
