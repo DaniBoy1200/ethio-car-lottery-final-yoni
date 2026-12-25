@@ -183,17 +183,36 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertNotIn("password", created.json())
         self.assertNotIn("passwordHash", created.json())
         self.assertTrue(main._verify_operator_password(password, self.db["operators"][0]["passwordHash"]))
+        with TestClient(main.app) as operator_client:
+            portal_login = operator_client.post(
+                "/portal/login",
+                data={
+                    "portal": "company",
+                    "login_id": "new-operator@example.com",
+                    "password": password,
+                },
+                follow_redirects=False,
+            )
+        self.assertEqual(portal_login.status_code, 303)
+        self.assertTrue(portal_login.headers["location"].startswith("/company?"))
 
-        duplicate_email = self.client.post(
+        reauthorized = self.client.post(
             "/api/operators",
             json={
-                "uid": "op-test-03",
+                "uid": "different-submitted-uid",
                 "email": "new-operator@example.com",
-                "label": "Another Operator",
-                "password": password,
+                "label": "Updated Operator",
+                "password": "replacement-operator-password",
             },
         )
-        self.assertEqual(duplicate_email.status_code, 409)
+        self.assertEqual(reauthorized.status_code, 200)
+        self.assertEqual(self.db["operators"][0]["uid"], "op-test-02")
+        self.assertTrue(
+            main._verify_operator_password(
+                "replacement-operator-password",
+                self.db["operators"][0]["passwordHash"],
+            )
+        )
 
         duplicate_phone = self.client.post(
             "/api/operators",
@@ -207,6 +226,17 @@ class OperatorAccessTests(unittest.TestCase):
         )
         self.assertEqual(duplicate_phone.status_code, 409)
 
+        with TestClient(main.app) as operator_client:
+            updated_login = operator_client.post(
+                "/portal/login",
+                data={
+                    "portal": "company",
+                    "login_id": "new-operator@example.com",
+                    "password": "replacement-operator-password",
+                },
+                follow_redirects=False,
+            )
+        self.assertEqual(updated_login.status_code, 303)
         reset = self.client.post("/api/operators/op-test-02/reset-password")
         self.assertEqual(reset.status_code, 200)
         reset_password = reset.json()["temporaryPassword"]
@@ -217,6 +247,57 @@ class OperatorAccessTests(unittest.TestCase):
             )
         )
         self.assertNotIn("passwordHash", reset.json()["operator"])
+        with TestClient(main.app) as operator_client:
+            reset_login = operator_client.post(
+                "/portal/login",
+                data={
+                    "portal": "company",
+                    "login_id": "new-operator@example.com",
+                    "password": reset_password,
+                },
+                follow_redirects=False,
+            )
+        self.assertEqual(reset_login.status_code, 303)
+        self.assertTrue(reset_login.headers["location"].startswith("/company?"))
+
+    def test_resubmitting_existing_login_sets_missing_password_hash(self):
+        self._authorize_admin()
+        self.db["operators"].append(
+            {
+                "uid": "op-existing",
+                "email": "existing-operator@example.com",
+                "name": "Existing Operator",
+                "phoneNumber": "",
+            }
+        )
+        new_password = "new-operator-password"
+
+        updated = self.client.post(
+            "/api/operators",
+            json={
+                "uid": "op-existing",
+                "email": "existing-operator@example.com",
+                "label": "Existing Operator",
+                "password": new_password,
+            },
+        )
+
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(len(self.db["operators"]), 1)
+        stored_hash = self.db["operators"][0]["passwordHash"]
+        self.assertNotEqual(stored_hash, new_password)
+        self.assertTrue(main._verify_operator_password(new_password, stored_hash))
+        portal_login = self.client.post(
+            "/portal/login",
+            data={
+                "portal": "company",
+                "login_id": "existing-operator@example.com",
+                "password": new_password,
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(portal_login.status_code, 303)
+        self.assertTrue(portal_login.headers["location"].startswith("/company?"))
 
     def test_legacy_plaintext_password_is_migrated_to_a_hash(self):
         legacy_password = "legacy-operator-password"

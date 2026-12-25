@@ -5059,6 +5059,50 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
     if not staff or not staff["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin access required.")
     clean_email = payload.email.strip().lower()
+    clean_phone = normalize_phone_key(payload.phoneNumber or "")
+    matching_email_operators = [
+        operator
+        for operator in db.get("operators", [])
+        if operator.get("email", "").strip().lower() == clean_email
+    ]
+    matching_phone_operators = [
+        operator
+        for operator in db.get("operators", [])
+        if (
+            clean_phone
+            and normalize_phone_key(
+                operator.get("compactPhone")
+                or operator.get("phoneNumber")
+                or ""
+            ) == clean_phone
+        )
+    ]
+    matching_operators = matching_email_operators + [
+        operator
+        for operator in matching_phone_operators
+        if not any(operator is email_operator for email_operator in matching_email_operators)
+    ]
+    if len(matching_operators) > 1:
+        raise HTTPException(
+            status_code=409,
+            detail="More than one operator matches this login ID. Resolve the duplicate before changing its password.",
+        )
+    if matching_email_operators:
+        operator = matching_email_operators[0]
+        operator["passwordHash"] = _hash_operator_password(payload.password)
+        operator["mustChangePassword"] = False
+        operator["passwordResetAt"] = datetime.now(timezone.utc).isoformat()
+        store.save_all(db)
+        return {
+            **_safe_operator_record(operator),
+            "loginId": operator.get("email") or operator.get("phoneNumber", ""),
+        }
+    if matching_phone_operators:
+        raise HTTPException(
+            status_code=409,
+            detail="An operator with this phone number already exists.",
+        )
+
     duplicate_email = next(
         (
             operator
@@ -5084,22 +5128,8 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
             detail="An operator with this email address already exists.",
         )
 
-    clean_phone = normalize_phone_key(payload.phoneNumber or "")
     duplicate_phone = None
     if clean_phone:
-        existing_grants = [
-            o
-            for o in db.get("operators", [])
-            if (
-                normalize_phone_key(
-                    o.get("compactPhone")
-                    or o.get("phoneNumber")
-                    or ""
-                )
-                == clean_phone
-            )
-            and o.get("uid") != payload.uid.strip()
-        ]
         existing_applications = [
             a
             for a in db.get("operator_applications", [])
@@ -5112,7 +5142,7 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
         duplicate_phone = next(
             (
                 record
-                for record in [*existing_grants, *existing_applications]
+                for record in existing_applications
                 if record
             ),
             None,

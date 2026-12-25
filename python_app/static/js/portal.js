@@ -1754,11 +1754,19 @@
   document.querySelectorAll('[data-reset-operator]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
       var uid = btn.getAttribute('data-reset-operator');
-      if (!window.confirm('Reset this operator password? The existing password will stop working.')) return;
+      var hasPassword = btn.getAttribute('data-has-password') === 'true';
+      var confirmMessage = hasPassword
+        ? 'Reset this operator password? The existing password will stop working.'
+        : 'Set a password for this operator?';
+      if (!window.confirm(confirmMessage)) return;
       try {
         var res = await apiRequest('/api/operators/' + encodeURIComponent(uid) + '/reset-password', 'POST', {});
         showOperatorCredentials(res.loginId, btn.getAttribute('data-operator-phone'), res.temporaryPassword);
-        showBanner('Password reset. Copy the new login details before leaving this page.');
+        showBanner(
+          hasPassword
+            ? 'Password reset. Copy the new login details before leaving this page.'
+            : 'Password set. Copy the new login details before leaving this page.'
+        );
       } catch (err) {
         showBanner(err.message);
       }
