@@ -95,13 +95,6 @@ const EXTRA_ADMIN_EMAILS = new Set(
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean)
 );
-const EXTRA_OPERATOR_EMAILS = new Set(
-  String(process.env.OPERATOR_EMAILS || '')
-    .split(',')
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean)
-);
-
 const PENDING_HOLD_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface LotteryRow {
@@ -3025,35 +3018,15 @@ async function verifyFirebaseStaffToken(req: Request): Promise<StaffAuthResult> 
       EXTRA_ADMIN_EMAILS.has(email) ||
       (await firestoreDocExistsForUser('admins', uid, token));
 
-    const store = ensureStore();
-    const matchedOpApp = (store.operatorApplications || []).find(
-      (op) => op.email.trim().toLowerCase() === email
-    );
-    if (!isAdmin && matchedOpApp && matchedOpApp.status === 'suspended') {
+    if (!isAdmin) {
       return {
         ok: false,
         status: 403,
-        code: 'SUSPENDED',
-        detail: 'Your operator account has been suspended by the Super Admin.',
-      };
-    }
-    const approvedOp = matchedOpApp && matchedOpApp.status === 'approved' ? matchedOpApp : undefined;
-
-    const isCompany =
-      isAdmin ||
-      Boolean(approvedOp) ||
-      EXTRA_OPERATOR_EMAILS.has(email) ||
-      (await firestoreDocExistsForUser('companies', uid, token));
-
-    if (!isAdmin && !isCompany) {
-      return {
-        ok: false,
-        status: 403,
-        detail: 'Forbidden: authorized Lottery Operator or Admin role required.',
+        detail: 'Forbidden: Admin privileges required. Operators must use their assigned login ID and password.',
       };
     }
 
-    return { ok: true, uid, email, isAdmin, authMethod: 'firebase', operator: approvedOp };
+    return { ok: true, uid, email, isAdmin, authMethod: 'firebase' };
   } catch {
     return { ok: false, status: 401, detail: 'Failed to verify authentication token.' };
   }
@@ -3884,6 +3857,90 @@ async function startServer() {
   // Legacy operator credential authentication and admin management
   // =========================================================================
 
+  app.post('/api/operators', async (req: Request, res: Response) => {
+    const authCheck = await verifyStaffAuth(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ code: 'AUTHENTICATION_REQUIRED', detail: authCheck.detail });
+      return;
+    }
+    if (!authCheck.isAdmin) {
+      res.status(403).json({ code: 'ADMIN_REQUIRED', detail: 'Super Admin privileges required.' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const loginId = String(body.loginId || '').trim();
+    const password = typeof body.password === 'string' ? body.password : '';
+    const isEmailLogin = loginId.includes('@');
+    const email = isEmailLogin ? loginId.toLowerCase() : '';
+    const phoneKey = isEmailLogin ? '' : normalizePhoneKey(loginId);
+    const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginId);
+
+    if (!loginId || (isEmailLogin ? !isValidEmail : !/^\+251\d{9}$/.test(phoneKey))) {
+      res.status(400).json({
+        code: 'INVALID_LOGIN_ID',
+        detail: 'Enter a valid email address or Ethiopian +251 phone number.',
+      });
+      return;
+    }
+    if (password.length < 8) {
+      res.status(400).json({
+        code: 'PASSWORD_TOO_SHORT',
+        detail: 'Password must be at least 8 characters long.',
+      });
+      return;
+    }
+
+    await withTxLock(async () => {
+      const state = ensureStore();
+      const apps = state.operatorApplications || [];
+      const duplicate = apps.some((operator) =>
+        isEmailLogin
+          ? operator.email.trim().toLowerCase() === email
+          : normalizePhoneKey(operator.compactPhone || operator.phoneNumber) === phoneKey
+      );
+      if (duplicate) {
+        res.status(409).json({
+          code: 'DUPLICATE_LOGIN_ID',
+          detail: 'An operator already uses this login email or phone.',
+        });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const accountLoginId = isEmailLogin ? email : phoneKey;
+      const operator: OperatorApplicationRow = {
+        id: crypto.randomUUID(),
+        companyName: 'Company Operator',
+        fullName: 'Company Operator',
+        email: accountLoginId,
+        phoneNumber: isEmailLogin ? '' : phoneKey,
+        compactPhone: isEmailLogin ? '' : phoneKey,
+        status: 'approved',
+        passwordHash: hashOperatorPassword(password),
+        mustChangePassword: false,
+        rejectedReason: '',
+        createdAt: now,
+        updatedAt: now,
+        approvedAt: now,
+      };
+      apps.push(operator);
+      state.operatorApplications = apps;
+
+      appendOperatorAuditLog(state, {
+        action: 'OPERATOR_CREATED',
+        actorEmail: authCheck.email,
+        actorRole: 'admin',
+        summary: `Created operator account ${accountLoginId}.`,
+      });
+      writeStore(state);
+      res.status(201).json({
+        ok: true,
+        operator: sanitizeOperatorApplication(operator),
+      });
+    });
+  });
+
   app.post('/api/operator/login', async (req: Request, res: Response) => {
     if (!verifySameOriginAjax(req)) {
       res.status(403).json({ detail: 'Invalid request origin or missing AJAX header.' });
@@ -3894,8 +3951,11 @@ async function startServer() {
       const loginId = String(body.loginId || body.email || body.phoneNumber || '').trim();
       const password = String(body.password || '');
 
-      if (!loginId) {
-        res.status(400).json({ detail: 'Enter your registered Email or Ethiopian Phone Number.' });
+      if (!loginId || !password) {
+        res.status(401).json({
+          code: 'INVALID_CREDENTIALS',
+          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
+        });
         return;
       }
 
@@ -3908,8 +3968,10 @@ async function startServer() {
         if (lowerId.includes('@')) {
           return item.email.trim().toLowerCase() === lowerId;
         }
-        if (phoneKey && item.compactPhone === phoneKey) return true;
-        return item.email.trim().toLowerCase() === lowerId;
+        return Boolean(
+          phoneKey &&
+            normalizePhoneKey(item.compactPhone || item.phoneNumber) === phoneKey
+        );
       });
 
       if (!op) {
@@ -3920,33 +3982,11 @@ async function startServer() {
         return;
       }
 
-      if (op.status === 'pending') {
-        res.status(403).json({
-          code: 'PENDING_APPROVAL',
-          detail:
-            'Your operator registration is pending Super Admin approval. You will receive an email with your login credentials once approved.',
+      if (op.status !== 'approved') {
+        res.status(401).json({
+          code: 'INVALID_CREDENTIALS',
+          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
         });
-        return;
-      }
-      if (op.status === 'rejected') {
-        res.status(403).json({
-          code: 'REJECTED',
-          detail: op.rejectedReason
-            ? `Your operator registration was declined: ${op.rejectedReason}`
-            : 'Your operator registration was declined by the Super Admin.',
-        });
-        return;
-      }
-      if (op.status === 'suspended') {
-        res.status(403).json({
-          code: 'SUSPENDED',
-          detail: 'Your operator account has been suspended by the Super Admin.',
-        });
-        return;
-      }
-
-      if (!password) {
-        res.status(400).json({ detail: 'Enter your password.' });
         return;
       }
 

@@ -24,7 +24,6 @@ import {
   AdminUserRecord,
   AuditRecord,
   CarLottery,
-  CompanyOperatorRecord,
   ContactMessageRecord,
   CustomerSessionState,
   DrawRoundResultRecord,
@@ -97,7 +96,6 @@ interface StoredStaffSession {
   uid: string;
   email: string;
   isDelegatedAdmin: boolean;
-  isCompanyOperator: boolean;
 }
 
 function readStoredOperatorSession(): StoredOperatorSession | null {
@@ -140,7 +138,6 @@ function readStoredStaffSession(): StoredStaffSession | null {
       uid: String(parsed.uid),
       email: String(parsed.email),
       isDelegatedAdmin: Boolean(parsed.isDelegatedAdmin),
-      isCompanyOperator: Boolean(parsed.isCompanyOperator),
     };
   } catch {
     return null;
@@ -250,9 +247,6 @@ export default function App() {
   const [isDelegatedAdmin, setIsDelegatedAdmin] = useState<boolean>(
     () => Boolean(initialStaffSession?.isDelegatedAdmin)
   );
-  const [isCompanyOperator, setIsCompanyOperator] = useState<boolean>(
-    () => Boolean(initialStaffSession?.isCompanyOperator)
-  );
   const [signingIn, setSigningIn] = useState(false);
   const [signInError, setSignInError] = useState('');
 
@@ -277,7 +271,6 @@ export default function App() {
   const [remoteOrders, setRemoteOrders] = useState<PurchasedTicketRecord[]>([]);
   const [inquiries, setInquiries] = useState<ContactMessageRecord[]>([]);
   const [admins, setAdmins] = useState<AdminUserRecord[]>([]);
-  const [companies, setCompanies] = useState<CompanyOperatorRecord[]>([]);
 
   // Backend / local state for orders, lotteries, winners, audit logs, and +251 SMS receipts
   const [localLotteries, setLocalLotteries] = useState<CarLottery[]>(ACTIVE_LOTTERIES);
@@ -315,7 +308,6 @@ export default function App() {
   const isPrimaryAdmin =
     Boolean(user?.emailVerified) && user?.email === PRIMARY_ADMIN_EMAIL;
   const isAdmin = isPrimaryAdmin || isDelegatedAdmin;
-  const isCompany = isCompanyOperator;
 
   const t = TRANSLATIONS[lang];
 
@@ -543,14 +535,13 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [customerSessionState.authenticated]);
 
-  // Listen to Firebase Auth state and verify Admin / Company role docs
+  // Firebase Auth is used for Admin access; operators use the password session.
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
 
       if (currentUser && currentUser.emailVerified) {
         let adminFound = currentUser.email === PRIMARY_ADMIN_EMAIL;
-        let companyFound = false;
 
         if (!adminFound) {
           try {
@@ -561,25 +552,15 @@ export default function App() {
           }
         }
 
-        try {
-          const companySnap = await getDoc(doc(db, 'companies', currentUser.uid));
-          companyFound = companySnap.exists();
-        } catch {
-          companyFound = Boolean(readStoredStaffSession()?.isCompanyOperator);
-        }
-
         const delegated = adminFound && currentUser.email !== PRIMARY_ADMIN_EMAIL;
         setIsDelegatedAdmin(delegated);
-        setIsCompanyOperator(companyFound);
         writeStoredStaffSession({
           uid: currentUser.uid,
           email: currentUser.email || '',
           isDelegatedAdmin: delegated,
-          isCompanyOperator: companyFound,
         });
       } else {
         setIsDelegatedAdmin(false);
-        setIsCompanyOperator(false);
       }
 
       setAuthReady(true);
@@ -587,13 +568,13 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // Protect Admin and Company routes: redirect unauthorized signed-in Firebase users back to Customer page
+  // Protect the Admin route for Firebase users; operator sessions are checked separately.
   useEffect(() => {
     if (!authReady || !portalRoute || !user) return;
     if (portalRoute === 'company' && operatorSession) return;
 
     const authorizedForAdmin = portalRoute === 'admin' && isAdmin;
-    const authorizedForCompany = portalRoute === 'company' && (isCompany || isAdmin);
+    const authorizedForCompany = portalRoute === 'company' && isAdmin;
 
     if (!authorizedForAdmin && !authorizedForCompany) {
       window.history.replaceState({}, '', `/?lang=${lang}`);
@@ -601,7 +582,7 @@ export default function App() {
       setRoleView('customer');
       setUnauthorizedNotice(true);
     }
-  }, [authReady, portalRoute, user, isAdmin, isCompany, operatorSession, lang]);
+  }, [authReady, portalRoute, user, isAdmin, operatorSession, lang]);
 
   // Public Firestore Listeners: lotteries, winners, auditLogs
   useEffect(() => {
@@ -654,18 +635,12 @@ export default function App() {
       setRemoteOrders([]);
       setInquiries([]);
       setAdmins([]);
-      setCompanies([]);
       return;
     }
 
     const ordersQuery = isPrimaryAdmin
       ? collection(db, 'ticketOrders')
-      : isCompany
-        ? query(
-            collection(db, 'ticketOrders'),
-            where('operatorEmail', '==', user.email || '')
-          )
-        : query(collection(db, 'ticketOrders'), where('userId', '==', user.uid));
+      : query(collection(db, 'ticketOrders'), where('userId', '==', user.uid));
 
     const unsubOrders = onSnapshot(
       ordersQuery,
@@ -677,7 +652,6 @@ export default function App() {
 
     let unsubInquiries = () => {};
     let unsubAdmins = () => {};
-    let unsubCompanies = () => {};
 
     if (isPrimaryAdmin) {
       unsubInquiries = onSnapshot(
@@ -696,22 +670,14 @@ export default function App() {
         (err) => handleFirestoreError(err, OperationType.LIST, 'admins')
       );
 
-      unsubCompanies = onSnapshot(
-        collection(db, 'companies'),
-        (snap) => {
-          setCompanies(snap.docs.map((d) => d.data() as CompanyOperatorRecord));
-        },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'companies')
-      );
     }
 
     return () => {
       unsubOrders();
       unsubInquiries();
       unsubAdmins();
-      unsubCompanies();
     };
-  }, [authReady, user, isPrimaryAdmin, isCompany]);
+  }, [authReady, user, isPrimaryAdmin]);
 
   const hasRemoteLotteries = Boolean(remoteLotteries && remoteLotteries.length > 0);
   const effectiveLotteries = useMemo(() => {
@@ -1145,7 +1111,6 @@ export default function App() {
   const handleAdminLogout = () => {
     writeStoredStaffSession(null);
     setIsDelegatedAdmin(false);
-    setIsCompanyOperator(false);
   };
 
   // Private Portal Routes: /admin (?portal=admin) or /company (?portal=company)
@@ -1163,7 +1128,7 @@ export default function App() {
         );
       }
 
-      if (user && (isCompany || isAdmin)) {
+      if (user && isAdmin) {
         return (
           <CompanyConsole
             lang={lang}
@@ -1332,7 +1297,6 @@ export default function App() {
           drawResults={drawResults}
           inquiries={inquiries}
           admins={admins}
-          companies={companies}
           onSwitchRoleView={handleSwitchRoleView}
           onAdminLogout={handleAdminLogout}
           onUpdatePrizeStatus={handleUpdatePrizeStatus}

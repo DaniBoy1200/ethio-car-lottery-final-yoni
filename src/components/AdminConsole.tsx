@@ -24,6 +24,7 @@ import {
   Database,
   Dices,
   Eye,
+  EyeOff,
   Globe,
   Inbox,
   KeyRound,
@@ -51,7 +52,6 @@ import {
   AdminUserRecord,
   AuditRecord,
   CarLottery,
-  CompanyOperatorRecord,
   ContactMessageRecord,
   DrawRoundResultRecord,
   MAX_PARTICIPANTS_PER_LOTTERY,
@@ -110,7 +110,6 @@ interface AdminConsoleProps {
   drawResults?: DrawRoundResultRecord[];
   inquiries: ContactMessageRecord[];
   admins: AdminUserRecord[];
-  companies: CompanyOperatorRecord[];
   onSwitchRoleView: (target: 'admin' | 'company' | 'customer') => void;
   onAdminLogout?: () => void;
   onUpdatePrizeStatus?: (prizeId: string, nextStatus: PrizeClaimStatus) => Promise<void>;
@@ -121,6 +120,13 @@ type AdminSection =
   | 'operators'
   | 'financial'
   | 'winners';
+
+interface ManagedOperator {
+  id: string;
+  email: string;
+  phoneNumber: string;
+  status: string;
+}
 
 const ADMIN_TAB_STORAGE_KEY = 'yoni_admin_portal_tab_v1';
 const VALID_ADMIN_TABS = new Set<AdminSection>(['operators', 'financial', 'winners']);
@@ -183,7 +189,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   drawResults = SEEDED_DRAW_RESULTS,
   inquiries,
   admins,
-  companies,
   onSwitchRoleView,
   onAdminLogout,
   onUpdatePrizeStatus,
@@ -202,6 +207,41 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   }, [section]);
   const [actionBusy, setActionBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState('');
+  const [authorizedOperators, setAuthorizedOperators] = useState<ManagedOperator[]>([]);
+  const [operatorLoginIdInput, setOperatorLoginIdInput] = useState('');
+  const [operatorPasswordInput, setOperatorPasswordInput] = useState('');
+  const [showOperatorPassword, setShowOperatorPassword] = useState(false);
+  const operatorText = TRANSLATIONS[lang].operatorAdmin;
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadOperators = async () => {
+      try {
+        const idToken = await user.getIdToken();
+        const response = await fetch('/api/admin/operators', {
+          credentials: 'same-origin',
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        if (!response.ok) throw new Error('Operator list request failed.');
+        const data = (await response.json()) as { operators?: ManagedOperator[] };
+        if (!Array.isArray(data.operators)) {
+          throw new Error('Operator list response was invalid.');
+        }
+        if (!cancelled) {
+          setAuthorizedOperators(
+            data.operators.filter((operator) => operator.status === 'approved')
+          );
+        }
+      } catch {
+        if (!cancelled) setStatusBanner(operatorText.loadFailed);
+      }
+    };
+    void loadOperators();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, lang]);
+
   const [resultsFilter, setResultsFilter] = useState<
     'all' | 'REGISTERED_MATCH' | 'UNREGISTERED_REDRAW'
   >('all');
@@ -278,10 +318,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   React.useEffect(() => {
     loadOperatorAuditLogs();
   }, [orders.length, lotteries.length, prizes.length]);
-
-  const [companyUidInput, setCompanyUidInput] = useState('');
-  const [companyEmailInput, setCompanyEmailInput] = useState('');
-  const [companyNameInput, setCompanyNameInput] = useState('');
 
   const [adminUidInput, setAdminUidInput] = useState('');
   const [adminEmailInput, setAdminEmailInput] = useState('');
@@ -1102,44 +1138,127 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
-  const handleAddCompanyOperator = async (e: React.FormEvent) => {
+  const handleCreateCompanyOperator = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanUid = companyUidInput.trim();
-    const cleanEmail = companyEmailInput.trim();
-    if (!/^[a-zA-Z0-9_-]{2,128}$/.test(cleanUid) || !cleanEmail.includes('@')) {
-      setStatusBanner('Provide a valid Firebase User UID and email address for the operator.');
+    const loginId = operatorLoginIdInput.trim();
+    if (!loginId) {
+      setStatusBanner(operatorText.invalidLoginId);
       return;
     }
+    if (operatorPasswordInput.length < 8) {
+      setStatusBanner(operatorText.passwordTooShort);
+      return;
+    }
+    setStatusBanner('');
     setActionBusy(true);
     try {
-      await setDoc(doc(db, 'companies', cleanUid), {
-        uid: cleanUid,
-        email: cleanEmail,
-        name: companyNameInput.trim() || 'Lottery Operator',
-        grantedBy: user.email || PRIMARY_ADMIN_EMAIL,
-        createdAt: serverTimestamp(),
+      const idToken = await user.getIdToken();
+      const response = await fetch('/api/operators', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ loginId, password: operatorPasswordInput }),
       });
-      setCompanyUidInput('');
-      setCompanyEmailInput('');
-      setCompanyNameInput('');
-      setStatusBanner(`Authorized Company Operator ${cleanEmail}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `companies/${cleanUid}`);
+      const data = (await response.json()) as {
+        code?: string;
+        operator?: ManagedOperator;
+      };
+      if (!response.ok) {
+        if (data.code === 'INVALID_LOGIN_ID') {
+          setStatusBanner(operatorText.invalidLoginId);
+        } else if (data.code === 'PASSWORD_TOO_SHORT') {
+          setStatusBanner(operatorText.passwordTooShort);
+        } else if (data.code === 'DUPLICATE_LOGIN_ID') {
+          setStatusBanner(operatorText.duplicateLoginId);
+        } else if (response.status === 401 || response.status === 403) {
+          setStatusBanner(operatorText.adminRequired);
+        } else {
+          setStatusBanner(operatorText.actionFailed);
+        }
+        return;
+      }
+      const createdOperator = data.operator;
+      if (!createdOperator) throw new Error('Operator response was missing the created account.');
+      setAuthorizedOperators((current) => [createdOperator, ...current]);
+      setOperatorLoginIdInput('');
+      setOperatorPasswordInput('');
+      setShowOperatorPassword(false);
+      setStatusBanner(operatorText.created.replace('{loginId}', loginId));
+    } catch {
+      setStatusBanner(operatorText.actionFailed);
     } finally {
       setActionBusy(false);
     }
   };
 
-  const handleRevokeCompanyOperator = async (uid: string) => {
+  const handleRevokeCompanyOperator = async (operator: ManagedOperator) => {
+    setStatusBanner('');
     setActionBusy(true);
     try {
-      await deleteDoc(doc(db, 'companies', uid));
-      setStatusBanner(`Revoked Company Operator access for UID ${uid}.`);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `companies/${uid}`);
+      const idToken = await user.getIdToken();
+      const response = await fetch(
+        `/api/admin/operators/${encodeURIComponent(operator.id)}/suspend`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ action: 'suspend' }),
+        }
+      );
+      const data = (await response.json()) as { code?: string };
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          setStatusBanner(operatorText.adminRequired);
+        } else if (response.status === 404 || data.code === 'OPERATOR_NOT_FOUND') {
+          setStatusBanner(operatorText.operatorNotFound);
+        } else {
+          setStatusBanner(operatorText.actionFailed);
+        }
+        return;
+      }
+      setAuthorizedOperators((current) => current.filter((item) => item.id !== operator.id));
+      setStatusBanner(
+        operatorText.revoked.replace('{loginId}', operator.email || operator.phoneNumber)
+      );
+    } catch {
+      setStatusBanner(operatorText.actionFailed);
     } finally {
       setActionBusy(false);
     }
+  };
+
+  const generateOperatorPassword = () => {
+    const charsets = [
+      'ABCDEFGHJKLMNPQRSTUVWXYZ',
+      'abcdefghjkmnpqrstuvwxyz',
+      '23456789',
+      '!@#$%&*?',
+    ];
+    const alphabet = charsets.join('');
+    const randomIndex = (max: number) => {
+      const value = new Uint32Array(1);
+      const limit = Math.floor(0x100000000 / max) * max;
+      do {
+        window.crypto.getRandomValues(value);
+      } while (value[0] >= limit);
+      return value[0] % max;
+    };
+    const characters = charsets.map((charset) => charset[randomIndex(charset.length)]);
+    while (characters.length < 20) {
+      characters.push(alphabet[randomIndex(alphabet.length)]);
+    }
+    for (let index = characters.length - 1; index > 0; index -= 1) {
+      const swapIndex = randomIndex(index + 1);
+      [characters[index], characters[swapIndex]] = [characters[swapIndex], characters[index]];
+    }
+    setOperatorPasswordInput(characters.join(''));
+    setShowOperatorPassword(true);
   };
 
   const handleAddAdmin = async (e: React.FormEvent) => {
@@ -2399,39 +2518,34 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
           {section === 'operators' && (
             <div className="space-y-6">
-              {/* Legacy Firebase UID Operators */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-hidden">
                   <div className="px-6 py-4 border-b border-slate-200 dark:border-zinc-800">
                     <h2 className="font-display text-base font-semibold">
-                      Authorized Company Operators ({companies.length})
+                      {operatorText.listTitle} ({authorizedOperators.length})
                     </h2>
                   </div>
-                  {companies.length === 0 ? (
+                  {authorizedOperators.length === 0 ? (
                     <div className="p-8 text-sm text-slate-500 dark:text-zinc-400">
-                      No Google/Firebase Company Operators added yet.
+                      {operatorText.emptyList}
                     </div>
                   ) : (
                     <div className="divide-y divide-slate-200 dark:divide-zinc-800">
-                      {companies.map((comp) => (
+                      {authorizedOperators.map((operator) => (
                         <div
-                          key={comp.uid}
+                          key={operator.id}
                           className="px-6 py-4 flex items-center justify-between gap-4"
                         >
-                          <div>
-                            <p className="font-medium text-slate-900 dark:text-white">
-                              {comp.name} ({comp.email})
-                            </p>
-                            <p className="text-xs text-slate-500 dark:text-zinc-400 font-mono-tabular">
-                              UID: {comp.uid}
-                            </p>
-                          </div>
+                          <p className="font-medium text-slate-900 dark:text-white">
+                            {operator.email || operator.phoneNumber}
+                          </p>
                           <button
                             type="button"
-                            onClick={() => handleRevokeCompanyOperator(comp.uid)}
-                            className="rounded-md border border-slate-200 dark:border-zinc-700 px-3 py-1.5 text-xs text-red-600 dark:text-red-400 cursor-pointer"
+                            onClick={() => handleRevokeCompanyOperator(operator)}
+                            disabled={actionBusy}
+                            className="rounded-md border border-slate-200 dark:border-zinc-700 px-3 py-1.5 text-xs text-red-600 dark:text-red-400 cursor-pointer disabled:opacity-60"
                           >
-                            Revoke
+                            {operatorText.revoke}
                           </button>
                         </div>
                       ))}
@@ -2443,37 +2557,82 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                   <div className="flex items-center gap-2 mb-4">
                     <Building2 className="h-5 w-5 text-amber-500" aria-hidden="true" />
                     <h2 className="font-display text-base font-semibold">
-                      Authorize Company Operator (Firebase UID)
+                      {operatorText.title}
                     </h2>
                   </div>
-                  <form onSubmit={handleAddCompanyOperator} className="space-y-3">
-                    <input
-                      type="text"
-                      value={companyUidInput}
-                      onChange={(e) => setCompanyUidInput(e.target.value)}
-                      placeholder="Firebase User UID"
-                      className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 font-mono-tabular text-xs"
-                    />
-                    <input
-                      type="email"
-                      value={companyEmailInput}
-                      onChange={(e) => setCompanyEmailInput(e.target.value)}
-                      placeholder="operator@company.com"
-                      className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={companyNameInput}
-                      onChange={(e) => setCompanyNameInput(e.target.value)}
-                      placeholder="Operator / Branch Name"
-                      className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-xs"
-                    />
+                  <form onSubmit={handleCreateCompanyOperator} className="space-y-3">
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="company-operator-login-id"
+                        className="block text-xs font-medium text-slate-600 dark:text-zinc-300"
+                      >
+                        {operatorText.loginIdLabel}
+                      </label>
+                      <input
+                        id="company-operator-login-id"
+                        type="text"
+                        value={operatorLoginIdInput}
+                        onChange={(e) => setOperatorLoginIdInput(e.target.value)}
+                        placeholder={operatorText.loginIdPlaceholder}
+                        autoComplete="username"
+                        required
+                        className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="company-operator-password"
+                          className="text-xs font-medium text-slate-600 dark:text-zinc-300"
+                        >
+                          {operatorText.passwordLabel}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={generateOperatorPassword}
+                          disabled={actionBusy}
+                          className="text-xs font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer disabled:opacity-60"
+                        >
+                          {operatorText.generatePassword}
+                        </button>
+                      </div>
+                      <div className="flex overflow-hidden rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E]">
+                        <input
+                          id="company-operator-password"
+                          type={showOperatorPassword ? 'text' : 'password'}
+                          value={operatorPasswordInput}
+                          onChange={(e) => setOperatorPasswordInput(e.target.value)}
+                          placeholder={operatorText.passwordPlaceholder}
+                          autoComplete="new-password"
+                          minLength={8}
+                          required
+                          className="min-w-0 flex-1 bg-transparent px-3 py-2 text-xs outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowOperatorPassword((visible) => !visible)}
+                          aria-label={
+                            showOperatorPassword
+                              ? operatorText.hidePassword
+                              : operatorText.showPassword
+                          }
+                          aria-pressed={showOperatorPassword}
+                          className="px-3 text-slate-500 dark:text-zinc-400 cursor-pointer"
+                        >
+                          {showOperatorPassword ? (
+                            <EyeOff className="h-4 w-4" aria-hidden="true" />
+                          ) : (
+                            <Eye className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
                     <button
                       type="submit"
                       disabled={actionBusy}
-                      className="w-full rounded-lg bg-amber-600 hover:bg-amber-500 px-4 py-2.5 text-sm font-semibold text-white cursor-pointer"
+                      className="w-full rounded-lg bg-amber-600 hover:bg-amber-500 px-4 py-2.5 text-sm font-semibold text-white cursor-pointer disabled:opacity-60"
                     >
-                      Authorize Company Access
+                      {operatorText.authorize}
                     </button>
                   </form>
                 </div>
