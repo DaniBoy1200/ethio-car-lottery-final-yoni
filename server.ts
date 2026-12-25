@@ -4921,6 +4921,14 @@ async function startServer() {
       }
 
       const body = (req.body || {}) as Record<string, unknown>;
+      let updatedTrim: string | undefined;
+      if (body.trim !== undefined) {
+        updatedTrim = String(body.trim || '').trim();
+        if (updatedTrim.length < 2 || updatedTrim.length > 120) {
+          res.status(400).json({ detail: 'Vehicle model must be between 2 and 120 characters.' });
+          return;
+        }
+      }
       if (body.image !== undefined) {
         const image = String(body.image || '').trim();
         const validImage =
@@ -5002,6 +5010,9 @@ async function startServer() {
       if (lottery.twitchLiveActive && !lottery.twitchChannel) {
         res.status(400).json({ detail: 'Enter a Twitch channel username before activating Live Draw.' });
         return;
+      }
+      if (updatedTrim !== undefined) {
+        lottery.trim = updatedTrim;
       }
 
       appendOperatorAuditLog(state, {

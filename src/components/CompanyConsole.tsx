@@ -265,6 +265,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
   const [editingLottery, setEditingLottery] = useState<CarLottery | null>(null);
   const [editName, setEditName] = useState('');
+  const [editTrim, setEditTrim] = useState('');
   const [editImageUrl, setEditImageUrl] = useState('');
   const [editImageFile, setEditImageFile] = useState<File | null>(null);
   const [editImagePreview, setEditImagePreview] = useState('');
@@ -763,6 +764,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   const openEditModal = (lottery: CarLottery) => {
     setEditingLottery(lottery);
     setEditName(lottery.name);
+    setEditTrim(lottery.trim || '');
     setEditImageUrl(lottery.image || '');
     setEditImageFile(null);
     setEditDrawDate(toLocalDateTimeInput(lottery.drawDateIso));
@@ -791,6 +793,11 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
     if (cleanName.length < 2 || cleanName.length > 120) {
       setEditError('Vehicle name must be between 2 and 120 characters.');
+      return;
+    }
+    const cleanTrim = editTrim.trim();
+    if (cleanTrim.length < 2 || cleanTrim.length > 120) {
+      setEditError('Vehicle model must be between 2 and 120 characters.');
       return;
     }
     if (isAdminPreview && (!cleanEmail.includes('@') || cleanEmail.length < 5)) {
@@ -868,7 +875,10 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
       const updates = {
           name: cleanName,
+          trim: cleanTrim,
           drawDateLocal,
+          drawDateIso,
+          drawDateDisplay,
           ...(isAdminPreview ? { operatorEmail: cleanEmail } : {}),
           ...(imageUrl ? { image: imageUrl } : {}),
           ticketPriceEtb: Math.round(parsedPrice),
@@ -917,6 +927,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
           await setDoc(doc(db, 'lotteries', editingLottery.id), {
             ...editingLottery,
             name: cleanName,
+            trim: cleanTrim,
             drawDateIso,
             drawDateDisplay,
             ...(isAdminPreview ? { operatorEmail: cleanEmail } : {}),
@@ -2810,6 +2821,22 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                   maxLength={120}
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">
+                  {t.trimEditionLabel}
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  value={editTrim}
+                  onChange={(e) => setEditTrim(e.target.value)}
+                  placeholder={t.trimEditionPlaceholder}
                   className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
                 />
               </div>
