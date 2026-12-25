@@ -30,6 +30,8 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, ValidationError
 from starlette.datastructures import UploadFile
 
+load_dotenv()
+
 from app.lottery_engine import (
     draw_digit_by_digit_winners,
     get_eligible_registered_tickets,
@@ -85,8 +87,6 @@ from app.winner_engine import (
     record_one_spin_winner,
     verify_combination_against_pool,
 )
-
-load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent
 SESSION_COOKIE_NAME = "ethio_portal_session"
@@ -359,6 +359,40 @@ def _hash_operator_password(password: str) -> str:
         return f"scrypt:{salt}:{derived}"
 
 
+def _normalize_operator_email(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def _normalize_operator_login_id(value: Any) -> str:
+    cleaned = str(value or "").strip().lower()
+    return cleaned if "@" in cleaned else normalize_phone_key(cleaned) or cleaned
+
+
+def _operator_phone_login_id(operator: dict[str, Any]) -> str:
+    return normalize_phone_key(operator.get("compactPhone")) or normalize_phone_key(
+        operator.get("phoneNumber")
+    )
+
+
+def _operator_login_id_matches(operator: dict[str, Any], normalized_login_id: str) -> bool:
+    return bool(normalized_login_id) and (
+        _normalize_operator_email(operator.get("email")) == normalized_login_id
+        or _operator_phone_login_id(operator) == normalized_login_id
+    )
+
+
+def _extract_operator_password_hash(operator: dict[str, Any]) -> tuple[str, bool]:
+    stored_hash = str(operator.get("passwordHash") or "")
+    removed_legacy_field = False
+    for legacy_field in ("password_hash", "hashed_password"):
+        if legacy_field in operator:
+            removed_legacy_field = True
+        legacy_value = operator.pop(legacy_field, None)
+        if not stored_hash and legacy_value:
+            stored_hash = str(legacy_value)
+    return stored_hash, removed_legacy_field
+
+
 def _verify_operator_password(password: str, stored_hash: str) -> bool:
     if not stored_hash or not password:
         return False
@@ -405,12 +439,7 @@ _operator_login_failures_lock = threading.Lock()
 
 def _operator_login_keys(request: Request, login_id: str) -> tuple[str]:
     client_ip = request.client.host if request.client else "unknown"
-    cleaned_id = login_id.strip().lower()
-    normalized_id = (
-        cleaned_id
-        if "@" in cleaned_id
-        else normalize_phone_key(cleaned_id) or cleaned_id
-    )
+    normalized_id = _normalize_operator_login_id(login_id)
     return (f"ip-login:{client_ip}:{normalized_id}",)
 
 
@@ -461,7 +490,7 @@ def _safe_operator_record(operator: dict[str, Any]) -> dict[str, Any]:
     return {
         key: value
         for key, value in operator.items()
-        if key not in {"password", "passwordHash"}
+        if key not in {"password", "passwordHash", "password_hash", "hashed_password"}
     }
 
 
@@ -472,44 +501,68 @@ def _migrate_operator_password_storage() -> None:
     for operator in operators:
         plaintext = operator.pop("password", None)
         changed = changed or plaintext is not None
-        stored = str(operator.get("passwordHash") or "")
+        stored, removed_legacy_field = _extract_operator_password_hash(operator)
+        changed = changed or removed_legacy_field
         if plaintext and not stored:
-            operator["passwordHash"] = _hash_operator_password(str(plaintext))
+            stored = str(plaintext)
+        if stored and not (stored.startswith("scrypt:") or stored.startswith("$2")):
+            stored = _hash_operator_password(stored)
+        if stored and operator.get("passwordHash") != stored:
+            operator["passwordHash"] = stored
             changed = True
-        elif stored and not (stored.startswith("scrypt:") or stored.startswith("$2")):
-            operator["passwordHash"] = _hash_operator_password(stored)
+        normalized_email = _normalize_operator_email(operator.get("email"))
+        if operator.get("email") != normalized_email:
+            operator["email"] = normalized_email
             changed = True
+        phone_number = str(operator.get("phoneNumber") or "").strip()
+        phone_key = normalize_phone_key(operator.get("compactPhone")) or normalize_phone_key(
+            phone_number
+        )
+        if phone_key:
+            normalized_phone = normalize_ethio_phone(phone_key)
+            if operator.get("phoneNumber") != normalized_phone:
+                operator["phoneNumber"] = normalized_phone
+                changed = True
+            if operator.get("compactPhone") != phone_key:
+                operator["compactPhone"] = phone_key
+                changed = True
 
     for application in db.get("operator_applications", []):
         legacy_password = application.pop("password", None)
         changed = changed or legacy_password is not None
-        legacy_hash = str(application.get("passwordHash") or "")
+        legacy_hash, removed_legacy_field = _extract_operator_password_hash(application)
+        changed = changed or removed_legacy_field
         if legacy_password and not legacy_hash:
-            legacy_hash = _hash_operator_password(str(legacy_password))
-            application["passwordHash"] = legacy_hash
-            changed = True
-        elif legacy_hash and not (legacy_hash.startswith("scrypt:") or legacy_hash.startswith("$2")):
+            legacy_hash = str(legacy_password)
+        if legacy_hash and not (legacy_hash.startswith("scrypt:") or legacy_hash.startswith("$2")):
             legacy_hash = _hash_operator_password(legacy_hash)
+        if legacy_hash and application.get("passwordHash") != legacy_hash:
             application["passwordHash"] = legacy_hash
             changed = True
         if application.get("status") != "approved":
             continue
 
-        email = str(application.get("email") or "").strip().lower()
+        email = _normalize_operator_email(application.get("email"))
+        if application.get("email") != email:
+            application["email"] = email
+            changed = True
         phone_number = str(application.get("phoneNumber") or "").strip()
         phone_key = normalize_phone_key(application.get("compactPhone") or phone_number)
+        if phone_key:
+            phone_number = normalize_ethio_phone(phone_key)
+            if application.get("phoneNumber") != phone_number:
+                application["phoneNumber"] = phone_number
+                changed = True
+            if application.get("compactPhone") != phone_key:
+                application["compactPhone"] = phone_key
+                changed = True
         existing = next(
             (
                 operator
                 for operator in operators
                 if str(operator.get("uid") or "") == str(application.get("id") or "")
                 or str(operator.get("email") or "").strip().lower() == email
-                or (
-                    phone_key
-                    and normalize_phone_key(
-                        operator.get("compactPhone") or operator.get("phoneNumber") or ""
-                    ) == phone_key
-                )
+                or (phone_key and _operator_phone_login_id(operator) == phone_key)
             ),
             None,
         )
@@ -1937,17 +1990,10 @@ def portal_login_submit(
     db = store.get_all()
 
     # Operator password sign-in branch
-    if target_portal == "company" and (login_id or password):
+    if target_portal == "company":
         user_id = (login_id or "").strip()
         pwd = password or ""
-        if not user_id or not pwd:
-            return RedirectResponse(
-                url=f"/portal/login?portal=company&lang={lang}&error=invalid-credentials",
-                status_code=303,
-            )
-
-        lower_id = user_id.lower()
-        phone_key = normalize_phone_key(user_id)
+        normalized_login_id = _normalize_operator_login_id(user_id)
         if _operator_login_is_locked(request, user_id):
             logging.warning("Operator login failed: locked out (rate limit)")
             return RedirectResponse(
@@ -1958,13 +2004,7 @@ def portal_login_submit(
         matching_operators = [
             operator
             for operator in db.get("operators", [])
-            if operator.get("email", "").strip().lower() == lower_id
-            or (
-                phone_key
-                and normalize_phone_key(
-                    operator.get("compactPhone") or operator.get("phoneNumber") or ""
-                ) == phone_key
-            )
+            if _operator_login_id_matches(operator, normalized_login_id)
         ]
         operator = matching_operators[0] if len(matching_operators) == 1 else None
         failure_reason = _operator_login_failure_reason(
@@ -5179,12 +5219,12 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
     staff = _current_admin_user(request, db)
     if not staff or not staff["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin access required.")
-    clean_email = payload.email.strip().lower()
+    clean_email = _normalize_operator_email(payload.email)
     clean_phone = normalize_phone_key(payload.phoneNumber or "")
     matching_email_operators = [
         operator
         for operator in db.get("operators", [])
-        if operator.get("email", "").strip().lower() == clean_email
+        if _normalize_operator_email(operator.get("email")) == clean_email
     ]
     matching_phone_operators = [
         operator
@@ -5210,6 +5250,10 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
         )
     if matching_email_operators:
         operator = matching_email_operators[0]
+        operator["email"] = clean_email
+        if clean_phone:
+            operator["phoneNumber"] = normalize_ethio_phone(payload.phoneNumber or "")
+            operator["compactPhone"] = clean_phone
         operator["passwordHash"] = _hash_operator_password(payload.password)
         operator["mustChangePassword"] = False
         operator["passwordResetAt"] = datetime.now(timezone.utc).isoformat()
@@ -5228,7 +5272,7 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
         (
             operator
             for operator in db.get("operators", [])
-            if operator.get("email", "").strip().lower() == clean_email
+            if _normalize_operator_email(operator.get("email")) == clean_email
             and operator.get("uid") != payload.uid.strip()
         ),
         None,
@@ -5238,7 +5282,7 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
             (
                 application
                 for application in db.get("operator_applications", [])
-                if application.get("email", "").strip().lower() == clean_email
+                if _normalize_operator_email(application.get("email")) == clean_email
                 and application.get("id") != payload.uid.strip()
             ),
             None,
@@ -5254,10 +5298,9 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
         existing_applications = [
             a
             for a in db.get("operator_applications", [])
-            if normalize_phone_key(
-                a.get("compactPhone")
-                or a.get("phoneNumber")
-                or ""
+            if (
+                normalize_phone_key(a.get("compactPhone"))
+                or normalize_phone_key(a.get("phoneNumber"))
             ) == clean_phone
         ]
         duplicate_phone = next(
@@ -5315,6 +5358,12 @@ def reset_operator_password(
     if not operator:
         raise HTTPException(status_code=404, detail="Operator not found.")
 
+    operator["email"] = _normalize_operator_email(operator.get("email"))
+    phone_number = str(operator.get("phoneNumber") or "").strip()
+    phone_key = normalize_phone_key(operator.get("compactPhone")) or normalize_phone_key(phone_number)
+    if phone_key:
+        operator["phoneNumber"] = normalize_ethio_phone(phone_key)
+        operator["compactPhone"] = phone_key
     operator["passwordHash"] = _hash_operator_password(payload.newPassword)
     operator["mustChangePassword"] = False
     operator["passwordResetAt"] = datetime.now(timezone.utc).isoformat()

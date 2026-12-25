@@ -4,6 +4,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Lock
@@ -28,7 +29,15 @@ DEFAULT_LOTTERY_TERMS = (
 PRIMARY_ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "danielaklilu35@gmail.com").strip().lower()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DB_FILE = BASE_DIR / "data" / "db.json"
+DEFAULT_DATA_DIR = BASE_DIR / "data"
+LEGACY_DB_FILE = DEFAULT_DATA_DIR / "db.json"
+CONFIGURED_DATA_DIR = os.getenv("YONI_DATA_DIR", "").strip()
+DATA_DIR = (
+    Path(CONFIGURED_DATA_DIR).expanduser().resolve()
+    if CONFIGURED_DATA_DIR
+    else DEFAULT_DATA_DIR
+)
+DB_FILE = DATA_DIR / "db.json"
 
 SHOWROOM_IMAGE_PRESETS = [
     {
@@ -927,7 +936,10 @@ class DataStore:
     def _ensure_seeded(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         if not self.db_path.exists():
-            self._write(default_seed_data())
+            if self.db_path == DB_FILE and DB_FILE != LEGACY_DB_FILE and LEGACY_DB_FILE.exists():
+                shutil.copy2(LEGACY_DB_FILE, DB_FILE)
+            else:
+                self._write(default_seed_data())
 
     def _read(self) -> dict[str, Any]:
         with self._lock:

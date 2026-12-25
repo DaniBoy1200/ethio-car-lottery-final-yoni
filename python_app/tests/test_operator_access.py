@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -74,6 +76,17 @@ class OperatorAccessTests(unittest.TestCase):
             json={"loginId": "0911-123-456", "password": password},
         )
         self.assertEqual(local_phone_login.status_code, 200)
+        portal_phone_login = self.client.post(
+            "/portal/login",
+            data={
+                "portal": "company",
+                "login_id": " 0911-123-456 ",
+                "password": password,
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(portal_phone_login.status_code, 303)
+        self.assertTrue(portal_phone_login.headers["location"].startswith("/company?"))
 
     def test_five_failed_attempts_temporarily_lock_login(self):
         for _ in range(main._OPERATOR_LOGIN_FAILURE_LIMIT):
@@ -166,6 +179,88 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertIn("no password set", " ".join(captured.output))
         self.assertNotIn(supplied_password, " ".join(captured.output))
 
+    def test_portal_login_logs_missing_password_without_logging_submitted_password(self):
+        self.db["operators"].append(
+            {
+                "uid": "op-test-06",
+                "email": "operator@example.com",
+                "name": "Test Operator",
+            }
+        )
+        supplied_password = "must-not-appear-in-portal-logs"
+        with self.assertLogs(level="WARNING") as captured:
+            response = self.client.post(
+                "/portal/login",
+                data={
+                    "portal": "company",
+                    "login_id": "operator@example.com",
+                    "password": supplied_password,
+                },
+                follow_redirects=False,
+            )
+
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("Operator login failed: no password set", " ".join(captured.output))
+        self.assertNotIn(supplied_password, " ".join(captured.output))
+
+    def test_password_reset_persists_to_the_store_read_by_portal_login(self):
+        password = "persisted-operator-password"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "db.json"
+            persistent_store = main.store.__class__(db_path)
+            data = persistent_store.get_all()
+            data["operators"] = [
+                {
+                    "uid": "op-persisted",
+                    "email": " Operator@Example.com ",
+                    "name": "Persistent Operator",
+                    "status": "approved",
+                }
+            ]
+            persistent_store.save_all(data)
+
+            with patch.object(main, "store", persistent_store):
+                self._authorize_admin()
+                reset = self.client.post(
+                    "/api/operators/op-persisted/reset-password",
+                    json={"newPassword": password},
+                )
+                self.assertEqual(reset.status_code, 200)
+
+                reloaded_store = main.store.__class__(db_path)
+                with patch.object(main, "store", reloaded_store):
+                    login = self.client.post(
+                        "/portal/login",
+                        data={
+                            "portal": "company",
+                            "login_id": " operator@example.COM ",
+                            "password": password,
+                        },
+                        follow_redirects=False,
+                    )
+
+        self.assertEqual(login.status_code, 303)
+        self.assertTrue(login.headers["location"].startswith("/company?"))
+
+    def test_legacy_password_hash_field_is_migrated_to_canonical_field(self):
+        password = "legacy-field-operator-password"
+        legacy_hash = main._hash_operator_password(password)
+        self.db["operators"].append(
+            {
+                "uid": "op-legacy-field",
+                "email": "legacy@example.com",
+                "password_hash": legacy_hash,
+            }
+        )
+        with patch.object(main.store, "save_all") as save_all:
+            main._migrate_operator_password_storage()
+
+        operator = self.db["operators"][0]
+        self.assertEqual(operator["passwordHash"], legacy_hash)
+        self.assertNotIn("password_hash", operator)
+        self.assertTrue(main._verify_operator_password(password, operator["passwordHash"]))
+        save_all.assert_called_once_with(self.db)
+
     def test_admin_creates_and_resets_hashed_operator_credentials(self):
         self._authorize_admin()
         password = "a-private-operator-password"
@@ -173,13 +268,14 @@ class OperatorAccessTests(unittest.TestCase):
             "/api/operators",
             json={
                 "uid": "op-test-02",
-                "email": "new-operator@example.com",
+                "email": " New-Operator@Example.com ",
                 "label": "New Operator",
                 "phoneNumber": "+251 911 222 333",
                 "password": password,
             },
         )
         self.assertEqual(created.status_code, 200)
+        self.assertEqual(self.db["operators"][0]["email"], "new-operator@example.com")
         self.assertNotIn("password", created.json())
         self.assertNotIn("passwordHash", created.json())
         self.assertTrue(main._verify_operator_password(password, self.db["operators"][0]["passwordHash"]))
@@ -188,7 +284,7 @@ class OperatorAccessTests(unittest.TestCase):
                 "/portal/login",
                 data={
                     "portal": "company",
-                    "login_id": "new-operator@example.com",
+                    "login_id": " NEW-operator@example.com ",
                     "password": password,
                 },
                 follow_redirects=False,
