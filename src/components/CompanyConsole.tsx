@@ -833,10 +833,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
       return;
     }
 
-    const drawDateIso = editDrawDate ? `${editDrawDate}:00+03:00` : editingLottery.drawDateIso;
-    const drawDateDisplay = editDrawDate
-      ? formatEatDrawDisplay(editDrawDate)
-      : editingLottery.drawDateDisplay;
+    const drawDateLocal = editDrawDate || toLocalDateTimeInput(editingLottery.drawDateIso);
+    const drawDateIso = `${drawDateLocal}:00+03:00`;
+    const drawDateDisplay = formatEatDrawDisplay(drawDateLocal);
 
     setEditError('');
     setActionBusy(true);
@@ -869,8 +868,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
       const updates = {
           name: cleanName,
-          drawDateIso,
-          drawDateDisplay,
+          drawDateLocal,
           ...(isAdminPreview ? { operatorEmail: cleanEmail } : {}),
           ...(imageUrl ? { image: imageUrl } : {}),
           ticketPriceEtb: Math.round(parsedPrice),
@@ -890,8 +888,21 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
         !putRes.ok &&
         !(putRes.status === 404 && user?.emailVerified && hasRemoteLotteries)
       ) {
-        const errData = (await putRes.json().catch(() => ({}))) as { detail?: string };
-        throw new Error(errData.detail || `Unable to update lottery (HTTP ${putRes.status})`);
+        const errData = (await putRes.json().catch(() => ({}))) as { detail?: unknown };
+        const detail = errData.detail;
+        const detailMessage =
+          typeof detail === 'string'
+            ? detail
+            : Array.isArray(detail)
+              ? detail.map((issue) =>
+                  issue && typeof issue === 'object' && 'msg' in issue
+                    ? String(issue.msg)
+                    : String(issue)
+                ).join('; ')
+              : detail && typeof detail === 'object'
+                ? JSON.stringify(detail)
+                : '';
+        throw new Error(detailMessage || `Unable to update lottery (HTTP ${putRes.status})`);
       }
       if (putRes.ok) {
         const savedLottery = (await putRes.json()) as CarLottery;
@@ -2782,7 +2793,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
             </div>
 
             {editError && (
-              <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300">
+              <div role="alert" aria-live="polite" className="rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300">
                 {editError}
               </div>
             )}

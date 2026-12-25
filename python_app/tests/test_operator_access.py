@@ -43,6 +43,9 @@ class OperatorAccessTests(unittest.TestCase):
     def test_company_portal_shows_all_lotteries_and_allows_management(self):
         self.db.clear()
         self.db.update(default_seed_data())
+        lottery_id = "leopard-8-5000"
+        lottery = next(item for item in self.db["lotteries"] if item["id"] == lottery_id)
+        lottery["operatorEmail"] = "operator@example.com"
         self.db["operators"] = [
             {
                 "uid": "op-bole-01",
@@ -78,23 +81,28 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertIn('data-edit-lottery="leopard-8-5000"', portal.text)
         self.assertIn('data-clone-lottery="leopard-8-5000"', portal.text)
         self.assertIn('data-toggle-lottery="leopard-8-5000"', portal.text)
+        self.assertIn('id="edit-lottery-form"', portal.text)
+        self.assertIn('type="submit" id="save-edit-lottery-btn"', portal.text)
+        self.assertIn('id="edit-lottery-error" role="alert"', portal.text)
+        edit_image_input = portal.text.split('id="edit-image"', 1)[1].split("/>", 1)[0]
+        self.assertNotIn("required", edit_image_input)
         self.assertIn('class="flex w-full flex-col gap-2 md:w-auto md:flex-row"', portal.text)
         self.assertIn('id="open-offline-booking-btn"', portal.text)
 
-        lottery_id = "leopard-8-5000"
         update = self.client.put(
             f"/api/lotteries/{lottery_id}",
             json={
                 "name": "leopard 8 updated",
                 "drawDateLocal": "2027-01-20T18:00",
-                "operatorEmail": main.PRIMARY_ADMIN_EMAIL,
                 "ticketPriceEtb": 3000,
                 "totalTickets": 2000,
                 "status": "active",
+                "image": "/static/images/test-car.jpg",
             },
         )
         self.assertEqual(update.status_code, 200, update.text)
-        self.assertEqual(update.json()["operatorEmail"], main.PRIMARY_ADMIN_EMAIL)
+        self.assertEqual(update.json()["operatorEmail"], "operator@example.com")
+        self.assertEqual(update.json()["image"], "/static/images/test-car.jpg")
 
         toggled = self.client.post(f"/api/lotteries/{lottery_id}/toggle")
         self.assertEqual(toggled.status_code, 200)

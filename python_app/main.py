@@ -2582,7 +2582,8 @@ class LotteryCreatePayload(BaseModel):
 class LotteryUpdatePayload(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     drawDateLocal: str
-    operatorEmail: str = Field(..., min_length=5, max_length=160)
+    operatorEmail: str | None = Field(default=None, min_length=5, max_length=160)
+    image: str | None = Field(default=None, max_length=2048)
     ticketPriceEtb: int = Field(..., gt=0)
     serviceFeeEtb: int | None = Field(default=None, ge=0)
     permitNumber: str | None = Field(default=None, max_length=120)
@@ -4779,15 +4780,27 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
             detail=f"Total ticket limit cannot be lower than {minimum_total:,} for this lottery.",
         )
 
-    if "@" not in payload.operatorEmail:
+    operator_email = (payload.operatorEmail or "").strip().lower()
+    if staff["is_admin"] and "@" not in operator_email:
         raise HTTPException(status_code=400, detail="Invalid operator email.")
+
+    if payload.image is not None:
+        image_url = payload.image.strip()
+        parsed_image_url = urllib.parse.urlparse(image_url)
+        is_local_image_path = image_url.startswith("/") and not image_url.startswith("//")
+        is_remote_image_url = parsed_image_url.scheme in {"http", "https"} and bool(
+            parsed_image_url.netloc
+        )
+        if image_url and not (is_local_image_path or is_remote_image_url):
+            raise HTTPException(status_code=400, detail="Invalid vehicle image URL.")
+        if image_url:
+            lottery["image"] = image_url
 
     lottery["name"] = payload.name.strip()
     lottery["drawDateIso"] = f"{payload.drawDateLocal}:00+03:00"
     lottery["drawDateDisplay"] = format_eat_draw_display(payload.drawDateLocal)
-    lottery["operatorEmail"] = (
-        payload.operatorEmail.strip().lower() if staff["is_admin"] else lottery["operatorEmail"]
-    )
+    if staff["is_admin"]:
+        lottery["operatorEmail"] = operator_email
     lottery["ticketPriceEtb"] = payload.ticketPriceEtb
     if staff["is_admin"] and payload.serviceFeeEtb is not None:
         lottery["serviceFeeEtb"] = max(0, int(payload.serviceFeeEtb))
