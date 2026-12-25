@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+from app.store import default_seed_data
 import main
 
 
@@ -38,6 +39,66 @@ class OperatorAccessTests(unittest.TestCase):
             }
         )
         self.client.cookies.set(main.SESSION_COOKIE_NAME, token)
+
+    def test_company_portal_shows_all_lotteries_and_allows_management(self):
+        self.db.clear()
+        self.db.update(default_seed_data())
+        self.db["operators"] = [
+            {
+                "uid": "op-bole-01",
+                "email": "operator@example.com",
+                "name": "Bole Operator",
+                "status": "approved",
+            }
+        ]
+        self.client.cookies.set(
+            main.SESSION_COOKIE_NAME,
+            main._sign_session(
+                {
+                    "email": "operator@example.com",
+                    "exp": 4_102_444_800,
+                }
+            ),
+        )
+
+        portal = self.client.get("/operator", follow_redirects=True)
+        self.assertEqual(portal.status_code, 200)
+        self.assertIn('data-company-lottery-row="leopard-8-5000"', portal.text)
+        self.assertIn("BYD LEOPARD 8", portal.text)
+        self.assertIn('id="company-lottery-search"', portal.text)
+
+        lottery_id = "leopard-8-5000"
+        update = self.client.put(
+            f"/api/lotteries/{lottery_id}",
+            json={
+                "name": "leopard 8 updated",
+                "drawDateLocal": "2027-01-20T18:00",
+                "operatorEmail": main.PRIMARY_ADMIN_EMAIL,
+                "ticketPriceEtb": 3000,
+                "totalTickets": 2000,
+                "status": "active",
+            },
+        )
+        self.assertEqual(update.status_code, 200, update.text)
+        self.assertEqual(update.json()["operatorEmail"], main.PRIMARY_ADMIN_EMAIL)
+
+        toggled = self.client.post(f"/api/lotteries/{lottery_id}/toggle")
+        self.assertEqual(toggled.status_code, 200)
+        self.assertEqual(toggled.json()["status"], "paused")
+
+    def test_admin_console_has_no_car_lottery_management_section(self):
+        self.db.clear()
+        self.db.update(default_seed_data())
+        self._authorize_admin()
+
+        response = self.client.get("/admin")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('data-portal-tab="lotteries"', response.text)
+        self.assertNotIn('data-portal-section="lotteries"', response.text)
+        self.assertNotIn('id="open-create-lottery-btn"', response.text)
+        company_preview = self.client.get("/admin?view=company")
+        self.assertEqual(company_preview.status_code, 200)
+        self.assertNotIn('id="company-lottery-search"', company_preview.text)
 
     def test_operator_login_requires_unique_password_not_shared_portal_passcode(self):
         password = "operator-private-pass"

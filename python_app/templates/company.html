@@ -148,14 +148,15 @@
         </button>
       </div>
 
-      {% set active_assigned = lotteries | selectattr('status', 'equalto', 'active') | list %}
+      {% set active_lotteries = lotteries | selectattr('status', 'equalto', 'active') | list %}
+      {% set active_assigned = assigned_lotteries | selectattr('status', 'equalto', 'active') | list %}
       {% set sold_sum = lotteries | sum(attribute='ticketsSold') %}
 
       {# Overview Section #}
       <div data-portal-section="overview" class="portal-section grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5">
           <p class="text-xs text-slate-500 dark:text-zinc-400">{{ t.portal.lotteries }}</p>
-          <p class="mt-2 font-mono-tabular text-2xl font-bold">{{ active_assigned|length }} / {{ lotteries|length }}</p>
+          <p class="mt-2 font-mono-tabular text-2xl font-bold">{{ active_lotteries|length }} / {{ lotteries|length }}</p>
         </div>
         <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5">
           <p class="text-xs text-slate-500 dark:text-zinc-400">{{ t.lotteries.sold }}</p>
@@ -168,30 +169,46 @@
       </div>
 
       {# Car Lotteries Table Section #}
-      <div data-portal-section="lotteries" class="portal-section hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
-        <table class="w-full text-left text-sm">
-          <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
-            <tr>
-              <th class="py-3 px-5 font-medium">{{ t.rules.colVehicle }}</th>
-              <th class="py-3 px-4 font-medium">{{ t.lotteries.ticketPrice }}</th>
-              <th class="py-3 px-4 font-medium">{{ t.lotteries.sold }}</th>
-              <th class="py-3 px-4 font-medium">{{ t.rules.colDate }}</th>
-              <th class="py-3 px-5 font-medium text-right">Status</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-200 dark:divide-zinc-800">
-            {% for car in lotteries %}
-            {% set st = car.status or 'active' %}
-            <tr data-lottery-row="{{ car.id }}">
-              <td class="py-3.5 px-5">
-                <p class="font-medium">{{ car.name }}</p>
-                <p class="text-xs text-slate-500 dark:text-zinc-400">{{ car.trim }}</p>
-              </td>
-              <td class="py-3.5 px-4 font-mono-tabular text-xs font-semibold">{{ format_currency(car.ticketPriceEtb) }}</td>
-              <td class="py-3.5 px-4 font-mono-tabular text-xs">{{ "{:,}".format(car.ticketsSold) }} / {{ "{:,}".format(car.totalTickets) }}</td>
-              <td class="py-3.5 px-4 text-xs text-slate-500 dark:text-zinc-400">{{ car.drawDateDisplay }}</td>
-              <td class="py-3.5 px-5 text-right">
-                <div class="inline-flex items-center gap-2">
+      <div data-portal-section="lotteries" class="portal-section hidden space-y-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="relative w-full sm:max-w-xs">
+            {{ icon('search', 'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400') }}
+            <input id="company-lottery-search" type="text" placeholder="{{ t.portal.lotterySearchPlaceholder }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm" />
+          </div>
+          <div class="flex gap-1 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
+            {% for filter, label in [('all', t.portal.lotteryFilterAll), ('active', t.portal.lotteryFilterActive), ('paused', t.portal.lotteryFilterPaused)] %}
+            <button type="button" data-company-lottery-filter="{{ filter }}" aria-pressed="{{ 'true' if filter == 'all' else 'false' }}" class="rounded-lg px-3 py-1.5 text-xs font-semibold {{ 'bg-emerald-600 text-white' if filter == 'all' else 'text-slate-600 dark:text-zinc-400' }}">
+              {{ label }}
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
+              <tr>
+                <th class="py-3 px-5 font-medium">{{ t.rules.colVehicle }}</th>
+                <th class="py-3 px-4 font-medium">{{ t.portal.assignedBadge }}</th>
+                <th class="py-3 px-4 font-medium">{{ t.lotteries.ticketPrice }}</th>
+                <th class="py-3 px-4 font-medium">{{ t.lotteries.sold }}</th>
+                <th class="py-3 px-4 font-medium">{{ t.portal.lotteryStatusLabel }}</th>
+                <th class="py-3 px-5 font-medium text-right">{{ t.portal.customerActions }}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 dark:divide-zinc-800">
+              {% for car in lotteries %}
+              {% set st = car.status or 'active' %}
+              <tr data-company-lottery-row="{{ car.id }}" data-status="{{ st }}" data-search="{{ (car.name + ' ' + car.trim + ' ' + (car.operatorEmail or ''))|lower }}">
+                <td class="py-3.5 px-5">
+                  <p class="font-medium">{{ car.name }}</p>
+                  <p class="text-xs text-slate-500 dark:text-zinc-400">{{ car.trim }}</p>
+                </td>
+                <td class="py-3.5 px-4 font-mono-tabular text-xs text-slate-600 dark:text-zinc-300">{{ car.operatorEmail or '—' }}</td>
+                <td class="py-3.5 px-4 font-mono-tabular text-xs font-semibold">{{ format_currency(car.ticketPriceEtb) }}</td>
+                <td class="py-3.5 px-4 font-mono-tabular text-xs">{{ "{:,}".format(car.ticketsSold) }} / {{ "{:,}".format(car.totalTickets) }}</td>
+                <td class="py-3.5 px-4 text-xs font-semibold capitalize">{{ st }}</td>
+                <td class="py-3.5 px-5 text-right">
+                  <div class="inline-flex items-center gap-2">
                   <button
                     type="button"
                     data-edit-lottery="{{ car.id }}"

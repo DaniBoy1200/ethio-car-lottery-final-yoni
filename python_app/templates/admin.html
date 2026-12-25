@@ -15,7 +15,6 @@
       <nav class="p-3 flex lg:flex-col gap-1 overflow-x-auto">
         {% set nav_items = [
           ('overview', t.portal.overview, 'layout-dashboard'),
-          ('lotteries', t.portal.lotteries, 'car'),
           ('draw', t.portal.draw, 'dices'),
           ('orders', t.portal.orders, 'ticket'),
           ('financials', t.portal.financialSummaryTitle, 'file-spreadsheet'),
@@ -65,7 +64,6 @@
         {# Role Switcher strictly inside /admin #}
         <div class="flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] p-1" aria-label="{{ t.portal.roleSwitcher }}">
           <a href="/admin?view=admin&lang={{ lang }}" class="rounded-md px-2.5 py-1 text-xs font-semibold bg-emerald-600 text-white">{{ t.portal.roleAdmin }}</a>
-          <a href="/admin?view=company&lang={{ lang }}" class="rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white">{{ t.portal.roleCompany }}</a>
           <a href="/admin?view=customer&lang={{ lang }}" class="rounded-md px-2.5 py-1 text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white">{{ t.portal.roleCustomer }}</a>
         </div>
 
@@ -132,14 +130,6 @@
           <span>{{ t.portal.bookOfflineCashBtn }}</span>
         </button>
 
-        <button
-          type="button"
-          id="open-create-lottery-btn"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs sm:text-sm font-semibold text-white cursor-pointer whitespace-nowrap shrink-0"
-        >
-          {{ icon('plus', 'h-4 w-4') }}
-          <span>{{ t.portal.newLottery }}</span>
-        </button>
       </div>
     </header>
 
@@ -212,133 +202,6 @@
               <span>Copy Admin Link (?portal=admin)</span>
             </button>
           </div>
-        </div>
-      </div>
-
-      {# 2. Car Lotteries Management Table #}
-      <div data-portal-section="lotteries" class="portal-section hidden space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div class="relative flex-1 max-w-sm">
-            {{ icon('search', 'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400') }}
-            <input id="admin-lottery-search" type="text" placeholder="Filter vehicles or operator email..." class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm focus:border-emerald-500 focus:outline-none" />
-          </div>
-          <div class="flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
-            {% for st_tab in ['all', 'active', 'paused', 'drawn'] %}
-            <button type="button" data-admin-lottery-filter="{{ st_tab }}" class="admin-lottery-filter-btn rounded-md px-3 py-1.5 text-xs font-medium capitalize cursor-pointer {{ 'bg-emerald-600 text-white' if st_tab == 'all' else 'text-slate-600 dark:text-zinc-400' }}">
-              {{ st_tab }}
-            </button>
-            {% endfor %}
-          </div>
-        </div>
-
-        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
-          <table class="w-full text-left text-sm">
-            <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
-              <tr>
-                <th class="py-3 px-5 font-medium">{{ t.rules.colVehicle }}</th>
-                <th class="py-3 px-4 font-medium">{{ t.portal.assignedBadge }}</th>
-                <th class="py-3 px-4 font-medium">{{ t.lotteries.ticketPrice }}</th>
-                <th class="py-3 px-4 font-medium">{{ t.lotteries.sold }}</th>
-                <th class="py-3 px-4 font-medium">Status</th>
-                <th class="py-3 px-5 font-medium text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-200 dark:divide-zinc-800">
-              {% for car in lotteries %}
-              {% set st = car.status or 'active' %}
-              <tr class="admin-lottery-row" data-status="{{ st }}" data-search="{{ (car.name + ' ' + car.trim + ' ' + car.location + ' ' + (car.operatorEmail or ''))|lower }}">
-                <td class="py-3.5 px-5">
-                  <p class="font-medium text-slate-900 dark:text-white">{{ car.name }}</p>
-                  <p class="text-xs text-slate-500 dark:text-zinc-400">{{ car.trim }}</p>
-                </td>
-                <td class="py-3.5 px-4 font-mono-tabular text-xs text-slate-600 dark:text-zinc-300">{{ car.operatorEmail }}</td>
-                <td class="py-3.5 px-4 font-mono-tabular text-xs font-semibold">{{ format_currency(car.ticketPriceEtb) }}</td>
-                <td class="py-3.5 px-4 font-mono-tabular text-xs">{{ "{:,}".format(car.ticketsSold) }} / {{ "{:,}".format(car.totalTickets) }}</td>
-                <td class="py-3.5 px-4 text-xs font-semibold capitalize">
-                  <span class="{{ 'text-emerald-600 dark:text-emerald-400' if st == 'active' else ('text-amber-600 dark:text-amber-400' if st == 'paused' else 'text-slate-500 dark:text-zinc-400') }}">
-                    {{ st }}
-                  </span>
-                </td>
-                <td class="py-3.5 px-5 text-right">
-                  <div class="inline-flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      data-edit-lottery="{{ car.id }}"
-                      data-name="{{ car.name }}"
-                      data-draw-input="{{ car.localDrawInput }}"
-                      data-operator-email="{{ car.operatorEmail }}"
-                      data-ticket-price="{{ car.ticketPriceEtb }}"
-                      data-total-tickets="{{ car.totalTickets }}"
-                      data-tickets-sold="{{ car.ticketsSold }}"
-                      data-status="{{ st }}"
-                      data-service-fee="{{ car.serviceFeeEtb if car.serviceFeeEtb is defined else service_fee_per_ticket }}"
-                      data-permit-number="{{ car.permitNumber or '' }}"
-                      data-inspection-location="{{ car.inspectionLocation or '' }}"
-                      data-require-full-sold="{{ '1' if car.requireFullSoldBeforeDraw else '0' }}"
-                      data-twitch-channel="{{ car.twitchChannel or '' }}"
-                      data-twitch-live-active="{{ '1' if car.twitchLiveActive else '0' }}"
-                      title="{{ t.portal.editLottery }}"
-                      aria-label="{{ t.portal.editLottery }}"
-                      class="rounded-md border border-slate-200 dark:border-zinc-700 p-1.5 text-slate-600 dark:text-zinc-300 hover:border-emerald-500 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer"
-                    >
-                      {{ icon('pencil', 'h-4 w-4') }}
-                    </button>
-                    <button
-                      type="button"
-                      data-clone-lottery="{{ car.id }}"
-                      data-name="{{ car.name }}"
-                      data-trim="{{ car.trim }}"
-                      data-category="{{ car.category }}"
-                      data-model-year="{{ car.carModelYear or '' }}"
-                      data-starting-ticket="{{ car.startingTicketNumber or '0001' }}"
-                      data-market-value="{{ car.marketValueDisplay or car.marketValueEtb }}"
-                      data-ticket-price="{{ car.ticketPriceEtb }}"
-                      data-total-tickets="{{ car.totalTickets }}"
-                      data-service-fee="{{ car.serviceFeeEtb if car.serviceFeeEtb is defined else service_fee_per_ticket }}"
-                      data-permit-number="{{ car.permitNumber or '' }}"
-                      data-inspection-location="{{ car.inspectionLocation or car.location or '' }}"
-                      data-location="{{ car.location or '' }}"
-                      data-operator-email="{{ car.operatorEmail or '' }}"
-                      data-specs="{{ car.specs or '' }}"
-                      data-draw-input="{{ car.localDrawInput }}"
-                      data-require-full-sold="{{ '1' if car.requireFullSoldBeforeDraw else '0' }}"
-                      title="{{ t.portal.cloneForNextRound }}"
-                      aria-label="{{ t.portal.cloneForNextRound }}"
-                      class="rounded-md border border-slate-200 dark:border-zinc-700 p-1.5 text-slate-600 dark:text-zinc-300 hover:border-amber-500 hover:text-amber-600 dark:hover:text-amber-400 transition-colors cursor-pointer"
-                    >
-                      {{ icon('copy-plus', 'h-4 w-4') }}
-                    </button>
-                    {% if st != 'drawn' %}
-                    <button
-                      type="button"
-                      data-toggle-lottery="{{ car.id }}"
-                      title="{{ 'Resume' if st == 'paused' else 'Pause' }}"
-                      aria-label="{{ 'Resume' if st == 'paused' else 'Pause' }}"
-                      class="rounded-md border border-slate-200 dark:border-zinc-700 p-1.5 text-slate-600 dark:text-zinc-300 hover:border-amber-500 transition-colors cursor-pointer"
-                    >
-                      {% if st == 'paused' %}
-                        {{ icon('play-circle', 'h-4 w-4 text-emerald-500') }}
-                      {% else %}
-                        {{ icon('pause-circle', 'h-4 w-4 text-amber-500') }}
-                      {% endif %}
-                    </button>
-                    {% endif %}
-                    <button
-                      type="button"
-                      data-delete-lottery="{{ car.id }}"
-                      data-lottery-name="{{ car.name }}"
-                      title="Delete"
-                      aria-label="Delete"
-                      class="rounded-md border border-slate-200 dark:border-zinc-700 p-1.5 text-slate-600 dark:text-zinc-300 hover:border-red-500 hover:text-red-500 transition-colors cursor-pointer"
-                    >
-                      {{ icon('trash-2', 'h-4 w-4') }}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
         </div>
       </div>
 

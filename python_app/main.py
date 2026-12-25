@@ -2138,7 +2138,7 @@ def company_portal(
     if not (staff["is_company"] or staff["is_admin"]):
         return RedirectResponse(url=f"/?lang={lang}&unauthorized=1", status_code=302)
 
-    assigned_lotteries = [
+    all_lotteries = [
         {
             **l,
             "serviceFeeEtb": get_lottery_service_fee_etb(l),
@@ -2146,7 +2146,11 @@ def company_portal(
             "localDrawInput": _to_local_datetime_input(l.get("drawDateIso", "")),
         }
         for l in db["lotteries"]
-        if l.get("operatorEmail", "").strip().lower() == staff["email"]
+    ]
+    assigned_lotteries = [
+        lottery
+        for lottery in all_lotteries
+        if lottery.get("operatorEmail", "").strip().lower() == staff["email"]
     ]
     assigned_orders = [
         o
@@ -2178,7 +2182,8 @@ def company_portal(
             **_template_globals(lang),
             "staff": staff,
             "is_admin_preview": False,
-            "lotteries": assigned_lotteries,
+            "lotteries": all_lotteries,
+            "assigned_lotteries": assigned_lotteries,
             "orders": assigned_orders,
             "notification_members": _build_notification_members(db),
             "prizes": assigned_prizes,
@@ -2220,7 +2225,7 @@ def admin_portal(
         return RedirectResponse(url=f"/?lang={lang}&unauthorized=1", status_code=302)
 
     view = (request.query_params.get("view") or "admin").strip().lower()
-    if view not in ("admin", "company", "customer"):
+    if view not in ("admin", "customer"):
         view = "admin"
 
     # Admin switching to Customer View inside /admin portal
@@ -2279,32 +2284,6 @@ def admin_portal(
 
     admin_notifs = _filter_operator_notifications(db, staff)
     unread_admin_notifs = sum(1 for n in admin_notifs if not n.get("read"))
-
-    # Admin switching to Lottery Operator View inside /admin portal
-    if view == "company":
-        response = templates.TemplateResponse(
-            "company.html",
-            {
-                "request": request,
-                **_template_globals(lang),
-                "staff": staff,
-                "is_admin_preview": True,
-                "lotteries": lotteries_with_inputs,
-                "orders": db["orders"],
-                "notification_members": _build_notification_members(db),
-                "prizes": _sanitize_prizes(db.get("prizes", [])),
-                "draw_results": db.get("draw_results", []),
-                "financial_summaries": build_financial_summaries(db),
-                "audit_logs_ops": db.get("operator_audit_logs", [])[:200],
-                "notifications": admin_notifs[:100],
-                "unread_notifications_count": unread_admin_notifs,
-                "taken_ticket_numbers_map": _build_taken_ticket_numbers_map(db),
-                "pending_ticket_numbers_map": _build_pending_ticket_numbers_map(db),
-                "live_draw_showcase": _build_live_draw_showcase(db),
-            },
-        )
-        response.set_cookie(LANG_COOKIE_NAME, lang, max_age=60 * 60 * 24 * 365, samesite="lax")
-        return response
 
     # Default Admin Console View
     total_tickets_sold = sum(l.get("ticketsSold", 0) for l in db["lotteries"])
@@ -4698,9 +4677,6 @@ async def update_lottery_image(lottery_id: str, request: Request):
     lottery = next((item for item in db["lotteries"] if item.get("id") == lottery_id), None)
     if not lottery:
         raise HTTPException(status_code=404, detail="Lottery not found.")
-    if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
-        raise HTTPException(status_code=403, detail="Forbidden for this vehicle.")
-
     form = await request.form()
     image_upload = form.get("image")
     if not isinstance(image_upload, UploadFile) or not image_upload.filename:
@@ -4794,10 +4770,6 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
     lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
     if not lottery:
         raise HTTPException(status_code=404, detail="Lottery not found.")
-
-    if not staff["is_admin"]:
-        if lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
-            raise HTTPException(status_code=403, detail="Forbidden for this vehicle.")
 
     sold = int(lottery.get("ticketsSold", 0))
     minimum_total = min(max(1, sold), MAX_PARTICIPANTS_PER_LOTTERY)
@@ -4896,9 +4868,6 @@ def toggle_lottery_status(lottery_id: str, request: Request):
     lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
     if not lottery:
         raise HTTPException(status_code=404, detail="Lottery not found.")
-
-    if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
-        raise HTTPException(status_code=403, detail="Forbidden.")
 
     if lottery.get("status") == "drawn":
         raise HTTPException(status_code=400, detail="Drawn lotteries cannot be toggled.")

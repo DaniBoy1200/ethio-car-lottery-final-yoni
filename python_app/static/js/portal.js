@@ -274,36 +274,37 @@
     });
   });
 
-  // Admin Lotteries Search + Status Filter
-  var adminSearchInput = document.getElementById('admin-lottery-search');
-  var adminFilterBtns = document.querySelectorAll('[data-admin-lottery-filter]');
-  var activeAdminFilter = 'all';
+  var companyLotterySearch = document.getElementById('company-lottery-search');
+  var companyLotteryFilterBtns = document.querySelectorAll('[data-company-lottery-filter]');
+  var activeCompanyLotteryFilter = 'all';
 
-  function applyAdminLotteryFilter() {
-    var q = adminSearchInput ? adminSearchInput.value.trim().toLowerCase() : '';
-    document.querySelectorAll('.admin-lottery-row').forEach(function (row) {
-      var st = row.getAttribute('data-status') || 'active';
-      var hay = row.getAttribute('data-search') || '';
-      var matchesFilter = activeAdminFilter === 'all' || st === activeAdminFilter;
-      var matchesSearch = !q || hay.indexOf(q) !== -1;
+  function applyCompanyLotteryFilter() {
+    var query = companyLotterySearch ? companyLotterySearch.value.trim().toLowerCase() : '';
+    document.querySelectorAll('[data-company-lottery-row]').forEach(function (row) {
+      var status = row.getAttribute('data-status') || 'active';
+      var searchableText = (row.getAttribute('data-search') || '').toLowerCase();
+      var matchesFilter =
+        activeCompanyLotteryFilter === 'all' || status === activeCompanyLotteryFilter;
+      var matchesSearch = !query || searchableText.indexOf(query) !== -1;
       row.classList.toggle('hidden', !(matchesFilter && matchesSearch));
     });
   }
 
-  if (adminSearchInput) {
-    adminSearchInput.addEventListener('input', applyAdminLotteryFilter);
+  if (companyLotterySearch) {
+    companyLotterySearch.addEventListener('input', applyCompanyLotteryFilter);
   }
-  adminFilterBtns.forEach(function (btn) {
+  companyLotteryFilterBtns.forEach(function (btn) {
     btn.addEventListener('click', function () {
-      activeAdminFilter = btn.getAttribute('data-admin-lottery-filter') || 'all';
-      adminFilterBtns.forEach(function (b) {
-        var active = b === btn;
-        b.classList.toggle('bg-emerald-600', active);
-        b.classList.toggle('text-white', active);
-        b.classList.toggle('text-slate-600', !active);
-        b.classList.toggle('dark:text-zinc-400', !active);
+      activeCompanyLotteryFilter = btn.getAttribute('data-company-lottery-filter') || 'all';
+      companyLotteryFilterBtns.forEach(function (filterBtn) {
+        var active = filterBtn === btn;
+        filterBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        filterBtn.classList.toggle('bg-emerald-600', active);
+        filterBtn.classList.toggle('text-white', active);
+        filterBtn.classList.toggle('text-slate-600', !active);
+        filterBtn.classList.toggle('dark:text-zinc-400', !active);
       });
-      applyAdminLotteryFilter();
+      applyCompanyLotteryFilter();
     });
   });
 
