@@ -231,6 +231,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   }, [section]);
   const [actionBusy, setActionBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState('');
+  const [staffLotteries, setStaffLotteries] = useState<CarLottery[]>([]);
+  const [staffTicketOrderCount, setStaffTicketOrderCount] = useState<number | null>(null);
+  const [lotterySourceError, setLotterySourceError] = useState('');
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
   const [broadcastChannel, setBroadcastChannel] = useState<'In-App' | 'SMS (+251)' | 'Both'>('In-App');
@@ -262,6 +265,9 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
   const [editingLottery, setEditingLottery] = useState<CarLottery | null>(null);
   const [editName, setEditName] = useState('');
+  const [editImageUrl, setEditImageUrl] = useState('');
+  const [editImageFile, setEditImageFile] = useState<File | null>(null);
+  const [editImagePreview, setEditImagePreview] = useState('');
   const [editDrawDate, setEditDrawDate] = useState('');
   const [editOperatorEmail, setEditOperatorEmail] = useState('');
   const [editTicketPrice, setEditTicketPrice] = useState('');
@@ -271,6 +277,59 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   const [editTwitchLiveActive, setEditTwitchLiveActive] = useState(false);
   const [editStatus, setEditStatus] = useState<'active' | 'paused' | 'drawn'>('active');
   const [editError, setEditError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    setStaffLotteries([]);
+    setStaffTicketOrderCount(null);
+    setLotterySourceError('');
+    const loadStaffLotteries = async () => {
+      try {
+        const headers = await buildStaffHeaders(false);
+        const response = await fetch('/api/state', {
+          credentials: 'same-origin',
+          headers,
+        });
+        const data = (await response.json().catch(() => ({}))) as {
+          staffAuthenticated?: boolean;
+          lotteries?: CarLottery[];
+          ticketOrderCount?: number;
+          detail?: string;
+        };
+        if (!response.ok || data.staffAuthenticated !== true || !Array.isArray(data.lotteries)) {
+          throw new Error(data.detail || 'Unable to load authorized lottery data.');
+        }
+        if (!active) return;
+        setStaffLotteries(data.lotteries);
+        setStaffTicketOrderCount(
+          typeof data.ticketOrderCount === 'number' && Number.isFinite(data.ticketOrderCount)
+            ? data.ticketOrderCount
+            : null
+        );
+        setLotterySourceError('');
+      } catch (error: unknown) {
+        if (active) {
+          setLotterySourceError(
+            error instanceof Error ? error.message : 'Unable to load authorized lottery data.'
+          );
+        }
+      }
+    };
+    void loadStaffLotteries();
+    return () => {
+      active = false;
+    };
+  }, [user, operatorSession, lotteries.length]);
+
+  useEffect(() => {
+    if (!editImageFile) {
+      setEditImagePreview(editImageUrl);
+      return;
+    }
+    const previewUrl = URL.createObjectURL(editImageFile);
+    setEditImagePreview(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [editImageFile, editImageUrl]);
 
   const [drawLotteryId, setDrawLotteryId] = useState('');
   const [winnerCity, setWinnerCity] = useState('Addis Ababa');
@@ -391,14 +450,26 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     };
   }, [effectiveOperatorEmail, isAdminPreview, lotteries.length, user]);
 
+  const allLotteries = useMemo(() => {
+    const byId = new Map<string, CarLottery>();
+    for (const lottery of lotteries) byId.set(lottery.id, lottery);
+    for (const lottery of staffLotteries) {
+      const current = byId.get(lottery.id);
+      byId.set(lottery.id, current ? { ...current, ...lottery } : lottery);
+    }
+    return Array.from(byId.values());
+  }, [lotteries, staffLotteries]);
+
   const assignedLotteries = useMemo(() => {
-    if (isAdminPreview) return lotteries;
-    return lotteries.filter((l) => (l.operatorEmail || '').toLowerCase() === effectiveOperatorEmail);
-  }, [lotteries, isAdminPreview, effectiveOperatorEmail]);
+    if (isAdminPreview) return allLotteries;
+    return allLotteries.filter(
+      (lottery) => (lottery.operatorEmail || '').trim().toLowerCase() === effectiveOperatorEmail
+    );
+  }, [allLotteries, isAdminPreview, effectiveOperatorEmail]);
 
   const filteredAssignedLotteries = useMemo(() => {
     const query = lotterySearch.trim().toLowerCase();
-    return assignedLotteries.filter((lottery) => {
+    return allLotteries.filter((lottery) => {
       const status = lottery.status ?? 'active';
       const soldOut = lottery.ticketsSold >= lottery.totalTickets;
       if (query && !`${lottery.name} ${lottery.trim}`.toLowerCase().includes(query)) return false;
@@ -407,11 +478,15 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
       if (lotteryStatusFilter === 'completed' && status !== 'drawn') return false;
       return true;
     });
-  }, [assignedLotteries, lotterySearch, lotteryStatusFilter]);
+  }, [allLotteries, lotterySearch, lotteryStatusFilter]);
 
   const activeAssigned = useMemo(
     () => assignedLotteries.filter((l) => (l.status ?? 'active') === 'active'),
     [assignedLotteries]
+  );
+  const activeAllLotteries = useMemo(
+    () => allLotteries.filter((lottery) => (lottery.status ?? 'active') === 'active'),
+    [allLotteries]
   );
 
   const assignedOrdersBase = useMemo(() => {
@@ -419,6 +494,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
       ? orders
       : orders.filter((o) => (o.operatorEmail || '').toLowerCase() === effectiveOperatorEmail);
   }, [orders, isAdminPreview, effectiveOperatorEmail]);
+  const overviewOrderCount = staffTicketOrderCount ?? assignedOrdersBase.length;
 
   const orderTabCounts = useMemo(() => {
     let pending = 0;
@@ -477,6 +553,10 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   const totalTicketsSold = useMemo(
     () => assignedLotteries.reduce((sum, l) => sum + l.ticketsSold, 0),
     [assignedLotteries]
+  );
+  const totalTicketsSoldAll = useMemo(
+    () => allLotteries.reduce((sum, lottery) => sum + lottery.ticketsSold, 0),
+    [allLotteries]
   );
 
   const assignedLotteryIdSet = useMemo(
@@ -685,6 +765,8 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
   const openEditModal = (lottery: CarLottery) => {
     setEditingLottery(lottery);
     setEditName(lottery.name);
+    setEditImageUrl(lottery.image || '');
+    setEditImageFile(null);
     setEditDrawDate(toLocalDateTimeInput(lottery.drawDateIso));
     setEditOperatorEmail(lottery.operatorEmail || effectiveOperatorEmail || '');
     setEditTicketPrice(String(lottery.ticketPriceEtb));
@@ -707,13 +789,19 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     const parsedPrice = Number(editTicketPrice);
     const parsedTotal = Number(editTotalTickets);
     const cleanTwitchChannel = editTwitchChannel.trim().toLowerCase().replace(/^@/, '');
+    const cleanImageUrl = editImageUrl.trim();
 
     if (cleanName.length < 2 || cleanName.length > 120) {
       setEditError('Vehicle name must be between 2 and 120 characters.');
       return;
     }
-    if (!cleanEmail.includes('@') || cleanEmail.length < 5) {
+    if (isAdminPreview && (!cleanEmail.includes('@') || cleanEmail.length < 5)) {
       setEditError('Please enter a valid operator email address.');
+      return;
+    }
+    if (!editImageFile && cleanImageUrl && !/^https?:\/\/\S+$/i.test(cleanImageUrl) &&
+      !(cleanImageUrl.startsWith('/') && !cleanImageUrl.startsWith('//'))) {
+      setEditError(t.invalidVehicleImageErr);
       return;
     }
     if (!Number.isFinite(parsedPrice) || parsedPrice < 1) {
@@ -756,35 +844,74 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     setActionBusy(true);
     try {
       const headers = await buildStaffHeaders(true);
-      const putRes = await fetch(`/api/lotteries/${encodeURIComponent(editingLottery.id)}`, {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers,
-        body: JSON.stringify({
+      let imageUrl = cleanImageUrl;
+      if (editImageFile) {
+        const uploadHeaders = await buildStaffHeaders(false);
+        const uploadBody = new FormData();
+        uploadBody.append('image', editImageFile);
+        const uploadRes = await fetch('/api/vehicle-images', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: uploadHeaders,
+          body: uploadBody,
+        });
+        const uploadData = (await uploadRes.json().catch(() => ({}))) as {
+          image?: string;
+          detail?: string;
+        };
+        if (!uploadRes.ok || !uploadData.image) {
+          throw new Error(
+            uploadRes.status === 400 || uploadRes.status === 415
+              ? t.vehicleImageUploadErr
+              : uploadData.detail || `Unable to upload vehicle image (HTTP ${uploadRes.status}).`
+          );
+        }
+        imageUrl = uploadData.image;
+      }
+
+      const updates = {
           name: cleanName,
           drawDateIso,
           drawDateDisplay,
-          operatorEmail: cleanEmail,
+          ...(isAdminPreview ? { operatorEmail: cleanEmail } : {}),
+          ...(imageUrl ? { image: imageUrl } : {}),
           ticketPriceEtb: Math.round(parsedPrice),
           requireFullSoldBeforeDraw: editRequireFullSold,
           twitchChannel: cleanTwitchChannel,
           twitchLiveActive: editTwitchLiveActive,
           totalTickets: Math.round(parsedTotal),
           status: editStatus,
-        }),
+      };
+      const putRes = await fetch(`/api/lotteries/${encodeURIComponent(editingLottery.id)}`, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers,
+        body: JSON.stringify(updates),
       });
-      if (!putRes.ok) {
-        const errData = await putRes.json().catch(() => ({}));
+      if (
+        !putRes.ok &&
+        !(putRes.status === 404 && user?.emailVerified && hasRemoteLotteries)
+      ) {
+        const errData = (await putRes.json().catch(() => ({}))) as { detail?: string };
         throw new Error(errData.detail || `Unable to update lottery (HTTP ${putRes.status})`);
+      }
+      if (putRes.ok) {
+        const savedLottery = (await putRes.json()) as CarLottery;
+        setStaffLotteries((current) => [
+          savedLottery,
+          ...current.filter((lottery) => lottery.id !== savedLottery.id),
+        ]);
       }
 
       if (user && user.emailVerified && hasRemoteLotteries) {
         try {
-          await updateDoc(doc(db, 'lotteries', editingLottery.id), {
+          await setDoc(doc(db, 'lotteries', editingLottery.id), {
+            ...editingLottery,
             name: cleanName,
             drawDateIso,
             drawDateDisplay,
-            operatorEmail: cleanEmail,
+            ...(isAdminPreview ? { operatorEmail: cleanEmail } : {}),
+            ...(imageUrl ? { image: imageUrl } : {}),
             ticketPriceEtb: Math.round(parsedPrice),
             requireFullSoldBeforeDraw: editRequireFullSold,
             twitchChannel: cleanTwitchChannel,
@@ -792,7 +919,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
             totalTickets: Math.round(parsedTotal),
             status: editStatus,
             updatedAt: serverTimestamp(),
-          });
+          }, { merge: true });
         } catch (err) {
           handleFirestoreError(err, OperationType.UPDATE, `lotteries/${editingLottery.id}`);
         }
@@ -800,7 +927,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
       await onRefreshBackendState?.();
       await loadOperatorAuditLogs();
-      setStatusBanner(`Updated "${cleanName}".`);
+      setStatusBanner(`${t.lotteryUpdateSuccess}: "${cleanName}".`);
       setEditingLottery(null);
     } catch (err) {
       setEditError(err instanceof Error ? err.message : 'Unable to save lottery updates.');
@@ -1377,11 +1504,16 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
           {section === 'overview' && (
             <div className="space-y-6">
+              {lotterySourceError && (
+                <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300">
+                  {t.lotteryDataUnavailable}
+                </p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5">
                   <p className="text-xs text-slate-500 dark:text-zinc-400">{t.lotteries}</p>
                   <p className="mt-2 font-mono-tabular text-2xl font-bold">
-                    {activeAssigned.length} / {assignedLotteries.length}
+                    {activeAllLotteries.length} / {allLotteries.length}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5">
@@ -1389,13 +1521,13 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                     {tl.lotteries.sold}
                   </p>
                   <p className="mt-2 font-mono-tabular text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-                    {totalTicketsSold.toLocaleString('en-US')}
+                    {totalTicketsSoldAll.toLocaleString('en-US')}
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5">
                   <p className="text-xs text-slate-500 dark:text-zinc-400">{t.orders}</p>
                   <p className="mt-2 font-mono-tabular text-2xl font-bold">
-                    {assignedOrders.length}
+                    {overviewOrderCount}
                   </p>
                 </div>
               </div>
@@ -1413,7 +1545,12 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
 
           {section === 'lotteries' && (
             <div className="space-y-4">
-              {assignedLotteries.length === 0 ? (
+              {lotterySourceError && (
+                <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300">
+                  {t.lotteryDataUnavailable}
+                </p>
+              )}
+              {allLotteries.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-6 py-12 text-center">
                   <Car className="mx-auto h-10 w-10 text-slate-400" aria-hidden="true" />
                   <h2 className="mt-3 font-display text-lg font-bold">{t.noCarLotteries}</h2>
@@ -2542,6 +2679,36 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                 />
               </div>
 
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-slate-600 dark:text-zinc-300">
+                  {t.vehicleImageLabel}
+                </label>
+                {editImagePreview && (
+                  <img
+                    src={editImagePreview}
+                    alt={editName || t.vehicleImageLabel}
+                    className="h-36 w-full rounded-lg border border-slate-200 dark:border-zinc-700 object-cover"
+                  />
+                )}
+                <input
+                  type="text"
+                  value={editImageUrl}
+                  onChange={(e) => {
+                    setEditImageUrl(e.target.value);
+                    setEditImageFile(null);
+                  }}
+                  placeholder={t.vehicleImageUrlPlaceholder}
+                  className="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none"
+                />
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  onChange={(e) => setEditImageFile(e.target.files?.[0] ?? null)}
+                  aria-label={t.uploadVehicleImage}
+                  className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-600 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-white dark:text-zinc-300"
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">
@@ -2573,7 +2740,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                 </div>
               </div>
 
-              <div>
+              {isAdminPreview && <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">
                   {t.operatorEmailLabel}
                 </label>
@@ -2587,7 +2754,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                     !isAdminPreview ? 'opacity-70 cursor-not-allowed' : ''
                   }`}
                 />
-              </div>
+              </div>}
 
               <div className="rounded-lg border border-purple-500/30 bg-purple-500/10 p-3 space-y-3">
                 <div>

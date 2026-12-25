@@ -23,8 +23,11 @@ const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.resolve(__dirname, 'data');
 const STORE_FILE = path.join(DATA_DIR, 'telebirr_store.json');
 const RECEIPTS_DIR = path.resolve(DATA_DIR, 'uploads', 'receipts');
+const VEHICLE_IMAGES_DIR = path.resolve(DATA_DIR, 'uploads', 'vehicles');
 const MAX_RECEIPT_SIZE_BYTES = 10 * 1024 * 1024;
+const MAX_VEHICLE_IMAGE_SIZE_BYTES = 5 * 1024 * 1024;
 const RECEIPT_FILENAME_RE = /^receipt-[a-f0-9-]+\.(png|jpg|jpeg)$/i;
+const VEHICLE_IMAGE_FILENAME_RE = /^vehicle-[a-f0-9-]+\.(png|jpg|webp)$/i;
 
 const SERVICE_FEE_PER_TICKET_ETB = 0;
 const DEFAULT_LOTTERY_TERMS =
@@ -992,7 +995,6 @@ function isCustomerVisibleLottery(lottery: LotteryRow): boolean {
     normalizedName.startsWith('toyota land cruiser 2024');
   return (
     lottery.status === 'active' &&
-    normalizedName.includes('land cruiser') &&
     Boolean(String(lottery.operatorEmail || '').trim()) &&
     !isRemovedToyotaRound
   );
@@ -2228,6 +2230,36 @@ function inspectReceiptMagicBytes(
   return null;
 }
 
+function inspectVehicleImageMagicBytes(
+  buf: Buffer
+): { ext: '.png' | '.jpg' | '.webp'; mimeType: 'image/png' | 'image/jpeg' | 'image/webp' } | null {
+  if (!buf || buf.length < 12 || buf.length > MAX_VEHICLE_IMAGE_SIZE_BYTES) {
+    return null;
+  }
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return { ext: '.png', mimeType: 'image/png' };
+  }
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: '.jpg', mimeType: 'image/jpeg' };
+  }
+  if (
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return { ext: '.webp', mimeType: 'image/webp' };
+  }
+  return null;
+}
+
 function sanitizeOriginalFilename(rawName: string): string {
   const base = path.basename(String(rawName || 'receipt.png')).replace(/[^\w.\- ]+/g, '_').trim();
   return (base || 'receipt.png').slice(0, 120);
@@ -3288,6 +3320,79 @@ async function startServer() {
     res.send(buf);
   });
 
+  const vehicleImageUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: MAX_VEHICLE_IMAGE_SIZE_BYTES, files: 1 },
+  });
+
+  app.post('/api/vehicle-images', async (req: Request, res: Response) => {
+    if (!verifySameOriginAjax(req)) {
+      res.status(403).json({ detail: 'Invalid request origin or missing AJAX header.' });
+      return;
+    }
+    const authCheck = await verifyStaffAuth(req);
+    if (!authCheck.ok) {
+      res.status(authCheck.status).json({ detail: authCheck.detail });
+      return;
+    }
+    vehicleImageUpload.single('image')(req, res, (err: unknown) => {
+      if (err) {
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+          res.status(400).json({ detail: 'Vehicle image must be 5MB or smaller.' });
+          return;
+        }
+        res.status(400).json({
+          detail: err instanceof Error ? err.message : 'Invalid vehicle image upload.',
+        });
+        return;
+      }
+
+      const file = (req as Request & { file?: Express.Multer.File }).file;
+      const detected = file ? inspectVehicleImageMagicBytes(file.buffer) : null;
+      if (!file || !detected) {
+        res.status(415).json({ detail: 'Upload a valid PNG, JPEG, or WebP vehicle image.' });
+        return;
+      }
+
+      fs.mkdirSync(VEHICLE_IMAGES_DIR, { recursive: true });
+      const filename = `vehicle-${crypto.randomUUID()}${detected.ext}`;
+      const destination = path.resolve(VEHICLE_IMAGES_DIR, filename);
+      if (!destination.startsWith(VEHICLE_IMAGES_DIR + path.sep)) {
+        res.status(500).json({ detail: 'Unable to store vehicle image safely.' });
+        return;
+      }
+      fs.writeFileSync(destination, file.buffer, { flag: 'wx' });
+      res.status(201).json({ image: `/api/vehicle-images/${filename}` });
+    });
+  });
+
+  app.get('/api/vehicle-images/:filename', (req: Request, res: Response) => {
+    const filename = String(req.params.filename || '').trim();
+    if (!VEHICLE_IMAGE_FILENAME_RE.test(filename) || filename.includes('..') || filename.includes('/') || filename.includes('\\')) {
+      res.status(400).json({ detail: 'Invalid vehicle image filename.' });
+      return;
+    }
+    const resolved = path.resolve(VEHICLE_IMAGES_DIR, filename);
+    if (!resolved.startsWith(VEHICLE_IMAGES_DIR + path.sep)) {
+      res.status(400).json({ detail: 'Invalid vehicle image path.' });
+      return;
+    }
+    if (!fs.existsSync(resolved)) {
+      res.status(404).json({ detail: 'Vehicle image not found.' });
+      return;
+    }
+    const buf = fs.readFileSync(resolved);
+    const detected = inspectVehicleImageMagicBytes(buf);
+    if (!detected) {
+      res.status(415).json({ detail: 'Unsupported vehicle image format.' });
+      return;
+    }
+    res.setHeader('Content-Type', detected.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.send(buf);
+  });
+
   app.get('/api/state', async (req: Request, res: Response) => {
     const state = ensureStore();
     if (cleanupExpiredPendingOrders(state)) {
@@ -3361,6 +3466,9 @@ async function startServer() {
       pendingCombinations: buildPendingCombinationsMap(state),
       takenTicketNumbers: buildTakenTicketNumbersMap(state),
       pendingTicketNumbers: buildPendingTicketNumbersMap(state),
+      ...(staffAuth.ok
+        ? { staffAuthenticated: true, ticketOrderCount: state.orders.length }
+        : { staffAuthenticated: false }),
     });
   });
 
@@ -4693,12 +4801,21 @@ async function startServer() {
         res.status(404).json({ detail: 'Lottery not found.' });
         return;
       }
-      if (!staffAuth.isAdmin && (lottery.operatorEmail || '').trim().toLowerCase() !== staffAuth.email) {
-        res.status(403).json({ detail: 'Forbidden: you are not assigned to edit this lottery.' });
-        return;
-      }
 
       const body = (req.body || {}) as Record<string, unknown>;
+      if (body.image !== undefined) {
+        const image = String(body.image || '').trim();
+        const validImage =
+          image.length <= 2048 &&
+          !/[\u0000-\u001f]/.test(image) &&
+          (image.startsWith('/') && !image.startsWith('//') ||
+            /^https?:\/\/\S+$/i.test(image));
+        if (!validImage) {
+          res.status(400).json({ detail: 'Enter a valid vehicle image URL.' });
+          return;
+        }
+        lottery.image = image;
+      }
       if (body.name !== undefined) {
         const name = String(body.name || '').trim().slice(0, 120);
         if (name.length < 2) {

@@ -362,7 +362,13 @@ export default function App() {
   // Hydrate server-side Telebirr orders, 2,000-cap progress, winners, audit logs, prizes, draw results, and +251 SMS receipts
   const refreshBackendState = async () => {
     try {
-      const res = await fetch('/api/state');
+      const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+      const res = await fetch('/api/state', {
+        credentials: 'same-origin',
+        headers: {
+          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+        },
+      });
       if (!res.ok) return;
       const data = (await res.json()) as {
         lotteries?: CarLottery[];
@@ -681,11 +687,17 @@ export default function App() {
 
   const hasRemoteLotteries = Boolean(remoteLotteries && remoteLotteries.length > 0);
   const effectiveLotteries = useMemo(() => {
-    if (hasRemoteLotteries && remoteLotteries) {
-      return remoteLotteries;
+    const byId = new Map<string, CarLottery>();
+    for (const lottery of remoteLotteries || []) byId.set(lottery.id, lottery);
+    for (const lottery of localLotteries) {
+      const remoteLottery = byId.get(lottery.id);
+      byId.set(
+        lottery.id,
+        remoteLottery ? { ...remoteLottery, ...lottery } : lottery
+      );
     }
-    return localLotteries;
-  }, [hasRemoteLotteries, remoteLotteries, localLotteries]);
+    return Array.from(byId.values());
+  }, [remoteLotteries, localLotteries]);
 
   const publicVisibleLotteries = useMemo(
     () => effectiveLotteries.filter(isCustomerVisibleLottery),

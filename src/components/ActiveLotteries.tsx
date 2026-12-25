@@ -46,7 +46,6 @@ export function isCustomerVisibleLottery(lottery: CarLottery): boolean {
 
   return (
     (lottery.status ?? 'active') === 'active' &&
-    normalizedName.includes('land cruiser') &&
     hasAssignedOperator &&
     !isRemovedToyotaRound
   );
