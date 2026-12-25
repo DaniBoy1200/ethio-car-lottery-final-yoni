@@ -1771,7 +1771,18 @@
   var resetOperatorPasswordToggle = document.getElementById('toggle-reset-operator-password');
   var resetOperatorTitle = document.getElementById('operator-reset-password-title');
   var resetOperatorLoginId = document.getElementById('operator-reset-password-login-id');
+  var resetOperatorFeedback = document.getElementById('operator-reset-password-feedback');
   var generateResetOperatorPassword = document.querySelector('[data-generate-reset-operator-password]');
+
+  function setOperatorResetFeedback(message, isError) {
+    if (!resetOperatorFeedback) return;
+    resetOperatorFeedback.textContent = message;
+    resetOperatorFeedback.className = message
+      ? 'rounded-lg border px-3 py-2 text-xs font-medium ' + (isError
+        ? 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'
+        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300')
+      : 'hidden rounded-lg border px-3 py-2 text-xs font-medium';
+  }
 
   if (resetOperatorPasswordToggle && resetOperatorPasswordInput) {
     resetOperatorPasswordToggle.addEventListener('click', function () {
@@ -1799,6 +1810,7 @@
       if (resetOperatorForm) resetOperatorForm.reset();
       if (resetOperatorPasswordInput) resetOperatorPasswordInput.type = 'password';
       if (resetOperatorPasswordToggle) resetOperatorPasswordToggle.textContent = 'Show';
+      setOperatorResetFeedback('', false);
       if (resetOperatorTitle) {
         resetOperatorTitle.textContent = hasPassword
           ? 'Reset Operator Password'
@@ -1813,14 +1825,18 @@
   if (resetOperatorForm && resetOperatorPasswordInput) {
     resetOperatorForm.addEventListener('submit', async function (e) {
       e.preventDefault();
-      if (!operatorResetTarget) return;
+      if (!operatorResetTarget) {
+        setOperatorResetFeedback('Select an operator before saving a password.', true);
+        return;
+      }
       var newPassword = resetOperatorPasswordInput.value;
       if (newPassword.length < 8) {
-        showBanner('Password must be at least 8 characters long.');
+        setOperatorResetFeedback('Password must be at least 8 characters long.', true);
         return;
       }
       var submitButton = resetOperatorForm.querySelector('button[type="submit"]');
       if (submitButton) submitButton.disabled = true;
+      setOperatorResetFeedback('', false);
       try {
         var res = await apiRequest(
           '/api/operators/' + encodeURIComponent(operatorResetTarget.uid) + '/reset-password',
@@ -1833,12 +1849,16 @@
           newPassword
         );
         markOperatorPasswordSet(operatorResetTarget.uid);
-        closeModal('operator-reset-password-modal');
-        showBanner('Password saved. Copy the new login details before leaving this page.');
+        setOperatorResetFeedback(
+          'Password saved. Close this dialog to copy the new login details.',
+          false
+        );
         resetOperatorForm.reset();
+        if (resetOperatorPasswordInput) resetOperatorPasswordInput.type = 'password';
+        if (resetOperatorPasswordToggle) resetOperatorPasswordToggle.textContent = 'Show';
         operatorResetTarget = null;
       } catch (err) {
-        showBanner(err.message);
+        setOperatorResetFeedback(err.message || 'Unable to save the operator password.', true);
       } finally {
         if (submitButton) submitButton.disabled = false;
       }

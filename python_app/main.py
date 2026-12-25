@@ -39,6 +39,7 @@ from app.lottery_engine import (
     pick_unregistered_combination,
 )
 from app.store import (
+    DATA_DIR,
     DEFAULT_LOTTERY_TERMS,
     HERO_BANNER_IMAGE,
     MAX_PARTICIPANTS_PER_LOTTERY,
@@ -126,18 +127,27 @@ def _load_or_create_session_secret() -> str:
     env_secret = os.getenv("SESSION_SECRET", "").strip()
     if env_secret:
         return env_secret
-    secret_file = BASE_DIR / "data" / ".session_secret"
+    secret_file = DATA_DIR / ".session_secret"
+    legacy_secret_file = BASE_DIR / "data" / ".session_secret"
     try:
         if secret_file.exists():
             stored = secret_file.read_text(encoding="utf-8").strip()
             if len(stored) >= 32:
                 return stored
+        elif legacy_secret_file != secret_file and legacy_secret_file.exists():
+            stored = legacy_secret_file.read_text(encoding="utf-8").strip()
+            if len(stored) >= 32:
+                secret_file.parent.mkdir(parents=True, exist_ok=True)
+                secret_file.write_text(stored, encoding="utf-8")
+                return stored
         secret_file.parent.mkdir(parents=True, exist_ok=True)
         generated = secrets.token_hex(32)
         secret_file.write_text(generated, encoding="utf-8")
         return generated
-    except OSError:
-        return secrets.token_hex(32)
+    except OSError as error:
+        raise RuntimeError(
+            "Unable to persist the Admin session secret. Set SESSION_SECRET or provide a writable YONI_DATA_DIR."
+        ) from error
 
 
 SESSION_SECRET = _load_or_create_session_secret()
@@ -382,9 +392,9 @@ def _operator_login_id_matches(operator: dict[str, Any], normalized_login_id: st
 
 
 def _extract_operator_password_hash(operator: dict[str, Any]) -> tuple[str, bool]:
-    stored_hash = str(operator.get("passwordHash") or "")
+    stored_hash = str(operator.get("password_hash") or "")
     removed_legacy_field = False
-    for legacy_field in ("password_hash", "hashed_password"):
+    for legacy_field in ("passwordHash", "hashed_password"):
         if legacy_field in operator:
             removed_legacy_field = True
         legacy_value = operator.pop(legacy_field, None)
@@ -421,7 +431,7 @@ def _operator_login_failure_reason(
     status = str(operator.get("status") or "approved").strip().lower()
     if status not in {"approved", "active"}:
         return "account revoked"
-    stored_hash = str(operator.get("passwordHash") or "")
+    stored_hash = str(operator.get("password_hash") or "")
     if not stored_hash:
         return "no password set"
     if not _verify_operator_password(password, stored_hash):
@@ -490,7 +500,14 @@ def _safe_operator_record(operator: dict[str, Any]) -> dict[str, Any]:
     return {
         key: value
         for key, value in operator.items()
-        if key not in {"password", "passwordHash", "password_hash", "hashed_password"}
+        if key not in {"password", "password_hash", "passwordHash", "hashed_password"}
+    }
+
+
+def _admin_operator_record(operator: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **_safe_operator_record(operator),
+        "passwordSet": bool(operator.get("password_hash")),
     }
 
 
@@ -507,8 +524,8 @@ def _migrate_operator_password_storage() -> None:
             stored = str(plaintext)
         if stored and not (stored.startswith("scrypt:") or stored.startswith("$2")):
             stored = _hash_operator_password(stored)
-        if stored and operator.get("passwordHash") != stored:
-            operator["passwordHash"] = stored
+        if stored and operator.get("password_hash") != stored:
+            operator["password_hash"] = stored
             changed = True
         normalized_email = _normalize_operator_email(operator.get("email"))
         if operator.get("email") != normalized_email:
@@ -536,8 +553,8 @@ def _migrate_operator_password_storage() -> None:
             legacy_hash = str(legacy_password)
         if legacy_hash and not (legacy_hash.startswith("scrypt:") or legacy_hash.startswith("$2")):
             legacy_hash = _hash_operator_password(legacy_hash)
-        if legacy_hash and application.get("passwordHash") != legacy_hash:
-            application["passwordHash"] = legacy_hash
+        if legacy_hash and application.get("password_hash") != legacy_hash:
+            application["password_hash"] = legacy_hash
             changed = True
         if application.get("status") != "approved":
             continue
@@ -567,8 +584,8 @@ def _migrate_operator_password_storage() -> None:
             None,
         )
         if existing:
-            if legacy_hash and not existing.get("passwordHash"):
-                existing["passwordHash"] = legacy_hash
+            if legacy_hash and not existing.get("password_hash"):
+                existing["password_hash"] = legacy_hash
                 existing["mustChangePassword"] = False
                 changed = True
             continue
@@ -583,7 +600,7 @@ def _migrate_operator_password_storage() -> None:
             "mustChangePassword": False,
         }
         if legacy_hash:
-            migrated["passwordHash"] = legacy_hash
+            migrated["password_hash"] = legacy_hash
         operators.append(migrated)
         changed = True
 
@@ -2365,7 +2382,7 @@ def admin_portal(
             "taken_ticket_numbers_map": _build_taken_ticket_numbers_map(db),
             "pending_ticket_numbers_map": _build_pending_ticket_numbers_map(db),
             "inquiries": db["inquiries"],
-            "operators": db["operators"],
+            "operators": [_admin_operator_record(operator) for operator in db["operators"]],
             "admins": db["admins"],
             "participants": account_participants,
             "total_tickets_sold": total_tickets_sold,
@@ -2390,7 +2407,7 @@ class OperatorLoginPayload(BaseModel):
 
 @app.post("/api/operator/login")
 def login_operator_api(request: Request, payload: OperatorLoginPayload):
-    user_id = payload.loginId.strip().lower()
+    user_id = _normalize_operator_login_id(payload.loginId)
     password = payload.password
     if not user_id or not password:
         raise HTTPException(status_code=400, detail="Enter your Login ID and password.")
@@ -2406,17 +2423,10 @@ def login_operator_api(request: Request, payload: OperatorLoginPayload):
         )
 
     db = store.get_all()
-    phone_key = normalize_phone_key(user_id)
     matching_operators = [
         operator
         for operator in db.get("operators", [])
-        if operator.get("email", "").strip().lower() == user_id
-        or (
-            phone_key
-            and normalize_phone_key(
-                operator.get("compactPhone") or operator.get("phoneNumber") or ""
-            ) == phone_key
-        )
+        if _operator_login_id_matches(operator, user_id)
     ]
     operator = matching_operators[0] if len(matching_operators) == 1 else None
     failure_reason = _operator_login_failure_reason(
@@ -5254,7 +5264,7 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
         if clean_phone:
             operator["phoneNumber"] = normalize_ethio_phone(payload.phoneNumber or "")
             operator["compactPhone"] = clean_phone
-        operator["passwordHash"] = _hash_operator_password(payload.password)
+        operator["password_hash"] = _hash_operator_password(payload.password)
         operator["mustChangePassword"] = False
         operator["passwordResetAt"] = datetime.now(timezone.utc).isoformat()
         store.save_all(db)
@@ -5328,7 +5338,7 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
         "phoneNumber": phone_number,
         "compactPhone": compact_phone,
         "grantedBy": staff["email"],
-        "passwordHash": _hash_operator_password(payload.password),
+        "password_hash": _hash_operator_password(payload.password),
         "mustChangePassword": False,
     }
     db["operators"] = [o for o in db["operators"] if o["uid"] != record["uid"]]
@@ -5364,7 +5374,7 @@ def reset_operator_password(
     if phone_key:
         operator["phoneNumber"] = normalize_ethio_phone(phone_key)
         operator["compactPhone"] = phone_key
-    operator["passwordHash"] = _hash_operator_password(payload.newPassword)
+    operator["password_hash"] = _hash_operator_password(payload.newPassword)
     operator["mustChangePassword"] = False
     operator["passwordResetAt"] = datetime.now(timezone.utc).isoformat()
     store.save_all(db)

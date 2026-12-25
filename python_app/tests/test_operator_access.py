@@ -48,7 +48,7 @@ class OperatorAccessTests(unittest.TestCase):
                 "name": "Test Operator",
                 "phoneNumber": "+251 911 123 456",
                 "compactPhone": "+251911123456",
-                "passwordHash": main._hash_operator_password(password),
+                "password_hash": main._hash_operator_password(password),
             }
         )
 
@@ -63,7 +63,7 @@ class OperatorAccessTests(unittest.TestCase):
             json={"loginId": "operator@example.com", "password": password},
         )
         self.assertEqual(email_login.status_code, 200)
-        self.assertNotIn("passwordHash", email_login.json()["operator"])
+        self.assertNotIn("password_hash", email_login.json()["operator"])
 
         phone_login = self.client.post(
             "/api/operator/login",
@@ -109,7 +109,7 @@ class OperatorAccessTests(unittest.TestCase):
                 "uid": "op-test-03",
                 "email": "operator@example.com",
                 "name": "Test Operator",
-                "passwordHash": main._hash_operator_password(password),
+                "password_hash": main._hash_operator_password(password),
             }
         )
         for _ in range(main._OPERATOR_LOGIN_FAILURE_LIMIT):
@@ -132,7 +132,7 @@ class OperatorAccessTests(unittest.TestCase):
                 "uid": "op-test-04",
                 "email": "operator@example.com",
                 "name": "Test Operator",
-                "passwordHash": main._hash_operator_password(password),
+                "password_hash": main._hash_operator_password(password),
             }
         )
         for _ in range(main._OPERATOR_LOGIN_FAILURE_LIMIT - 1):
@@ -229,6 +229,11 @@ class OperatorAccessTests(unittest.TestCase):
 
                 reloaded_store = main.store.__class__(db_path)
                 with patch.object(main, "store", reloaded_store):
+                    admin_page = self.client.get("/admin")
+                    stored_hash = reloaded_store.get_all()["operators"][0]["password_hash"]
+                    self.assertEqual(admin_page.status_code, 200)
+                    self.assertIn('data-has-password="true"', admin_page.text)
+                    self.assertNotIn(stored_hash, admin_page.text)
                     login = self.client.post(
                         "/portal/login",
                         data={
@@ -242,6 +247,39 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertEqual(login.status_code, 303)
         self.assertTrue(login.headers["location"].startswith("/company?"))
 
+    def test_admin_session_secret_persists_in_configured_data_directory(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            data_dir = Path(temp_dir) / "persistent"
+            legacy_base_dir = Path(temp_dir) / "application"
+            with patch.object(main, "DATA_DIR", data_dir), patch.object(
+                main, "BASE_DIR", legacy_base_dir
+            ), patch.dict("os.environ", {"SESSION_SECRET": ""}):
+                first_secret = main._load_or_create_session_secret()
+                restarted_secret = main._load_or_create_session_secret()
+
+            self.assertEqual(first_secret, restarted_secret)
+            self.assertTrue((data_dir / ".session_secret").exists())
+
+    def test_existing_admin_session_secret_is_migrated_to_persistent_directory(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            data_dir = Path(temp_dir) / "persistent"
+            legacy_base_dir = Path(temp_dir) / "application"
+            legacy_secret = "a" * 64
+            legacy_secret_file = legacy_base_dir / "data" / ".session_secret"
+            legacy_secret_file.parent.mkdir(parents=True)
+            legacy_secret_file.write_text(legacy_secret, encoding="utf-8")
+
+            with patch.object(main, "DATA_DIR", data_dir), patch.object(
+                main, "BASE_DIR", legacy_base_dir
+            ), patch.dict("os.environ", {"SESSION_SECRET": ""}):
+                loaded_secret = main._load_or_create_session_secret()
+
+            self.assertEqual(loaded_secret, legacy_secret)
+            self.assertEqual(
+                (data_dir / ".session_secret").read_text(encoding="utf-8"),
+                legacy_secret,
+            )
+
     def test_legacy_password_hash_field_is_migrated_to_canonical_field(self):
         password = "legacy-field-operator-password"
         legacy_hash = main._hash_operator_password(password)
@@ -249,16 +287,16 @@ class OperatorAccessTests(unittest.TestCase):
             {
                 "uid": "op-legacy-field",
                 "email": "legacy@example.com",
-                "password_hash": legacy_hash,
+                "passwordHash": legacy_hash,
             }
         )
         with patch.object(main.store, "save_all") as save_all:
             main._migrate_operator_password_storage()
 
         operator = self.db["operators"][0]
-        self.assertEqual(operator["passwordHash"], legacy_hash)
-        self.assertNotIn("password_hash", operator)
-        self.assertTrue(main._verify_operator_password(password, operator["passwordHash"]))
+        self.assertEqual(operator["password_hash"], legacy_hash)
+        self.assertNotIn("passwordHash", operator)
+        self.assertTrue(main._verify_operator_password(password, operator["password_hash"]))
         save_all.assert_called_once_with(self.db)
 
     def test_admin_creates_and_resets_hashed_operator_credentials(self):
@@ -277,8 +315,8 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertEqual(created.status_code, 200)
         self.assertEqual(self.db["operators"][0]["email"], "new-operator@example.com")
         self.assertNotIn("password", created.json())
-        self.assertNotIn("passwordHash", created.json())
-        self.assertTrue(main._verify_operator_password(password, self.db["operators"][0]["passwordHash"]))
+        self.assertNotIn("password_hash", created.json())
+        self.assertTrue(main._verify_operator_password(password, self.db["operators"][0]["password_hash"]))
         with TestClient(main.app) as operator_client:
             portal_login = operator_client.post(
                 "/portal/login",
@@ -306,7 +344,7 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertTrue(
             main._verify_operator_password(
                 "replacement-operator-password",
-                self.db["operators"][0]["passwordHash"],
+                self.db["operators"][0]["password_hash"],
             )
         )
 
@@ -342,10 +380,10 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertTrue(
             main._verify_operator_password(
                 reset_password,
-                self.db["operators"][0]["passwordHash"],
+                self.db["operators"][0]["password_hash"],
             )
         )
-        self.assertNotIn("passwordHash", reset.json()["operator"])
+        self.assertNotIn("password_hash", reset.json()["operator"])
         with TestClient(main.app) as operator_client:
             reset_login = operator_client.post(
                 "/portal/login",
@@ -396,11 +434,11 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertTrue(
             main._verify_operator_password(
                 reset_password,
-                self.db["operators"][0]["passwordHash"],
+                self.db["operators"][0]["password_hash"],
             )
         )
-        self.assertNotEqual(self.db["operators"][0]["passwordHash"], reset_password)
-        self.assertNotIn("passwordHash", response.json()["operator"])
+        self.assertNotEqual(self.db["operators"][0]["password_hash"], reset_password)
+        self.assertNotIn("password_hash", response.json()["operator"])
 
     def test_resubmitting_existing_login_sets_missing_password_hash(self):
         self._authorize_admin()
@@ -426,7 +464,7 @@ class OperatorAccessTests(unittest.TestCase):
 
         self.assertEqual(updated.status_code, 200)
         self.assertEqual(len(self.db["operators"]), 1)
-        stored_hash = self.db["operators"][0]["passwordHash"]
+        stored_hash = self.db["operators"][0]["password_hash"]
         self.assertNotEqual(stored_hash, new_password)
         self.assertTrue(main._verify_operator_password(new_password, stored_hash))
         portal_login = self.client.post(
@@ -460,9 +498,9 @@ class OperatorAccessTests(unittest.TestCase):
 
         migrated = legacy_db["operators"][0]
         self.assertNotIn("password", migrated)
-        self.assertNotEqual(migrated.get("passwordHash"), legacy_password)
+        self.assertNotEqual(migrated.get("password_hash"), legacy_password)
         self.assertTrue(
-            main._verify_operator_password(legacy_password, migrated["passwordHash"])
+            main._verify_operator_password(legacy_password, migrated["password_hash"])
         )
         save_all.assert_called_once_with(legacy_db)
 

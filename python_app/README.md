@@ -4,7 +4,7 @@ This directory contains the complete Python conversion of **Yoni Car Ekub**, bui
 
 ## Render persistence
 
-The JSON store is local to the service instance unless `YONI_DATA_DIR` points to a mounted persistent disk. On Render, attach a persistent disk mounted at `/var/data`, set `YONI_DATA_DIR=/var/data`, and run a single service instance. On first startup, the existing `data/db.json` is copied to the mounted path if no database exists there yet. Without the disk configuration, operator password changes and other JSON data can be lost on redeploy; separate service instances do not share local files.
+The JSON store is local to the service instance unless `YONI_DATA_DIR` points to a mounted persistent disk. On Render, attach a persistent disk mounted at `/var/data`, set `YONI_DATA_DIR=/var/data`, and run a single service instance. On first startup, the existing `data/db.json` is copied to the mounted path if no database exists there yet. The Admin session secret is also stored in that directory when `SESSION_SECRET` is unset, so the Admin cookie remains valid across restarts. Without the disk configuration, operator password changes and other JSON data can be lost on redeploy; separate service instances do not share local files.
 
 ## Project Structure
 
