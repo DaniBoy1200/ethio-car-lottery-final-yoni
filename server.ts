@@ -4144,14 +4144,22 @@ async function startServer() {
       const loginId = String(body.loginId || body.email || body.phoneNumber || '');
       const password = typeof body.password === 'string' ? body.password : '';
       const normalizedLoginId = normalizeOperatorLoginId(loginId);
+      const debugLoginFailures = process.env.OPERATOR_LOGIN_DEBUG_ERRORS === 'true';
+      const failureDetail = (reason: string) =>
+        debugLoginFailures
+          ? `Invalid Login ID or password (${reason})`
+          : 'Invalid Login ID or password. Contact the platform admin if you need access.';
       const rateLimitKey = operatorLoginRateLimitKey(req, normalizedLoginId.value);
       const lockRemainingMs = getOperatorLoginLockRemaining(rateLimitKey);
       if (lockRemainingMs > 0) {
-        console.warn('[operator login] locked out (rate limit)');
+        const reason = 'rate limited';
+        console.log('[operator-login]', reason, { loginId: normalizedLoginId });
         res.setHeader('Retry-After', String(Math.ceil(lockRemainingMs / 1000)));
         res.status(429).json({
           code: 'OPERATOR_LOGIN_RATE_LIMITED',
-          detail: 'Too many failed sign-in attempts. Try again after 10 minutes.',
+          detail: debugLoginFailures
+            ? failureDetail(reason)
+            : 'Too many failed sign-in attempts. Try again after 10 minutes.',
         });
         return;
       }
@@ -4170,41 +4178,45 @@ async function startServer() {
       });
 
       if (!op) {
-        console.warn('[operator login] operator not found');
+        const reason = 'operator not found';
+        console.log('[operator-login]', reason, { loginId: normalizedLoginId });
         recordOperatorLoginFailure(rateLimitKey);
         res.status(401).json({
           code: 'INVALID_CREDENTIALS',
-          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
+          detail: failureDetail(reason),
         });
         return;
       }
 
       if (op.status !== 'approved') {
-        console.warn('[operator login] account revoked');
+        const reason = 'account revoked';
+        console.log('[operator-login]', reason, { loginId: normalizedLoginId });
         recordOperatorLoginFailure(rateLimitKey);
         res.status(401).json({
           code: 'INVALID_CREDENTIALS',
-          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
+          detail: failureDetail(reason),
         });
         return;
       }
 
       if (!op.passwordHash) {
-        console.warn('[operator login] no password set');
+        const reason = 'no password set';
+        console.log('[operator-login]', reason, { loginId: normalizedLoginId });
         recordOperatorLoginFailure(rateLimitKey);
         res.status(401).json({
           code: 'INVALID_CREDENTIALS',
-          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
+          detail: failureDetail(reason),
         });
         return;
       }
 
       if (!verifyOperatorPassword(password, op.passwordHash)) {
-        console.warn('[operator login] password mismatch');
+        const reason = 'password mismatch';
+        console.log('[operator-login]', reason, { loginId: normalizedLoginId });
         recordOperatorLoginFailure(rateLimitKey);
         res.status(401).json({
           code: 'INVALID_CREDENTIALS',
-          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
+          detail: failureDetail(reason),
         });
         return;
       }
