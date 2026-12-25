@@ -1680,26 +1680,39 @@
     document.getElementById('operator-credentials-once').classList.remove('hidden');
   }
 
+  function markOperatorPasswordSet(uid) {
+    document.querySelectorAll('[data-reset-operator]').forEach(function (btn) {
+      if (btn.getAttribute('data-reset-operator') === uid) {
+        btn.setAttribute('data-has-password', 'true');
+        btn.textContent = 'Reset password';
+      }
+    });
+  }
+
+  function makeStrongOperatorPassword() {
+    var alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-';
+    var required = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!@#$%_-'];
+    var bytes = new Uint8Array(20);
+    crypto.getRandomValues(bytes);
+    var generated = required.map(function (set, index) {
+      return set[bytes[index] % set.length];
+    });
+    for (var i = required.length; i < bytes.length; i += 1) {
+      generated.push(alphabet[bytes[i] % alphabet.length]);
+    }
+    for (var j = generated.length - 1; j > 0; j -= 1) {
+      var swapIndex = crypto.getRandomValues(new Uint8Array(1))[0] % (j + 1);
+      var swap = generated[j];
+      generated[j] = generated[swapIndex];
+      generated[swapIndex] = swap;
+    }
+    return generated.join('');
+  }
+
   var generateOperatorPassword = document.querySelector('[data-generate-operator-password]');
   if (generateOperatorPassword) {
     generateOperatorPassword.addEventListener('click', function () {
-      var alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-';
-      var required = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!@#$%_-'];
-      var bytes = new Uint8Array(20);
-      crypto.getRandomValues(bytes);
-      var generated = required.map(function (set, index) {
-        return set[bytes[index] % set.length];
-      });
-      for (var i = required.length; i < bytes.length; i += 1) {
-        generated.push(alphabet[bytes[i] % alphabet.length]);
-      }
-      for (var j = generated.length - 1; j > 0; j -= 1) {
-        var swapIndex = crypto.getRandomValues(new Uint8Array(1))[0] % (j + 1);
-        var swap = generated[j];
-        generated[j] = generated[swapIndex];
-        generated[swapIndex] = swap;
-      }
-      document.getElementById('op-password').value = generated.join('');
+      document.getElementById('op-password').value = makeStrongOperatorPassword();
     });
   }
   var toggleOperatorPassword = document.querySelector('[data-toggle-operator-password]');
@@ -1725,6 +1738,7 @@
           password: password,
         });
         showOperatorCredentials(res.loginId || res.email, res.phoneNumber, password);
+        markOperatorPasswordSet(res.uid);
         addOpForm.reset();
         document.getElementById('op-password').type = 'password';
         toggleOperatorPassword.textContent = 'Show';
@@ -1751,27 +1765,85 @@
       }
     });
   }
+  var operatorResetTarget = null;
+  var resetOperatorForm = document.getElementById('operator-reset-password-form');
+  var resetOperatorPasswordInput = document.getElementById('operator-reset-password');
+  var resetOperatorPasswordToggle = document.getElementById('toggle-reset-operator-password');
+  var resetOperatorTitle = document.getElementById('operator-reset-password-title');
+  var resetOperatorLoginId = document.getElementById('operator-reset-password-login-id');
+  var generateResetOperatorPassword = document.querySelector('[data-generate-reset-operator-password]');
+
+  if (resetOperatorPasswordToggle && resetOperatorPasswordInput) {
+    resetOperatorPasswordToggle.addEventListener('click', function () {
+      var shouldShow = resetOperatorPasswordInput.type === 'password';
+      resetOperatorPasswordInput.type = shouldShow ? 'text' : 'password';
+      resetOperatorPasswordToggle.textContent = shouldShow ? 'Hide' : 'Show';
+    });
+  }
+  if (generateResetOperatorPassword && resetOperatorPasswordInput) {
+    generateResetOperatorPassword.addEventListener('click', function () {
+      resetOperatorPasswordInput.value = makeStrongOperatorPassword();
+      resetOperatorPasswordInput.type = 'text';
+      if (resetOperatorPasswordToggle) resetOperatorPasswordToggle.textContent = 'Hide';
+    });
+  }
+
   document.querySelectorAll('[data-reset-operator]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
-      var uid = btn.getAttribute('data-reset-operator');
       var hasPassword = btn.getAttribute('data-has-password') === 'true';
-      var confirmMessage = hasPassword
-        ? 'Reset this operator password? The existing password will stop working.'
-        : 'Set a password for this operator?';
-      if (!window.confirm(confirmMessage)) return;
-      try {
-        var res = await apiRequest('/api/operators/' + encodeURIComponent(uid) + '/reset-password', 'POST', {});
-        showOperatorCredentials(res.loginId, btn.getAttribute('data-operator-phone'), res.temporaryPassword);
-        showBanner(
-          hasPassword
-            ? 'Password reset. Copy the new login details before leaving this page.'
-            : 'Password set. Copy the new login details before leaving this page.'
-        );
-      } catch (err) {
-        showBanner(err.message);
+      operatorResetTarget = {
+        uid: btn.getAttribute('data-reset-operator'),
+        loginId: btn.getAttribute('data-operator-email') || btn.getAttribute('data-operator-phone') || '',
+        phoneNumber: btn.getAttribute('data-operator-phone') || '',
+      };
+      if (resetOperatorForm) resetOperatorForm.reset();
+      if (resetOperatorPasswordInput) resetOperatorPasswordInput.type = 'password';
+      if (resetOperatorPasswordToggle) resetOperatorPasswordToggle.textContent = 'Show';
+      if (resetOperatorTitle) {
+        resetOperatorTitle.textContent = hasPassword
+          ? 'Reset Operator Password'
+          : 'Set Operator Password';
       }
+      if (resetOperatorLoginId) {
+        resetOperatorLoginId.textContent = operatorResetTarget.loginId;
+      }
+      openModal('operator-reset-password-modal');
     });
   });
+  if (resetOperatorForm && resetOperatorPasswordInput) {
+    resetOperatorForm.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (!operatorResetTarget) return;
+      var newPassword = resetOperatorPasswordInput.value;
+      if (newPassword.length < 8) {
+        showBanner('Password must be at least 8 characters long.');
+        return;
+      }
+      var submitButton = resetOperatorForm.querySelector('button[type="submit"]');
+      if (submitButton) submitButton.disabled = true;
+      try {
+        var res = await apiRequest(
+          '/api/operators/' + encodeURIComponent(operatorResetTarget.uid) + '/reset-password',
+          'POST',
+          { newPassword: newPassword }
+        );
+        showOperatorCredentials(
+          res.loginId || operatorResetTarget.loginId,
+          operatorResetTarget.phoneNumber,
+          newPassword
+        );
+        markOperatorPasswordSet(operatorResetTarget.uid);
+        closeModal('operator-reset-password-modal');
+        showBanner('Password saved. Copy the new login details before leaving this page.');
+        resetOperatorForm.reset();
+        operatorResetTarget = null;
+      } catch (err) {
+        showBanner(err.message);
+      } finally {
+        if (submitButton) submitButton.disabled = false;
+      }
+    });
+  }
   document.querySelectorAll('[data-revoke-operator]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
       var uid = btn.getAttribute('data-revoke-operator');

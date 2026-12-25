@@ -237,9 +237,12 @@ class OperatorAccessTests(unittest.TestCase):
                 follow_redirects=False,
             )
         self.assertEqual(updated_login.status_code, 303)
-        reset = self.client.post("/api/operators/op-test-02/reset-password")
+        reset_password = "new-reset-operator-password"
+        reset = self.client.post(
+            "/api/operators/op-test-02/reset-password",
+            json={"newPassword": reset_password},
+        )
         self.assertEqual(reset.status_code, 200)
-        reset_password = reset.json()["temporaryPassword"]
         self.assertTrue(
             main._verify_operator_password(
                 reset_password,
@@ -259,6 +262,49 @@ class OperatorAccessTests(unittest.TestCase):
             )
         self.assertEqual(reset_login.status_code, 303)
         self.assertTrue(reset_login.headers["location"].startswith("/company?"))
+
+    def test_operator_admin_routes_accept_verified_admin_bearer(self):
+        self.db["operators"].append(
+            {
+                "uid": "op-bole-01",
+                "email": "operator@yonicarekub.com",
+                "name": "Bole Showroom Operator",
+            }
+        )
+        new_password = "strong-bole-password"
+        reset_password = "replacement-bole-password"
+        headers = {"Authorization": "Bearer verified-test-token"}
+        with TestClient(main.app) as bearer_client, patch.object(
+            main,
+            "_verify_firebase_id_token",
+            return_value={"email": main.PRIMARY_ADMIN_EMAIL, "uid": "admin-uid"},
+        ):
+            updated = bearer_client.post(
+                "/api/operators",
+                headers=headers,
+                json={
+                    "uid": "op-bole-01",
+                    "email": "operator@yonicarekub.com",
+                    "label": "Bole Showroom Operator",
+                    "password": new_password,
+                },
+            )
+            response = bearer_client.post(
+                "/api/operators/op-bole-01/reset-password",
+                headers=headers,
+                json={"newPassword": reset_password},
+            )
+
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            main._verify_operator_password(
+                reset_password,
+                self.db["operators"][0]["passwordHash"],
+            )
+        )
+        self.assertNotEqual(self.db["operators"][0]["passwordHash"], reset_password)
+        self.assertNotIn("passwordHash", response.json()["operator"])
 
     def test_resubmitting_existing_login_sets_missing_password_hash(self):
         self._authorize_admin()

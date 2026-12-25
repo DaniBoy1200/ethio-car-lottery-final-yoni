@@ -1415,6 +1415,29 @@
   </div>
 </div>
 
+<div id="operator-reset-password-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="operator-reset-password-title">
+  <div class="w-full max-w-md rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] shadow-2xl">
+    <div class="border-b border-slate-200 dark:border-zinc-800 px-5 py-4">
+      <h2 id="operator-reset-password-title" class="font-display text-base font-bold text-slate-900 dark:text-white">Set / Reset Operator Password</h2>
+      <p id="operator-reset-password-login-id" class="mt-1 text-xs text-slate-500 dark:text-zinc-400"></p>
+    </div>
+    <form id="operator-reset-password-form" class="space-y-4 p-5">
+      <div>
+        <label for="operator-reset-password" class="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-zinc-300">New password (minimum 8 characters)</label>
+        <div class="flex gap-2">
+          <input id="operator-reset-password" type="password" minlength="8" maxlength="256" autocomplete="new-password" required class="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white" />
+          <button type="button" id="toggle-reset-operator-password" class="rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs font-medium">Show</button>
+        </div>
+        <button type="button" data-generate-reset-operator-password class="mt-2 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">Generate strong password</button>
+      </div>
+      <div class="flex items-center justify-end gap-2 border-t border-slate-200 dark:border-zinc-800 pt-3">
+        <button type="button" data-close-modal="operator-reset-password-modal" class="rounded-lg border border-slate-200 dark:border-zinc-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-zinc-300">Cancel</button>
+        <button type="submit" class="rounded-lg bg-amber-600 hover:bg-amber-500 px-4 py-2 text-xs font-semibold text-white">Save password</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <script id="portal-boot-data" type="application/json">
 {{ {
   "lang": lang,
@@ -1438,5 +1461,5 @@
 {% block scripts %}
 <script type="module" src="/static/js/ball_machine_3d.js"></script>
 <script src="/static/js/live_draw.js"></script>
-<script src="/static/js/portal.js?v=2"></script>
+<script src="/static/js/portal.js?v=3"></script>
 {% endblock %}

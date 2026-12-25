@@ -13,6 +13,7 @@ import secrets
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -91,6 +92,34 @@ BASE_DIR = Path(__file__).resolve().parent
 SESSION_COOKIE_NAME = "ethio_portal_session"
 CUSTOMER_SESSION_COOKIE = "yoni_customer_session"
 CUSTOMER_SESSION_TTL_SEC = 7 * 24 * 60 * 60
+
+
+def _load_firebase_client_config() -> dict[str, Any]:
+    config_path = BASE_DIR.parent / "firebase-applet-config.json"
+    try:
+        with config_path.open("r", encoding="utf-8") as config_file:
+            config = json.load(config_file)
+    except FileNotFoundError:
+        config = {}
+    except OSError as error:
+        logging.warning("Firebase client configuration could not be read (%s).", type(error).__name__)
+        config = {}
+    except json.JSONDecodeError:
+        logging.error("Firebase client configuration is not valid JSON.")
+        config = {}
+    return config if isinstance(config, dict) else {}
+
+
+_FIREBASE_CLIENT_CONFIG = _load_firebase_client_config()
+FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "").strip() or str(
+    _FIREBASE_CLIENT_CONFIG.get("projectId") or ""
+).strip()
+FIREBASE_API_KEY = os.getenv("FIREBASE_API_KEY", "").strip() or str(
+    _FIREBASE_CLIENT_CONFIG.get("apiKey") or ""
+).strip()
+FIREBASE_DATABASE_ID = os.getenv("FIREBASE_DATABASE_ID", "").strip() or str(
+    _FIREBASE_CLIENT_CONFIG.get("firestoreDatabaseId") or "(default)"
+).strip()
 
 
 def _load_or_create_session_secret() -> str:
@@ -553,6 +582,94 @@ def _current_staff_user(request: Request, db: dict[str, Any]) -> dict[str, Any] 
     return {
         "email": email,
         "is_admin": is_admin,
+        "is_company": is_company,
+    }
+
+
+def _verify_firebase_id_token(token: str) -> dict[str, str] | None:
+    if not FIREBASE_API_KEY or not FIREBASE_PROJECT_ID:
+        logging.error("Firebase admin authentication is not configured.")
+        return None
+    endpoint = (
+        "https://identitytoolkit.googleapis.com/v1/accounts:lookup?"
+        + urllib.parse.urlencode({"key": FIREBASE_API_KEY})
+    )
+    request = urllib.request.Request(
+        endpoint,
+        data=json.dumps({"idToken": token}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        logging.warning("Firebase admin token verification rejected (HTTP %s).", error.code)
+        return None
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
+        logging.error(
+            "Firebase admin token verification failed (%s).",
+            type(error).__name__,
+        )
+        return None
+
+    users = result.get("users") if isinstance(result, dict) else None
+    if not isinstance(users, list) or not users or not isinstance(users[0], dict):
+        return None
+    user = users[0]
+    email = str(user.get("email") or "").strip().lower()
+    uid = str(user.get("localId") or "").strip()
+    if not email or not uid or user.get("emailVerified") is not True:
+        return None
+    return {"email": email, "uid": uid}
+
+
+def _firebase_admin_document_exists(uid: str, token: str) -> bool:
+    if not FIREBASE_PROJECT_ID or not uid:
+        return False
+    document_url = (
+        "https://firestore.googleapis.com/v1/projects/"
+        f"{urllib.parse.quote(FIREBASE_PROJECT_ID, safe='')}/databases/"
+        f"{urllib.parse.quote(FIREBASE_DATABASE_ID, safe='')}/documents/admins/"
+        f"{urllib.parse.quote(uid, safe='')}"
+    )
+    request = urllib.request.Request(
+        document_url,
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=8):
+            return True
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            logging.warning("Firebase admin-role lookup failed (HTTP %s).", error.code)
+        return False
+    except (urllib.error.URLError, TimeoutError) as error:
+        logging.error("Firebase admin-role lookup failed (%s).", type(error).__name__)
+        return False
+
+
+def _current_admin_user(request: Request, db: dict[str, Any]) -> dict[str, Any] | None:
+    staff = _current_staff_user(request, db)
+    if staff and staff["is_admin"]:
+        return staff
+
+    auth_header = str(request.headers.get("authorization") or "").strip()
+    bearer_match = re.fullmatch(r"Bearer\s+(.+)", auth_header, flags=re.IGNORECASE)
+    if not bearer_match:
+        return None
+    token = bearer_match.group(1).strip()
+    identity = _verify_firebase_id_token(token)
+    if not identity:
+        return None
+    email = identity["email"]
+    is_admin, is_company = _get_user_roles(email, db)
+    if not is_admin and not _firebase_admin_document_exists(identity["uid"], token):
+        return None
+    return {
+        "email": email,
+        "uid": identity["uid"],
+        "is_admin": True,
         "is_company": is_company,
     }
 
@@ -2498,6 +2615,10 @@ class StaffGrantPayload(BaseModel):
 
 class OperatorGrantPayload(StaffGrantPayload):
     password: str = Field(..., min_length=8, max_length=256)
+
+
+class OperatorPasswordResetPayload(BaseModel):
+    newPassword: str = Field(..., min_length=8, max_length=256)
 
 
 class CustomerRegisterPayload(BaseModel):
@@ -5055,7 +5176,7 @@ def update_inquiry_status(inquiry_id: str, request: Request, payload: InquirySta
 @app.post("/api/operators")
 def add_operator(request: Request, payload: OperatorGrantPayload):
     db = store.get_all()
-    staff = _current_staff_user(request, db)
+    staff = _current_admin_user(request, db)
     if not staff or not staff["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin access required.")
     clean_email = payload.email.strip().lower()
@@ -5177,9 +5298,13 @@ def add_operator(request: Request, payload: OperatorGrantPayload):
 
 
 @app.post("/api/operators/{uid}/reset-password")
-def reset_operator_password(uid: str, request: Request):
+def reset_operator_password(
+    uid: str,
+    request: Request,
+    payload: OperatorPasswordResetPayload,
+):
     db = store.get_all()
-    staff = _current_staff_user(request, db)
+    staff = _current_admin_user(request, db)
     if not staff or not staff["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin access required.")
 
@@ -5190,8 +5315,7 @@ def reset_operator_password(uid: str, request: Request):
     if not operator:
         raise HTTPException(status_code=404, detail="Operator not found.")
 
-    temporary_password = secrets.token_urlsafe(18)
-    operator["passwordHash"] = _hash_operator_password(temporary_password)
+    operator["passwordHash"] = _hash_operator_password(payload.newPassword)
     operator["mustChangePassword"] = False
     operator["passwordResetAt"] = datetime.now(timezone.utc).isoformat()
     store.save_all(db)
@@ -5199,7 +5323,6 @@ def reset_operator_password(uid: str, request: Request):
     return {
         "operator": _safe_operator_record(operator),
         "loginId": operator.get("email", ""),
-        "temporaryPassword": temporary_password,
     }
 
 
