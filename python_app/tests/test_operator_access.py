@@ -66,6 +66,20 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertIn('data-company-lottery-row="leopard-8-5000"', portal.text)
         self.assertIn("BYD LEOPARD 8", portal.text)
         self.assertIn('id="company-lottery-search"', portal.text)
+        self.assertEqual(
+            portal.text.count('data-company-lottery-row="leopard-8-5000"'),
+            2,
+        )
+        self.assertIn('class="space-y-3 md:hidden"', portal.text)
+        self.assertIn(
+            'class="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-[#11151B] md:block"',
+            portal.text,
+        )
+        self.assertIn('data-edit-lottery="leopard-8-5000"', portal.text)
+        self.assertIn('data-clone-lottery="leopard-8-5000"', portal.text)
+        self.assertIn('data-toggle-lottery="leopard-8-5000"', portal.text)
+        self.assertIn('class="flex w-full flex-col gap-2 md:w-auto md:flex-row"', portal.text)
+        self.assertIn('id="open-offline-booking-btn"', portal.text)
 
         lottery_id = "leopard-8-5000"
         update = self.client.put(
