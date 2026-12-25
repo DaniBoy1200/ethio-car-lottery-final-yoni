@@ -355,7 +355,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     </header>
     <div className="app-mobile-actions lg:hidden" aria-label="Quick actions">
       <a
-        href="tel:+251911204800"
+        href="tel:+251922615052"
         className="inline-flex items-center justify-center rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-3 py-2 text-center text-xs font-bold text-emerald-300"
       >
         Call Agent / ይደውሉልን

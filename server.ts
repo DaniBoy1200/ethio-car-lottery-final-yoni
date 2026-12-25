@@ -60,9 +60,9 @@ const ETHIO_SMS_API_KEY = (process.env.ETHIO_SMS_API_KEY || '').trim();
 const ETHIO_SMS_SENDER_ID = (process.env.ETHIO_SMS_SENDER_ID || 'YoniCarEkub').trim();
 
 // Receiving payment account details displayed in Step 2 (Manual Transfer + Receipt Upload)
-const TELEBIRR_MERCHANT_PHONE = (process.env.TELEBIRR_MERCHANT_PHONE || '+251 911 204 800').trim();
+const TELEBIRR_MERCHANT_PHONE = (process.env.TELEBIRR_MERCHANT_PHONE || '+251 92 261 5052').trim();
 const TELEBIRR_RECIPIENT_NAME = (process.env.TELEBIRR_RECIPIENT_NAME || 'Yoni Car Ekub PLC').trim();
-const CBE_ACCOUNT_NUMBER = (process.env.CBE_ACCOUNT_NUMBER || '1000482910457').trim();
+const CBE_ACCOUNT_NUMBER = (process.env.CBE_ACCOUNT_NUMBER || '1000697687778').trim();
 const CBE_RECIPIENT_NAME = (process.env.CBE_RECIPIENT_NAME || 'Yoni Car Ekub PLC').trim();
 
 // SMTP Email Configuration for Operator Credential Delivery

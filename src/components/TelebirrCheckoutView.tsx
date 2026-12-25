@@ -29,6 +29,17 @@ interface TelebirrCheckoutViewProps {
   onReturnDashboard: () => void;
 }
 
+interface TelebirrConfig {
+  sandboxMode?: boolean;
+  receivingAccounts?: {
+    telebirr?: {
+      phone?: string;
+    };
+  };
+}
+
+const DEFAULT_TELEBIRR_ACCOUNT_PHONE = '+251 92 261 5052';
+
 export const TelebirrCheckoutView: React.FC<TelebirrCheckoutViewProps> = ({
   orderId,
   lang,
@@ -40,6 +51,7 @@ export const TelebirrCheckoutView: React.FC<TelebirrCheckoutViewProps> = ({
   const [order, setOrder] = useState<PurchasedTicketRecord | null>(initialOrder ?? null);
   const [smsReceipt, setSmsReceipt] = useState<SmsReceiptRecord | null>(null);
   const [sandboxMode, setSandboxMode] = useState<boolean>(true);
+  const [receivingPhone, setReceivingPhone] = useState(DEFAULT_TELEBIRR_ACCOUNT_PHONE);
   const [loadingOrder, setLoadingOrder] = useState<boolean>(!initialOrder);
   const [pinInput, setPinInput] = useState('123456');
   const [submitting, setSubmitting] = useState(false);
@@ -60,14 +72,19 @@ export const TelebirrCheckoutView: React.FC<TelebirrCheckoutViewProps> = ({
         }>;
       }),
       fetch('/api/telebirr/config')
-        .then((r) => (r.ok ? r.json() : { sandboxMode: true }))
-        .catch(() => ({ sandboxMode: true })),
+        .then((r) =>
+          r.ok ? (r.json() as Promise<TelebirrConfig>) : { sandboxMode: true }
+        )
+        .catch((): TelebirrConfig => ({ sandboxMode: true })),
     ])
       .then(([orderData, cfg]) => {
         if (!active) return;
         setOrder(orderData.order);
         setSmsReceipt(orderData.smsReceipt);
         setSandboxMode(Boolean(cfg.sandboxMode ?? true));
+        setReceivingPhone(
+          cfg.receivingAccounts?.telebirr?.phone || DEFAULT_TELEBIRR_ACCOUNT_PHONE
+        );
         setLoadingOrder(false);
       })
       .catch((err) => {
@@ -341,6 +358,12 @@ export const TelebirrCheckoutView: React.FC<TelebirrCheckoutViewProps> = ({
                       </h1>
                       <p className="text-xs text-zinc-400 mt-0.5">
                         {fullT.checkout.pendingNotice}
+                      </p>
+                      <p className="mt-2 rounded-lg border border-zinc-800 bg-[#090B0E] px-3 py-2 text-xs text-zinc-300">
+                        {t.recipientAccountLabel}:{' '}
+                        <span className="font-mono-tabular font-semibold text-white">
+                          {receivingPhone}
+                        </span>
                       </p>
                     </div>
                   </div>

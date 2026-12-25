@@ -925,8 +925,8 @@
     transactionRef: '',
     agentCode: initialAgentCode,
     receivingAccounts: boot.receivingAccounts || {
-      telebirr: { phone: '+251 911 204 800', recipientName: 'Yoni Car Ekub PLC' },
-      cbe: { accountNumber: '1000482910457', recipientName: 'Yoni Car Ekub PLC' },
+      telebirr: { phone: '+251 92 261 5052', recipientName: 'Yoni Car Ekub PLC' },
+      cbe: { accountNumber: '1000697687778', recipientName: 'Yoni Car Ekub PLC' },
     },
   };
 

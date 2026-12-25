@@ -176,9 +176,9 @@ ETHIO_SMS_API_KEY = os.getenv("ETHIO_SMS_API_KEY", "").strip()
 ETHIO_SMS_SENDER_ID = os.getenv("ETHIO_SMS_SENDER_ID", "YoniCarEkub").strip()
 
 # Receiving payment account details displayed in Step 2 (Manual Transfer + Receipt Upload)
-TELEBIRR_MERCHANT_PHONE = os.getenv("TELEBIRR_MERCHANT_PHONE", "+251 911 204 800").strip()
+TELEBIRR_MERCHANT_PHONE = os.getenv("TELEBIRR_MERCHANT_PHONE", "+251 92 261 5052").strip()
 TELEBIRR_RECIPIENT_NAME = os.getenv("TELEBIRR_RECIPIENT_NAME", "Yoni Car Ekub PLC").strip()
-CBE_ACCOUNT_NUMBER = os.getenv("CBE_ACCOUNT_NUMBER", "1000482910457").strip()
+CBE_ACCOUNT_NUMBER = os.getenv("CBE_ACCOUNT_NUMBER", "1000697687778").strip()
 CBE_RECIPIENT_NAME = os.getenv("CBE_RECIPIENT_NAME", "Yoni Car Ekub PLC").strip()
 
 RECEIPTS_DIR = (BASE_DIR / "uploads" / "receipts").resolve()
