@@ -1667,21 +1667,103 @@
 
   // Add / Revoke Company Operators
   var addOpForm = document.getElementById('add-operator-form');
+  var operatorCredentials = null;
+  function showOperatorCredentials(loginId, phoneNumber, password) {
+    operatorCredentials = {
+      loginId: loginId || '',
+      phoneNumber: phoneNumber || '',
+      password: password || '',
+    };
+    document.getElementById('op-created-login').textContent = operatorCredentials.loginId;
+    document.getElementById('op-created-phone').textContent = operatorCredentials.phoneNumber || 'Not set';
+    document.getElementById('op-created-password').textContent = operatorCredentials.password;
+    document.getElementById('operator-credentials-once').classList.remove('hidden');
+  }
+
+  var generateOperatorPassword = document.querySelector('[data-generate-operator-password]');
+  if (generateOperatorPassword) {
+    generateOperatorPassword.addEventListener('click', function () {
+      var alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%_-';
+      var required = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnopqrstuvwxyz', '23456789', '!@#$%_-'];
+      var bytes = new Uint8Array(20);
+      crypto.getRandomValues(bytes);
+      var generated = required.map(function (set, index) {
+        return set[bytes[index] % set.length];
+      });
+      for (var i = required.length; i < bytes.length; i += 1) {
+        generated.push(alphabet[bytes[i] % alphabet.length]);
+      }
+      for (var j = generated.length - 1; j > 0; j -= 1) {
+        var swapIndex = crypto.getRandomValues(new Uint8Array(1))[0] % (j + 1);
+        var swap = generated[j];
+        generated[j] = generated[swapIndex];
+        generated[swapIndex] = swap;
+      }
+      document.getElementById('op-password').value = generated.join('');
+    });
+  }
+  var toggleOperatorPassword = document.querySelector('[data-toggle-operator-password]');
+  if (toggleOperatorPassword) {
+    toggleOperatorPassword.addEventListener('click', function () {
+      var passwordInput = document.getElementById('op-password');
+      var shouldShow = passwordInput.type === 'password';
+      passwordInput.type = shouldShow ? 'text' : 'password';
+      toggleOperatorPassword.textContent = shouldShow ? 'Hide' : 'Show';
+    });
+  }
+
   if (addOpForm) {
     addOpForm.addEventListener('submit', async function (e) {
       e.preventDefault();
+      var password = document.getElementById('op-password').value;
       try {
         var res = await apiRequest('/api/operators', 'POST', {
           uid: document.getElementById('op-uid').value.trim(),
           email: document.getElementById('op-email').value.trim(),
           label: document.getElementById('op-label').value.trim(),
+          phoneNumber: document.getElementById('op-phone').value.trim(),
+          password: password,
         });
-        reloadWithFlash('Authorized Company Operator ' + res.email + '.');
+        showOperatorCredentials(res.loginId || res.email, res.phoneNumber, password);
+        addOpForm.reset();
+        document.getElementById('op-password').type = 'password';
+        toggleOperatorPassword.textContent = 'Show';
+        showBanner('Authorized Company Operator ' + res.email + '. Copy the credentials before leaving this page.');
       } catch (err) {
         showBanner(err.message);
       }
     });
   }
+  var copyOperatorDetails = document.querySelector('[data-copy-operator-details]');
+  if (copyOperatorDetails) {
+    copyOperatorDetails.addEventListener('click', async function () {
+      if (!operatorCredentials) return;
+      var details = [
+        'Operator Portal Login ID: ' + operatorCredentials.loginId,
+        'Phone: ' + (operatorCredentials.phoneNumber || 'Not set'),
+        'Password: ' + operatorCredentials.password,
+      ].join('\n');
+      try {
+        await navigator.clipboard.writeText(details);
+        showBanner('Login details copied.');
+      } catch (err) {
+        showBanner('Unable to copy login details. Select and copy the credentials above.');
+      }
+    });
+  }
+  document.querySelectorAll('[data-reset-operator]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var uid = btn.getAttribute('data-reset-operator');
+      if (!window.confirm('Reset this operator password? The existing password will stop working.')) return;
+      try {
+        var res = await apiRequest('/api/operators/' + encodeURIComponent(uid) + '/reset-password', 'POST', {});
+        showOperatorCredentials(res.loginId, btn.getAttribute('data-operator-phone'), res.temporaryPassword);
+        showBanner('Password reset. Copy the new login details before leaving this page.');
+      } catch (err) {
+        showBanner(err.message);
+      }
+    });
+  });
   document.querySelectorAll('[data-revoke-operator]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
       var uid = btn.getAttribute('data-revoke-operator');

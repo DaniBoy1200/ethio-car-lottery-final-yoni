@@ -3881,102 +3881,8 @@ async function startServer() {
   });
 
   // =========================================================================
-  // Company Operator Registration, Password Auth & Super Admin Approval Queue
+  // Legacy operator credential authentication and admin management
   // =========================================================================
-
-  app.post('/api/operator/register', async (req: Request, res: Response) => {
-    if (!verifySameOriginAjax(req)) {
-      res.status(403).json({ detail: 'Invalid request origin or missing AJAX header.' });
-      return;
-    }
-    await withTxLock(async () => {
-      const body = (req.body || {}) as Record<string, unknown>;
-      const companyName = String(body.companyName || '').trim().slice(0, 120);
-      const fullName = String(body.fullName || body.operatorName || '').trim().slice(0, 120);
-      const email = String(body.email || '').trim().toLowerCase().slice(0, 160);
-      const rawPhone = String(body.phoneNumber || '').trim();
-      const permitNumber = String(body.permitNumber || '').trim().slice(0, 120);
-
-      if (companyName.length < 2) {
-        res.status(400).json({ detail: 'Company / Ekub Name is required (at least 2 characters).' });
-        return;
-      }
-      if (fullName.length < 2) {
-        res.status(400).json({ detail: 'Operator Full Name is required (at least 2 characters).' });
-        return;
-      }
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        res.status(400).json({ detail: 'Enter a valid Email Address.' });
-        return;
-      }
-      const cleanPhone = normalizeEthioPhone(rawPhone);
-      const compactPhone = cleanPhone.replace(/\s+/g, '');
-      if (!/^\+251[79]\d{8}$/.test(compactPhone)) {
-        res.status(400).json({ detail: 'Enter a valid Ethiopian mobile number (+251 9XX XXX XXX).' });
-        return;
-      }
-
-      const state = ensureStore();
-      if (!Array.isArray(state.operatorApplications)) {
-        state.operatorApplications = [];
-      }
-      const dupEmail = state.operatorApplications.find((op) => op.email.toLowerCase() === email);
-      if (dupEmail) {
-        if (dupEmail.status === 'pending') {
-          res.status(409).json({
-            code: 'ALREADY_PENDING',
-            detail:
-              'Your operator registration is already pending Super Admin approval. You will receive an email with your login credentials once approved.',
-          });
-          return;
-        }
-        res.status(409).json({
-          code: 'EMAIL_EXISTS',
-          detail: 'An operator application with this email address already exists. Please use Operator Login.',
-        });
-        return;
-      }
-      const dupPhone = state.operatorApplications.find((op) => op.compactPhone === compactPhone);
-      if (dupPhone) {
-        res.status(409).json({
-          code: 'PHONE_EXISTS',
-          detail: 'An operator application with this phone number already exists.',
-        });
-        return;
-      }
-
-      const nowIso = new Date().toISOString();
-      const appRecord: OperatorApplicationRow = {
-        id: `OP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
-        companyName,
-        fullName,
-        email,
-        phoneNumber: cleanPhone,
-        compactPhone,
-        ...(permitNumber ? { permitNumber } : {}),
-        status: 'pending',
-        mustChangePassword: true,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      state.operatorApplications.unshift(appRecord);
-      appendOperatorAuditLog(state, {
-        action: 'OPERATOR_APPLICATION_SUBMITTED',
-        actorEmail: email,
-        actorRole: 'operator',
-        summary: `New operator application from ${companyName} (${fullName} · ${email}).`,
-        details: permitNumber ? `Permit: ${permitNumber}` : undefined,
-      });
-      writeStore(state);
-
-      res.status(201).json({
-        ok: true,
-        application: sanitizeOperatorApplication(appRecord),
-        message:
-          'Your operator registration is pending Super Admin approval. You will receive an email with your login credentials once approved.',
-      });
-    });
-  });
 
   app.post('/api/operator/login', async (req: Request, res: Response) => {
     if (!verifySameOriginAjax(req)) {
@@ -4009,7 +3915,7 @@ async function startServer() {
       if (!op) {
         res.status(401).json({
           code: 'INVALID_CREDENTIALS',
-          detail: 'Invalid Login ID or password. If you have not applied yet, switch to Register Operator / Company.',
+          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
         });
         return;
       }

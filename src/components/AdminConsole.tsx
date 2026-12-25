@@ -55,8 +55,6 @@ import {
   ContactMessageRecord,
   DrawRoundResultRecord,
   MAX_PARTICIPANTS_PER_LOTTERY,
-  OperatorApplicationRecord,
-  OperatorApplicationStatus,
   OperatorAuditLogEntry,
   DEFAULT_LOTTERY_TERMS,
   PUBLIC_AUDIT_LOG,
@@ -260,22 +258,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [showOfflineModal, setShowOfflineModal] = useState(false);
   const [operatorAuditLogs, setOperatorAuditLogs] = useState<OperatorAuditLogEntry[]>([]);
 
-  const [operatorApplications, setOperatorApplications] = useState<OperatorApplicationRecord[]>([]);
-  const [appsLoading, setAppsLoading] = useState(false);
-  const [appStatusFilter, setAppStatusFilter] = useState<'all' | OperatorApplicationStatus>('all');
-  const [appActionId, setAppActionId] = useState<string | null>(null);
-  const [latestCredentials, setLatestCredentials] = useState<{
-    companyName: string;
-    fullName: string;
-    email: string;
-    phoneNumber: string;
-    temporaryPassword: string;
-    smtpSent: boolean;
-    smtpConfigured: boolean;
-    smtpError: string | null;
-  } | null>(null);
-  const [copiedCreds, setCopiedCreds] = useState(false);
-
   const loadOperatorAuditLogs = async () => {
     try {
       const idToken = await user.getIdToken();
@@ -293,33 +275,9 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
-  const loadOperatorApplications = async () => {
-    setAppsLoading(true);
-    try {
-      const idToken = await user.getIdToken();
-      const res = await fetch('/api/admin/operators', {
-        credentials: 'same-origin',
-        headers: { Authorization: `Bearer ${idToken}` },
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      if (Array.isArray(data.applications)) {
-        setOperatorApplications(data.applications);
-      }
-    } catch {
-      // ignore offline
-    } finally {
-      setAppsLoading(false);
-    }
-  };
-
   React.useEffect(() => {
     loadOperatorAuditLogs();
   }, [orders.length, lotteries.length, prizes.length]);
-
-  React.useEffect(() => {
-    loadOperatorApplications();
-  }, [user.uid, section]);
 
   const [companyUidInput, setCompanyUidInput] = useState('');
   const [companyEmailInput, setCompanyEmailInput] = useState('');
@@ -1161,19 +1119,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
         grantedBy: user.email || PRIMARY_ADMIN_EMAIL,
         createdAt: serverTimestamp(),
       });
-      await fetch('/api/operators', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: JSON.stringify({
-          uid: cleanUid,
-          email: cleanEmail,
-          label: companyNameInput.trim() || 'Lottery Operator',
-        }),
-      }).catch(() => undefined);
       setCompanyUidInput('');
       setCompanyEmailInput('');
       setCompanyNameInput('');
@@ -1236,180 +1181,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
     }
   };
 
-  const handleApproveOperator = async (app: OperatorApplicationRecord) => {
-    setAppActionId(app.id);
-    setCopiedCreds(false);
-    try {
-      const idToken = await user.getIdToken();
-      const res = await fetch(`/api/admin/operators/${encodeURIComponent(app.id)}/approve`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ portalBaseUrl: window.location.origin }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.detail || `Failed to approve operator (HTTP ${res.status})`);
-      }
-      if (data.application) {
-        setOperatorApplications((prev) =>
-          prev.map((item) => (item.id === app.id ? (data.application as OperatorApplicationRecord) : item))
-        );
-      } else {
-        await loadOperatorApplications();
-      }
-      if (data.credentials) {
-        setLatestCredentials(data.credentials);
-      }
-      await loadOperatorAuditLogs();
-      setStatusBanner(
-        data.credentials?.smtpSent
-          ? `Approved ${app.companyName} and emailed credentials to ${app.email}.`
-          : `Approved ${app.companyName}. Temporary credentials generated below.`
-      );
-    } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : 'Unable to approve operator.');
-    } finally {
-      setAppActionId(null);
-    }
-  };
-
-  const handleRejectOperator = async (app: OperatorApplicationRecord) => {
-    setAppActionId(app.id);
-    try {
-      const idToken = await user.getIdToken();
-      const res = await fetch(`/api/admin/operators/${encodeURIComponent(app.id)}/reject`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({}),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.detail || `Failed to reject application (HTTP ${res.status})`);
-      }
-      if (data.application) {
-        setOperatorApplications((prev) =>
-          prev.map((item) => (item.id === app.id ? (data.application as OperatorApplicationRecord) : item))
-        );
-      } else {
-        await loadOperatorApplications();
-      }
-      await loadOperatorAuditLogs();
-      setStatusBanner(`Rejected operator application for ${app.companyName}.`);
-    } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : 'Unable to reject application.');
-    } finally {
-      setAppActionId(null);
-    }
-  };
-
-  const handleSuspendToggleOperator = async (app: OperatorApplicationRecord) => {
-    const nextSuspend = app.status !== 'suspended';
-    setAppActionId(app.id);
-    try {
-      const idToken = await user.getIdToken();
-      const res = await fetch(`/api/admin/operators/${encodeURIComponent(app.id)}/suspend`, {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          Authorization: `Bearer ${idToken}`,
-        },
-        body: JSON.stringify({ suspend: nextSuspend }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.detail || `Failed to update status (HTTP ${res.status})`);
-      }
-      if (data.application) {
-        setOperatorApplications((prev) =>
-          prev.map((item) => (item.id === app.id ? (data.application as OperatorApplicationRecord) : item))
-        );
-      } else {
-        await loadOperatorApplications();
-      }
-      await loadOperatorAuditLogs();
-      setStatusBanner(
-        nextSuspend
-          ? `Suspended operator access for ${app.companyName}.`
-          : `Reactivated operator access for ${app.companyName}.`
-      );
-    } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : 'Unable to update operator status.');
-    } finally {
-      setAppActionId(null);
-    }
-  };
-
-  const handleResetOperatorPassword = async (app: OperatorApplicationRecord) => {
-    setAppActionId(app.id);
-    setCopiedCreds(false);
-    try {
-      const idToken = await user.getIdToken();
-      const res = await fetch(
-        `/api/admin/operators/${encodeURIComponent(app.id)}/reset-password`,
-        {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({ portalBaseUrl: window.location.origin }),
-        }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.detail || `Failed to reset password (HTTP ${res.status})`);
-      }
-      if (data.application) {
-        setOperatorApplications((prev) =>
-          prev.map((item) => (item.id === app.id ? (data.application as OperatorApplicationRecord) : item))
-        );
-      }
-      if (data.credentials) {
-        setLatestCredentials(data.credentials);
-      }
-      await loadOperatorAuditLogs();
-      setStatusBanner(`Temporary password reset for ${app.companyName}.`);
-    } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : 'Unable to reset operator password.');
-    } finally {
-      setAppActionId(null);
-    }
-  };
-
-  const handleCopyCredentials = async () => {
-    if (!latestCredentials) return;
-    const text = [
-      `Yoni Car Ekub — Operator Portal Credentials`,
-      `Portal URL: ${window.location.origin}/company?lang=en`,
-      `Company: ${latestCredentials.companyName}`,
-      `Email / Login ID: ${latestCredentials.email}`,
-      `Phone / Login ID: ${latestCredentials.phoneNumber}`,
-      `Temporary Password: ${latestCredentials.temporaryPassword}`,
-      `(First login requires setting a new private password)`,
-    ].join('\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopiedCreds(true);
-      window.setTimeout(() => setCopiedCreds(false), 3000);
-    } catch {
-      setStatusBanner(`Temp Password: ${latestCredentials.temporaryPassword}`);
-    }
-  };
-
   const copyPortalUrl = async (portal: 'company' | 'admin') => {
     const url = portal === 'company'
       ? `${window.location.origin}/company?lang=en`
@@ -1421,31 +1192,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setStatusBanner(`Private ${portal} portal URL: ${url}`);
     }
   };
-
-  const operatorApplicationCounts = useMemo(() => {
-    let pending = 0;
-    let approved = 0;
-    let suspended = 0;
-    let rejected = 0;
-    for (const app of operatorApplications) {
-      if (app.status === 'pending') pending += 1;
-      else if (app.status === 'approved') approved += 1;
-      else if (app.status === 'suspended') suspended += 1;
-      else if (app.status === 'rejected') rejected += 1;
-    }
-    return {
-      all: operatorApplications.length,
-      pending,
-      approved,
-      suspended,
-      rejected,
-    };
-  }, [operatorApplications]);
-
-  const filteredOperatorApplications = useMemo(() => {
-    if (appStatusFilter === 'all') return operatorApplications;
-    return operatorApplications.filter((a) => a.status === appStatusFilter);
-  }, [operatorApplications, appStatusFilter]);
 
   const activeLotteriesList = useMemo(
     () => lotteries.filter((l) => (l.status ?? 'active') === 'active'),
@@ -1591,8 +1337,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
-              const badgeCount =
-                item.id === 'operators' ? operatorApplicationCounts.pending : 0;
               return (
                 <button
                   key={item.id}
@@ -1608,15 +1352,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span>{item.label}</span>
                   </span>
-                  {badgeCount > 0 && (
-                    <span
-                      className={`inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full px-1.5 font-mono-tabular text-[10px] font-bold ${
-                        active ? 'bg-white text-emerald-700' : 'bg-amber-500 text-black'
-                      }`}
-                    >
-                      {badgeCount}
-                    </span>
-                  )}
                 </button>
               );
             })}
@@ -2664,263 +2399,6 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
 
           {section === 'operators' && (
             <div className="space-y-6">
-              {/* Backup Generated Credentials Card */}
-              {latestCredentials && (
-                <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/20 dark:bg-[#0D1A14] p-5 space-y-3 shadow-lg">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex items-start gap-2.5">
-                      <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-500 shrink-0">
-                        <KeyRound className="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <div>
-                        <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                          {t.opBackupCredsTitle} · {latestCredentials.companyName}
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-zinc-300 mt-0.5">
-                          {latestCredentials.fullName}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {latestCredentials.smtpSent ? (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                          <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{t.opSmtpSentBadge}</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                          <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{t.opSmtpFailedBadge}</span>
-                        </span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setLatestCredentials(null)}
-                        aria-label="Close"
-                        className="rounded-md p-1 text-slate-500 hover:bg-slate-200 dark:hover:bg-zinc-800 cursor-pointer"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#090B0E] p-3">
-                      <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
-                        {t.opEmailLabel}
-                      </span>
-                      <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white break-all">
-                        {latestCredentials.email}
-                      </span>
-                    </div>
-                    <div className="rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#090B0E] p-3">
-                      <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
-                        {t.opPhoneLabel}
-                      </span>
-                      <span className="font-mono-tabular font-semibold text-slate-900 dark:text-white">
-                        {latestCredentials.phoneNumber}
-                      </span>
-                    </div>
-                    <div className="rounded-lg border border-amber-500/40 bg-white dark:bg-[#090B0E] p-3">
-                      <span className="block text-[11px] text-amber-600 dark:text-amber-400">
-                        {t.opTempPwdLabelShort}
-                      </span>
-                      <span className="font-mono-tabular text-sm font-bold tracking-wider text-emerald-700 dark:text-emerald-300 select-all">
-                        {latestCredentials.temporaryPassword}
-                      </span>
-                    </div>
-                  </div>
-
-                  {!latestCredentials.smtpSent && latestCredentials.smtpError && (
-                    <p className="text-xs text-amber-700 dark:text-amber-300 font-mono-tabular">
-                      {latestCredentials.smtpError}
-                    </p>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                    <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-                      {t.opForcePwdDesc}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyCredentials}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-white cursor-pointer"
-                    >
-                      {copiedCreds ? (
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      <span>{copiedCreds ? t.opCredsCopied : t.opCopyCredsBtn}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Operator / Company Applications Queue */}
-              <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-hidden">
-                <div className="px-6 py-4 border-b border-slate-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-                      {t.opQueueTitle} ({operatorApplications.length})
-                    </h2>
-                    <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-                      {t.opBackupCredsDesc}
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-1 text-xs">
-                      {(
-                        [
-                          { id: 'all', label: `All (${operatorApplicationCounts.all})` },
-                          { id: 'pending', label: `${t.opQueuePending} (${operatorApplicationCounts.pending})` },
-                          { id: 'approved', label: `${t.opQueueApproved} (${operatorApplicationCounts.approved})` },
-                          { id: 'suspended', label: `${t.opQueueSuspended} (${operatorApplicationCounts.suspended})` },
-                          { id: 'rejected', label: `${t.opQueueRejected} (${operatorApplicationCounts.rejected})` },
-                        ] as const
-                      ).map((tab) => (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => setAppStatusFilter(tab.id)}
-                          className={`rounded-md px-2.5 py-1 font-semibold transition-colors cursor-pointer ${
-                            appStatusFilter === tab.id
-                              ? 'bg-emerald-600 text-white'
-                              : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          {tab.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => loadOperatorApplications()}
-                      disabled={appsLoading}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-emerald-500 cursor-pointer"
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 ${appsLoading ? 'animate-spin' : ''}`} />
-                    </button>
-                  </div>
-                </div>
-
-                {filteredOperatorApplications.length === 0 ? (
-                  <div className="p-8 text-center text-sm text-slate-500 dark:text-zinc-400">
-                    {t.opEmptyQueue}
-                  </div>
-                ) : (
-                  <div className="divide-y divide-slate-200 dark:divide-zinc-800">
-                    {filteredOperatorApplications.map((app) => {
-                      const busyThis = appActionId === app.id;
-                      const badgeCls =
-                        app.status === 'approved'
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35'
-                          : app.status === 'pending'
-                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/35'
-                            : app.status === 'suspended'
-                              ? 'bg-orange-500/15 text-orange-700 dark:text-orange-300 border-orange-500/35'
-                              : 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/35';
-                      return (
-                        <div
-                          key={app.id}
-                          className="px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                        >
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="font-display font-bold text-slate-900 dark:text-white">
-                                {app.companyName}
-                              </p>
-                              <span
-                                className={`inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-bold uppercase ${badgeCls}`}
-                              >
-                                {app.status}
-                              </span>
-                              {app.mustChangePassword && app.status === 'approved' && (
-                                <span className="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                                  Temp Password Active
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-xs text-slate-700 dark:text-zinc-300">
-                              {app.fullName} · <span className="font-mono-tabular">{app.email}</span> ·{' '}
-                              <span className="font-mono-tabular">{app.phoneNumber}</span>
-                            </p>
-                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-zinc-400 font-mono-tabular">
-                              {app.permitNumber && <span>Permit: {app.permitNumber}</span>}
-                              <span>Applied: {app.createdAt}</span>
-                              {app.lastEmailStatus && <span>Email: {app.lastEmailStatus}</span>}
-                            </div>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2 shrink-0">
-                            {(app.status === 'pending' || app.status === 'rejected') && (
-                              <button
-                                type="button"
-                                disabled={busyThis}
-                                onClick={() => handleApproveOperator(app)}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
-                              >
-                                {busyThis ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : (
-                                  <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                                )}
-                                <span>{t.opApproveEmailBtn}</span>
-                              </button>
-                            )}
-
-                            {app.status === 'pending' && (
-                              <button
-                                type="button"
-                                disabled={busyThis}
-                                onClick={() => handleRejectOperator(app)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 dark:border-red-900/60 px-3 py-1.5 text-xs font-semibold text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-50 cursor-pointer"
-                              >
-                                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{t.opRejectAppBtn}</span>
-                              </button>
-                            )}
-
-                            {app.status === 'approved' && (
-                              <button
-                                type="button"
-                                disabled={busyThis}
-                                onClick={() => handleResetOperatorPassword(app)}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
-                              >
-                                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>{t.opResetEmailPwdBtn}</span>
-                              </button>
-                            )}
-
-                            {(app.status === 'approved' || app.status === 'suspended') && (
-                              <button
-                                type="button"
-                                disabled={busyThis}
-                                onClick={() => handleSuspendToggleOperator(app)}
-                                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold disabled:opacity-50 cursor-pointer ${
-                                  app.status === 'suspended'
-                                    ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10'
-                                    : 'border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10'
-                                }`}
-                              >
-                                <Ban className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>
-                                  {app.status === 'suspended' ? t.opReactivateBtn : t.opSuspendBtn}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
               {/* Legacy Firebase UID Operators */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-hidden">

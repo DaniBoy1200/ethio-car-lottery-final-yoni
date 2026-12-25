@@ -3,16 +3,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   Building2,
-  CheckCircle2,
   Globe,
   KeyRound,
   Loader2,
   Lock,
   LogOut,
   Mail,
-  Phone,
   ShieldCheck,
-  User,
 } from 'lucide-react';
 import { OperatorSessionProfile } from '../data/lotteries';
 import { LANG_OPTIONS, Language, TRANSLATIONS } from '../i18n/translations';
@@ -39,15 +36,8 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
   const tl = TRANSLATIONS[lang];
   const t = tl.portal;
 
-  const [tab, setTab] = useState<'login' | 'register'>('login');
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
-
-  const [companyName, setCompanyName] = useState('');
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('+251 9');
-  const [permitNumber, setPermitNumber] = useState('');
 
   const [currentTempPassword, setCurrentTempPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -55,14 +45,10 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [pendingMsg, setPendingMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    setPendingMsg('');
-    setSuccessMsg('');
     setBusy(true);
     try {
       const res = await fetch('/api/operator/login', {
@@ -74,7 +60,7 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
         },
         body: JSON.stringify({
           loginId: loginId.trim().toLowerCase(),
-          password: password.trim(),
+          password,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -84,10 +70,9 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
         operator?: OperatorSessionProfile;
       };
       if (!res.ok) {
-        if (data.code === 'PENDING_APPROVAL') {
-          setPendingMsg(data.detail || t.opPendingNotice);
-        } else if (
+        if (
           data.code === 'INVALID_CREDENTIALS'
+          || data.code === 'PENDING_APPROVAL'
           || (data.detail || '').toLowerCase().includes('invalid login id or password')
         ) {
           setErrorMsg(t.opInvalidCredentials);
@@ -106,57 +91,9 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
     }
   };
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
-    setPendingMsg('');
-    setSuccessMsg('');
-    setBusy(true);
-    try {
-      const res = await fetch('/api/operator/register', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body: JSON.stringify({
-          companyName: companyName.trim(),
-          fullName: fullName.trim(),
-          email: email.trim(),
-          phoneNumber: phoneNumber.trim(),
-          permitNumber: permitNumber.trim(),
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        code?: string;
-        detail?: string;
-        message?: string;
-      };
-      if (!res.ok) {
-        if (data.code === 'ALREADY_PENDING') {
-          setPendingMsg(data.detail || t.opPendingNotice);
-        } else {
-          setErrorMsg(data.detail || `Registration failed (HTTP ${res.status})`);
-        }
-        return;
-      }
-      setSuccessMsg(data.message || t.opRegisterSuccessNotice);
-      setCompanyName('');
-      setFullName('');
-      setPermitNumber('');
-      setLoginId(email.trim());
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Network error during registration.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleForceChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    setSuccessMsg('');
     if (newPassword !== confirmPassword) {
       setErrorMsg(t.opPwdMismatchErr);
       return;
@@ -348,56 +285,6 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
           <>
             <p className="text-xs text-zinc-400 leading-relaxed">{t.opAuthSubtitle}</p>
 
-            {/* Two-Tab Toggle: Operator Login | Register Operator / Company */}
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-[#090B0E] p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('login');
-                  setErrorMsg('');
-                  setPendingMsg('');
-                  setSuccessMsg('');
-                }}
-                className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                  tab === 'login'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {t.opLoginTab}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('register');
-                  setErrorMsg('');
-                  setPendingMsg('');
-                  setSuccessMsg('');
-                }}
-                className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                  tab === 'register'
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {t.opRegisterTab}
-              </button>
-            </div>
-
-            {pendingMsg && (
-              <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-200 flex items-start gap-2.5 leading-relaxed">
-                <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{pendingMsg}</span>
-              </div>
-            )}
-
-            {successMsg && (
-              <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 flex items-start gap-2.5 leading-relaxed">
-                <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{successMsg}</span>
-              </div>
-            )}
-
             {errorMsg && (
               <div className="rounded-xl border border-red-500/40 bg-red-500/10 p-3.5 text-xs text-red-300 flex items-start gap-2.5 leading-relaxed">
                 <AlertTriangle className="h-4 w-4 text-red-400 shrink-0 mt-0.5" aria-hidden="true" />
@@ -405,8 +292,7 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
               </div>
             )}
 
-            {tab === 'login' ? (
-              <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <form onSubmit={handleLoginSubmit} className="space-y-4">
                 <div className="space-y-1.5">
                   <label
                     htmlFor="op-login-id"
@@ -462,122 +348,7 @@ export const OperatorAuthPortal: React.FC<OperatorAuthPortalProps> = ({
                   {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                   <span>{busy ? t.opSigningInBtn : t.opSignInBtn}</span>
                 </button>
-              </form>
-            ) : (
-              <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="op-reg-company"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    {t.opCompanyNameLabel}
-                  </label>
-                  <div className="relative">
-                    <Building2 className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                    <input
-                      id="op-reg-company"
-                      type="text"
-                      required
-                      minLength={2}
-                      value={companyName}
-                      onChange={(e) => setCompanyName(e.target.value)}
-                      placeholder={t.opCompanyNamePlaceholder}
-                      className="w-full rounded-lg border border-zinc-700 bg-[#090B0E] pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="op-reg-fullname"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    {t.opFullNameLabel}
-                  </label>
-                  <div className="relative">
-                    <User className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                    <input
-                      id="op-reg-fullname"
-                      type="text"
-                      required
-                      minLength={2}
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder={t.opFullNamePlaceholder}
-                      className="w-full rounded-lg border border-zinc-700 bg-[#090B0E] pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="op-reg-email"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    {t.opEmailLabel}
-                  </label>
-                  <div className="relative">
-                    <Mail className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                    <input
-                      id="op-reg-email"
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder={t.opEmailPlaceholder}
-                      className="w-full rounded-lg border border-zinc-700 bg-[#090B0E] pl-9 pr-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="op-reg-phone"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    {t.opPhoneLabel}
-                  </label>
-                  <div className="relative">
-                    <Phone className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
-                    <input
-                      id="op-reg-phone"
-                      type="tel"
-                      required
-                      value={phoneNumber}
-                      onChange={(e) => setPhoneNumber(e.target.value)}
-                      placeholder={t.opPhonePlaceholder}
-                      className="w-full rounded-lg border border-zinc-700 bg-[#090B0E] pl-9 pr-3 py-2 font-mono-tabular text-sm text-white placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label
-                    htmlFor="op-reg-permit"
-                    className="block text-xs font-medium text-zinc-300"
-                  >
-                    {t.opPermitLabel}
-                  </label>
-                  <input
-                    id="op-reg-permit"
-                    type="text"
-                    value={permitNumber}
-                    onChange={(e) => setPermitNumber(e.target.value)}
-                    placeholder={t.opPermitPlaceholder}
-                    className="w-full rounded-lg border border-zinc-700 bg-[#090B0E] px-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-emerald-500 focus:outline-none"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 px-4 py-3 text-sm font-semibold text-white transition-colors cursor-pointer"
-                >
-                  {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-                  <span>{busy ? t.opSubmittingBtn : t.opRequestAccessBtn}</span>
-                </button>
-              </form>
-            )}
+            </form>
           </>
         )}
 
