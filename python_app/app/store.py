@@ -904,6 +904,22 @@ class DataStore:
         self.db_path = db_path
         self._lock = Lock()
         self._ensure_seeded()
+        self._migrate_published_lotteries()
+
+    def _migrate_published_lotteries(self) -> None:
+        data = self.get_all()
+        changed = False
+        for lottery in data.get("lotteries", []):
+            if not isinstance(lottery, dict):
+                continue
+            if "published" not in lottery:
+                lottery["published"] = str(lottery.get("status") or "active").strip().lower() == "active"
+                changed = True
+            elif not isinstance(lottery["published"], bool):
+                lottery["published"] = str(lottery["published"]).strip().lower() in {"1", "true", "yes"}
+                changed = True
+        if changed:
+            self.save_all(data)
 
     def _ensure_seeded(self) -> None:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)

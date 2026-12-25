@@ -17,6 +17,24 @@ from app.store import (
 
 
 class TicketRangeTests(unittest.TestCase):
+    def test_active_lotteries_are_migrated_to_published(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "db.json"
+            db_path.write_text(
+                json.dumps({
+                    "lotteries": [{
+                        "id": "yuan-up",
+                        "name": "yuan up",
+                        "status": "active",
+                        "operatorEmail": "operator@yonicarekub.com",
+                    }]
+                }),
+                encoding="utf-8",
+            )
+            loaded = DataStore(db_path).get_all()
+
+        self.assertTrue(loaded["lotteries"][0]["published"])
+
     def test_ticket_numbers_are_four_digits_and_bounded(self):
         self.assertEqual(MAX_PARTICIPANTS_PER_LOTTERY, 2000)
         self.assertEqual(TICKET_GRID_MAX, 2000)

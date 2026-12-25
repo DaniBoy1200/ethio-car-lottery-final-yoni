@@ -1708,17 +1708,41 @@ def _build_live_draw_showcase(db: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _customer_lottery_exclusion_reason(lottery: dict[str, Any]) -> str | None:
+def _customer_lottery_exclusion_reason(lottery: dict[str, Any], db: dict[str, Any]) -> str | None:
     status = str(lottery.get("status") or "active").strip().lower()
     if status != "active":
         return f"status={status}"
+    if lottery.get("published") is not True:
+        return "not published"
     if not str(lottery.get("operatorEmail") or "").strip():
         return "missing operatorEmail"
+    operator_email = str(lottery.get("operatorEmail") or "").strip().lower()
+    operator = next(
+        (
+            item for item in db.get("operators", [])
+            if str(item.get("email") or "").strip().lower() == operator_email
+        ),
+        None,
+    )
+    if operator:
+        operator_status = str(operator.get("status") or "approved").strip().lower()
+        if operator_status not in {"approved", "active"}:
+            return f"operator status={operator_status}"
+    raw_draw_date = str(lottery.get("drawDateIso") or "").strip()
+    if raw_draw_date:
+        try:
+            draw_date = datetime.fromisoformat(raw_draw_date.replace("Z", "+00:00"))
+            if draw_date.tzinfo is None:
+                draw_date = draw_date.replace(tzinfo=timezone.utc)
+            if draw_date.astimezone(timezone.utc) <= datetime.now(timezone.utc):
+                return "draw date passed"
+        except ValueError:
+            return "invalid draw date"
     return None
 
 
 def _is_customer_visible_lottery(lottery: dict[str, Any]) -> bool:
-    return _customer_lottery_exclusion_reason(lottery) is None
+    return _customer_lottery_exclusion_reason(lottery, store.get_all()) is None
 
 
 # ---------------------------------------------------------------------------
@@ -1738,7 +1762,7 @@ def _render_customer_page(
         store.save_all(db)
     active_lotteries = []
     for l in db["lotteries"]:
-        exclusion_reason = _customer_lottery_exclusion_reason(l)
+        exclusion_reason = _customer_lottery_exclusion_reason(l, db)
         if exclusion_reason:
             logging.info(
                 "Customer lottery excluded: lotteryId=%s reason=%s",
@@ -2742,7 +2766,7 @@ def get_platform_state(request: Request, response: Response):
     staff = _current_staff_user(request, db)
     public_lotteries = []
     for lottery in db.get("lotteries", []):
-        exclusion_reason = _customer_lottery_exclusion_reason(lottery)
+        exclusion_reason = _customer_lottery_exclusion_reason(lottery, db)
         if exclusion_reason:
             logging.info(
                 "Customer lottery excluded from /api/state: lotteryId=%s reason=%s",
@@ -4767,6 +4791,7 @@ def _create_lottery_record(
         "location": payload.location.strip() if staff["is_admin"] else "",
         "operatorEmail": operator_email,
         "status": "active",
+        "published": True,
     }
     if payload.carModelYear.strip():
         new_item["carModelYear"] = payload.carModelYear.strip()
@@ -4863,6 +4888,7 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
     lottery["twitchLiveActive"] = bool(payload.twitchLiveActive)
     lottery["totalTickets"] = payload.totalTickets
     lottery["status"] = payload.status
+    lottery["published"] = payload.status == "active"
 
     append_operator_audit_log(
         db,
@@ -4921,6 +4947,7 @@ def toggle_lottery_status(lottery_id: str, request: Request):
         raise HTTPException(status_code=400, detail="Drawn lotteries cannot be toggled.")
 
     lottery["status"] = "active" if lottery.get("status") == "paused" else "paused"
+    lottery["published"] = lottery["status"] == "active"
     store.save_all(db)
     return {"id": lottery_id, "status": lottery["status"]}
 

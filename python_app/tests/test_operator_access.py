@@ -67,6 +67,7 @@ class OperatorAccessTests(unittest.TestCase):
                 "location": "Test Location",
                 "operatorEmail": "danielaklilu35@gmail.com",
                 "status": "active",
+                "published": True,
                 "carModelYear": "2027",
                 "startingTicketNumber": "0001",
             }
@@ -168,6 +169,7 @@ class OperatorAccessTests(unittest.TestCase):
         toggled = self.client.post(f"/api/lotteries/{lottery_id}/toggle")
         self.assertEqual(toggled.status_code, 200)
         self.assertEqual(toggled.json()["status"], "paused")
+        self.assertFalse(lottery["published"])
 
     def test_admin_console_has_no_car_lottery_management_section(self):
         self.db.clear()
