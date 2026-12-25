@@ -1019,39 +1019,43 @@
           <div id="ticket-picker-panel" class="rounded-xl border border-[#27272a] bg-[#18181b] p-4 space-y-4">
             <div class="flex items-start justify-between gap-4">
               <div class="min-w-0">
-                <h3 id="ticket-picker-title" class="font-display text-lg font-bold text-white">Choose Your Numbers</h3>
-                <p id="ticket-picker-subtitle" class="mt-1 text-xs text-zinc-400">Select 1 number (0/1 selected)</p>
+                <h3 id="ticket-picker-title" class="font-display text-lg font-bold text-white">{{ t.checkout.chooseTitle }}</h3>
+                <p id="ticket-picker-subtitle" class="mt-1 text-xs text-zinc-400">{{ t.checkout.selectionProgress | replace('{max}', '1') | replace('{selected}', '0') }}</p>
               </div>
               <div class="flex shrink-0 items-center gap-2">
-                <button type="button" id="quick-pick-btn" aria-label="Randomly pick available numbers" title="Randomly pick available numbers" class="flex h-10 w-10 items-center justify-center rounded-full border border-[#f59e0b]/30 bg-[#2d2410] text-xl font-bold text-[#f59e0b] hover:bg-[#3a2e12] transition-colors cursor-pointer">
-                  ⇄
+                <button type="button" id="quick-pick-btn" aria-label="{{ t.checkout.shuffleTickets }}" title="{{ t.checkout.shuffleTickets }}" class="flex h-10 items-center justify-center rounded-lg border border-[#f59e0b]/30 bg-[#2d2410] px-3 text-sm font-semibold text-[#fbbf24] hover:bg-[#3a2e12] transition-colors cursor-pointer">
+                  {{ t.checkout.shuffleTickets }}
                 </button>
-                <button type="button" id="close-ticket-picker-btn" aria-label="Close number picker" title="Close number picker" class="flex h-10 w-10 items-center justify-center rounded-full border border-[#f87171]/20 bg-[#2d1418] text-2xl font-light leading-none text-[#f87171] hover:bg-[#3a1a1f] transition-colors cursor-pointer">
+                <button type="button" id="close-ticket-picker-btn" aria-label="{{ t.checkout.closeTicketPicker }}" title="{{ t.checkout.closeTicketPicker }}" class="flex h-10 w-10 items-center justify-center rounded-lg border border-[#7f1d1d] bg-[#7f1d1d] text-2xl font-light leading-none text-white hover:bg-[#991b1b] transition-colors cursor-pointer">
                   ×
                 </button>
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-zinc-300" aria-label="Ticket grid legend">
-              <div class="flex items-center gap-2"><span class="h-3 w-3 rounded-[3px] bg-[#10b981]"></span><span>Selected</span></div>
-              <div class="flex items-center gap-2"><span class="h-3 w-3 rounded-[3px] border border-[#a16207] bg-[#2b2109]"></span><span>Pending</span></div>
-              <div class="flex items-center gap-2"><span class="h-3 w-3 rounded-[3px] border border-[#7f1d1d] bg-[#2a1215]"></span><span>Sold</span></div>
-              <div class="flex items-center gap-2"><span class="h-3 w-3 rounded-[3px] border border-[#3f3f46] bg-[#1e1e24]"></span><span>Available</span></div>
+            <button type="button" id="random-ticket-btn" class="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#10b981] px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-500 transition-colors cursor-pointer">
+              {{ t.checkout.randomTicket }}
+            </button>
+
+            <div class="flex flex-nowrap items-center justify-between gap-1 whitespace-nowrap text-[9px] text-zinc-300 sm:text-xs" aria-label="{{ t.checkout.ticketGridLegend }}">
+              <div class="flex items-center gap-1"><span class="h-3 w-3 shrink-0 rounded-[3px] bg-[#10b981]"></span><span>{{ t.checkout.legendSelected }}</span></div>
+              <div class="flex items-center gap-1"><span class="h-3 w-3 shrink-0 rounded-[3px] bg-[#facc15]"></span><span>{{ t.checkout.legendPending }}</span></div>
+              <div class="flex items-center gap-1"><span class="h-3 w-3 shrink-0 rounded-[3px] bg-[#ef4444]"></span><span>{{ t.checkout.legendSold }}</span></div>
+              <div class="flex items-center gap-1"><span class="h-3 w-3 shrink-0 rounded-[3px] border border-[#71717a] bg-[#1e1e24]"></span><span>{{ t.checkout.legendAvailable }}</span></div>
             </div>
 
             <div class="relative">
               {{ icon('search', 'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-400') }}
-              <input id="ticket-exact-search" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Search ticket number (e.g. 0425 or 1999)..." aria-label="Search ticket number" class="w-full rounded-[8px] border border-[#3f3f46] bg-[#18181b] py-2.5 pl-10 pr-10 text-sm text-white placeholder:text-zinc-500 focus:border-[#10b981] focus:outline-none" />
-              <button type="button" id="ticket-search-clear" aria-label="Clear ticket search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full text-lg leading-none text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer">×</button>
+              <input id="ticket-exact-search" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="{{ t.checkout.ticketSearchPlaceholder }}" aria-label="{{ t.checkout.ticketSearchLabel }}" class="w-full rounded-[8px] border border-[#3f3f46] bg-[#18181b] py-2.5 pl-10 pr-10 text-sm text-white placeholder:text-zinc-500 focus:border-[#10b981] focus:outline-none" />
+              <button type="button" id="ticket-search-clear" aria-label="{{ t.checkout.clearTicketSearch }}" class="hidden absolute right-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-full text-lg leading-none text-zinc-400 hover:bg-zinc-800 hover:text-white cursor-pointer">×</button>
             </div>
 
-            <div id="ticket-range-tabs" class="flex gap-2 overflow-x-auto pb-1" aria-label="Ticket number ranges"></div>
+            <div id="ticket-range-tabs" class="flex flex-wrap items-center gap-2" aria-label="{{ t.checkout.ticketRangeLabel }}"></div>
 
             <div id="ticket-grid-empty" class="hidden min-h-[52px] items-center justify-center rounded-[8px] border border-[#3f3f46] bg-[#18181b] p-4 text-center text-sm text-zinc-400">
               {{ t.checkout.noTicketsMatchFilter }}
             </div>
 
-            <div id="ticket-grid-container" class="grid grid-cols-5 sm:grid-cols-8 gap-2 max-h-[420px] overflow-y-auto pr-1"></div>
+            <div id="ticket-grid-container" class="grid grid-cols-8 gap-1.5"></div>
           </div>
 
           <div class="space-y-4">
@@ -1093,8 +1097,14 @@
           </div>
 
           <div class="sticky bottom-0 z-20 -mx-6 -mb-6 bg-white/95 px-6 pb-4 pt-3 backdrop-blur-sm dark:bg-[#11151B]/95">
-            <button type="submit" id="step1-continue-btn" class="w-full inline-flex items-center justify-center rounded-[9999px] bg-[#10b981] hover:bg-emerald-500 disabled:opacity-60 min-h-[48px] px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer">
-              <span id="step1-continue-label">Done</span>
+            <div id="grid-pagination" class="mb-2 flex items-center justify-between gap-2">
+              <button type="button" id="grid-prev-btn" class="rounded-lg border border-[#3f3f46] bg-[#18181b] px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-[#10b981] disabled:cursor-not-allowed disabled:opacity-40">{{ t.checkout.pickerPrevious }}</button>
+              <span id="grid-page-info" class="min-w-0 text-center text-xs text-zinc-500 dark:text-zinc-400" aria-live="polite"></span>
+              <button type="button" id="grid-next-btn" class="rounded-lg border border-[#3f3f46] bg-[#18181b] px-3 py-2 text-xs font-semibold text-zinc-200 hover:border-[#10b981] disabled:cursor-not-allowed disabled:opacity-40">{{ t.checkout.pickerNext }}</button>
+            </div>
+            <button type="submit" id="step1-continue-btn" class="w-full inline-flex items-center justify-center gap-2 rounded-[9999px] bg-[#10b981] hover:bg-emerald-500 disabled:opacity-60 min-h-[48px] px-5 py-3 text-sm font-semibold text-white transition-colors cursor-pointer">
+              <span id="step1-continue-label">{{ t.checkout.doneSelectingTickets }}</span>
+              <span id="step1-selected-count" class="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-[#111827] px-1.5 text-xs font-bold text-white">0</span>
             </button>
           </div>
         </form>

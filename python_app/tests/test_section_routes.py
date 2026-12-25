@@ -145,6 +145,47 @@ class SectionRouteTests(unittest.TestCase):
         self.assertNotIn("<footer", customer_html)
         self.assertNotIn('href="#"', customer_html)
 
+    def test_ticket_picker_uses_paginated_layout_and_translations(self):
+        responses = [
+            (
+                main.customer_home(
+                    self._make_request("/", "lang=en"),
+                    ethio_car_lottery_lang=None,
+                ),
+                "Choose Your Numbers",
+                "⚡ Pick one random ticket",
+            ),
+            (
+                main.customer_section_route(
+                    self._make_request("/how-it-works", "lang=am"),
+                    ethio_car_lottery_lang=None,
+                ),
+                "የዕድል ትኬቶችዎን ይምረጡ",
+                "⚡ ዘፈቀደ አንድ ትኬት ምረጥ",
+            ),
+            (
+                main.customer_section_route(
+                    self._make_request("/how-it-works", "lang=om"),
+                    ethio_car_lottery_lang=None,
+                ),
+                "Lakkoofsota Keessan Filadhaa",
+                "⚡ Tikeetii tokko tasaa filadhu",
+            ),
+        ]
+
+        for response, title, random_label in responses:
+            with self.subTest(title=title):
+                self.assertEqual(response.status_code, 200)
+                html = response.body.decode("utf-8")
+                self.assertIn(title, html)
+                self.assertIn(random_label, html)
+                self.assertIn('"pageRangeStatus"', html)
+                self.assertIn('id="grid-pagination"', html)
+                self.assertIn('id="grid-page-info"', html)
+                self.assertIn('id="step1-selected-count"', html)
+                self.assertIn('class="grid grid-cols-8 gap-1.5"', html)
+                self.assertNotIn("max-h-[420px] overflow-y-auto", html)
+
     def test_lottery_detail_route_renders_real_lottery(self):
         self.db["lotteries"] = [
             {

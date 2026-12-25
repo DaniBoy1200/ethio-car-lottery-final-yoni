@@ -821,7 +821,8 @@
     confirmed: document.getElementById('checkout-step-confirmed'),
   };
 
-  var GRID_PAGE_SIZE = 400;
+  var GRID_PAGE_SIZE = 40;
+  var RANGE_SIZE = 400;
   var MAX_RECEIPT_BYTES = 10 * 1024 * 1024;
 
   function formatFileSize(bytes) {
@@ -1103,21 +1104,15 @@
     if (minusBtn) minusBtn.disabled = checkoutState.targetQty <= 1;
     if (plusBtn) plusBtn.disabled = checkoutState.targetQty >= maxQty;
     if (quickPickLabel) {
-      quickPickLabel.textContent = (co.quickPickBtn || 'Quick Pick') + ' (' + checkoutState.targetQty + ')';
+      quickPickLabel.textContent = (co.shuffleTickets || 'Shuffle') + ' (' + checkoutState.targetQty + ')';
     }
     if (pickerSubtitle) {
-      var numberWord = checkoutState.targetQty === 1 ? 'number' : 'numbers';
-      pickerSubtitle.textContent =
-        'Select ' +
-        checkoutState.targetQty +
-        ' ' +
-        numberWord +
-        ' (' +
-        checkoutState.selectedTickets.length +
-        '/' +
-        checkoutState.targetQty +
-        ' selected)';
+      pickerSubtitle.textContent = (co.selectionProgress || 'Select {max} number ({selected}/{max} selected)')
+        .replace(/\{max\}/g, String(checkoutState.targetQty))
+        .replace(/\{selected\}/g, String(checkoutState.selectedTickets.length));
     }
+    var selectedCountEl = document.getElementById('step1-selected-count');
+    if (selectedCountEl) selectedCountEl.textContent = String(checkoutState.selectedTickets.length);
 
     var allFilterBtn = document.getElementById('grid-filter-all');
     var availFilterBtn = document.getElementById('grid-filter-avail');
@@ -1179,6 +1174,13 @@
     renderTicketGridAndSummary();
   }
 
+  function setGridPage(page) {
+    var totalPages = Math.max(1, Math.ceil(buildTicketGridCatalog().length / GRID_PAGE_SIZE));
+    checkoutState.gridPage = Math.max(1, Math.min(totalPages, Math.floor(Number(page) || 1)));
+    var firstTicketIndex = (checkoutState.gridPage - 1) * GRID_PAGE_SIZE + 1;
+    checkoutState.rangeStart = Math.floor((firstTicketIndex - 1) / RANGE_SIZE) * RANGE_SIZE + 1;
+  }
+
   function renderTicketGrid(catalog) {
     var gridContainer = document.getElementById('ticket-grid-container');
     var gridEmptyEl = document.getElementById('ticket-grid-empty');
@@ -1188,9 +1190,18 @@
     var nextBtn = document.getElementById('grid-next-btn');
     if (!gridContainer) return [];
 
+    var totalPages = Math.max(1, Math.ceil(catalog.length / GRID_PAGE_SIZE));
+    checkoutState.gridPage = Math.max(1, Math.min(totalPages, checkoutState.gridPage));
+    var pageStartIndex = (checkoutState.gridPage - 1) * GRID_PAGE_SIZE + 1;
+    var pageEndIndex = Math.min(catalog.length, checkoutState.gridPage * GRID_PAGE_SIZE);
+    checkoutState.rangeStart = Math.floor((pageStartIndex - 1) / RANGE_SIZE) * RANGE_SIZE + 1;
+    var selectedRangeEnd = Math.min(catalog.length, checkoutState.rangeStart + RANGE_SIZE - 1);
     var exactClean = String(checkoutState.exactSearch || '').trim().replace(/^#/, '');
     var exactDigits = exactClean.replace(/^0+/, '') || (exactClean === '0' ? '0' : '');
     var filtered = catalog.filter(function (item) {
+      if (item.index < checkoutState.rangeStart || item.index > selectedRangeEnd) {
+        return false;
+      }
       if (checkoutState.gridFilter === 'available' && item.status !== 'available' && item.status !== 'selected') {
         return false;
       }
@@ -1205,46 +1216,44 @@
       }
       return true;
     });
-
-    if (!exactClean) {
-      var rangeEnd = checkoutState.rangeStart + GRID_PAGE_SIZE - 1;
-      filtered = filtered.filter(function (item) {
-        return item.index >= checkoutState.rangeStart && item.index <= rangeEnd;
-      });
-    }
+    var paged = filtered.filter(function (item) {
+      return item.index >= pageStartIndex && item.index <= pageEndIndex;
+    });
 
     if (gridEmptyEl) {
-      var hasMatches = filtered.length > 0;
+      var hasMatches = paged.length > 0;
       gridEmptyEl.classList.toggle('hidden', hasMatches);
       gridEmptyEl.style.display = hasMatches ? 'none' : 'flex';
       if (!hasMatches) {
-        gridEmptyEl.textContent = "No ticket found matching '" + exactClean + "'";
+        gridEmptyEl.textContent = co.noTicketsMatchFilter || 'No tickets match this filter.';
       }
     }
-
-    var paged = filtered;
 
     if (rangeTabsEl) {
       while (rangeTabsEl.firstChild) {
         rangeTabsEl.removeChild(rangeTabsEl.firstChild);
       }
-      var rangeCount = Math.ceil(catalog.length / GRID_PAGE_SIZE);
+      var rangeLabel = document.createElement('span');
+      rangeLabel.className = 'mr-1 text-xs font-semibold text-zinc-400';
+      rangeLabel.textContent = (co.ticketRangeLabel || 'Range') + ':';
+      rangeTabsEl.appendChild(rangeLabel);
+      var rangeCount = Math.ceil(catalog.length / RANGE_SIZE);
       for (var rangeIndex = 0; rangeIndex < rangeCount; rangeIndex++) {
         (function (idx) {
-          var rangeStart = idx * GRID_PAGE_SIZE + 1;
-          var rangeEnd = Math.min(catalog.length, (idx + 1) * GRID_PAGE_SIZE);
+          var rangeStart = idx * RANGE_SIZE + 1;
+          var rangeEnd = Math.min(catalog.length, (idx + 1) * RANGE_SIZE);
           var isActive = checkoutState.rangeStart === rangeStart;
           var rangeButton = document.createElement('button');
           rangeButton.type = 'button';
+          rangeButton.setAttribute('aria-pressed', isActive ? 'true' : 'false');
           rangeButton.className =
-            'shrink-0 rounded-full border px-3 py-1.5 font-mono-tabular text-[11px] font-semibold transition-colors cursor-pointer ' +
+            'rounded-lg border px-3 py-2 font-mono-tabular text-[11px] font-semibold transition-colors cursor-pointer ' +
             (isActive
-              ? 'border-[#facc15] bg-[#facc15] text-[#18181b]'
-              : 'border-[#3f3f46] bg-[#18181b] text-zinc-300 hover:border-[#facc15] hover:text-[#facc15]');
-          rangeButton.textContent = formatTicketNumber3(rangeStart) + ' - ' + formatTicketNumber3(rangeEnd);
+              ? 'border-[#10b981] bg-[#10b981]/10 text-[#6ee7b7]'
+              : 'border-[#3f3f46] bg-[#18181b] text-zinc-300 hover:border-[#10b981] hover:text-[#6ee7b7]');
+          rangeButton.textContent = formatTicketNumber3(rangeStart) + '-' + formatTicketNumber3(rangeEnd);
           rangeButton.addEventListener('click', function () {
-            checkoutState.rangeStart = rangeStart;
-            checkoutState.gridPage = 1;
+            setGridPage(Math.floor((rangeStart - 1) / GRID_PAGE_SIZE) + 1);
             renderTicketGridAndSummary();
           });
           rangeTabsEl.appendChild(rangeButton);
@@ -1267,7 +1276,7 @@
         : isPending
         ? 'border-[#a16207] bg-[#2b2109] text-[#facc15] cursor-not-allowed'
         : isSold
-        ? 'border-[#7f1d1d] bg-[#2a1215] text-[#f87171] cursor-not-allowed'
+        ? 'border-[#7f1d1d] bg-[#2a1215] text-[#b45353] cursor-not-allowed'
         : 'border-[#3f3f46] bg-[#1e1e24] text-white hover:border-[#10b981] hover:bg-[#25252c] cursor-pointer';
 
       var btn = document.createElement('button');
@@ -1282,11 +1291,11 @@
         : '#' + item.ticketNumber;
       btn.setAttribute('data-ticket-number', item.ticketNumber);
       btn.className =
-        'relative w-full min-w-0 min-h-[52px] rounded-[8px] border px-0.5 py-2 text-center transition-colors flex items-center justify-center ' +
+        'relative w-full min-w-0 min-h-[38px] rounded-md border px-0.5 py-1 text-center transition-colors flex items-center justify-center ' +
         tileClasses;
 
       var numSpan = document.createElement('span');
-      numSpan.className = 'font-mono-tabular text-xs sm:text-sm font-bold';
+      numSpan.className = 'font-mono-tabular text-[10px] sm:text-xs font-bold' + (isSold ? ' line-through' : '');
       numSpan.textContent = item.ticketNumber;
       btn.appendChild(numSpan);
 
@@ -1304,9 +1313,15 @@
       gridContainer.appendChild(btn);
     });
 
-    if (pageInfoEl) pageInfoEl.textContent = '';
-    if (prevBtn) prevBtn.disabled = true;
-    if (nextBtn) nextBtn.disabled = true;
+    if (pageInfoEl) {
+      pageInfoEl.textContent = (co.pageRangeStatus || 'Page {page} of {totalPages} · {start}-{end}')
+        .replace(/\{page\}/g, String(checkoutState.gridPage))
+        .replace(/\{totalPages\}/g, String(totalPages))
+        .replace(/\{start\}/g, formatTicketNumber3(pageStartIndex))
+        .replace(/\{end\}/g, formatTicketNumber3(pageEndIndex));
+    }
+    if (prevBtn) prevBtn.disabled = checkoutState.gridPage <= 1;
+    if (nextBtn) nextBtn.disabled = checkoutState.gridPage >= totalPages;
 
     return filtered;
   }
@@ -1874,6 +1889,7 @@
   var qtyMinusBtn = document.getElementById('qty-minus-btn');
   var qtyPlusBtn = document.getElementById('qty-plus-btn');
   var quickPickBtn = document.getElementById('quick-pick-btn');
+  var randomTicketBtn = document.getElementById('random-ticket-btn');
   var gridFilterAllBtn = document.getElementById('grid-filter-all');
   var gridFilterAvailBtn = document.getElementById('grid-filter-avail');
   var gridPrevBtn = document.getElementById('grid-prev-btn');
@@ -1911,7 +1927,6 @@
     quickPickBtn.addEventListener('click', function () {
       if (!checkoutState.lottery) return;
       showCheckoutError('');
-      checkoutState.targetQty = 1;
       var remaining = getLotteryRemainingSlots(checkoutState.lottery);
       if (remaining <= 0) {
         showCheckoutError(co.capReachedErr || 'Maximum participant capacity (2,000) reached for this lottery.');
@@ -1945,28 +1960,7 @@
 
       var firstChosen = chosen[0] || checkoutState.selectedTickets[0];
       if (firstChosen) {
-        var filteredView =
-          checkoutState.gridFilter === 'available'
-            ? catalog.filter(function (it) {
-                return (
-                  it.status === 'available' ||
-                  it.status === 'selected' ||
-                  checkoutState.selectedTickets.indexOf(it.combination) !== -1
-                );
-              })
-            : catalog;
-        var foundIdx = -1;
-        for (var k = 0; k < filteredView.length; k++) {
-          if (filteredView[k].combination === firstChosen) {
-            foundIdx = k;
-            break;
-          }
-        }
-        if (foundIdx >= 0) {
-          checkoutState.gridPage = Math.floor(foundIdx / GRID_PAGE_SIZE) + 1;
-          checkoutState.rangeStart =
-            Math.floor((filteredView[foundIdx].index - 1) / GRID_PAGE_SIZE) * GRID_PAGE_SIZE + 1;
-        }
+        setGridPage(Math.ceil(Number(firstChosen) / GRID_PAGE_SIZE));
       }
       renderTicketGridAndSummary();
       if (firstChosen) {
@@ -1984,29 +1978,63 @@
     });
   }
 
+  if (randomTicketBtn) {
+    randomTicketBtn.addEventListener('click', function () {
+      if (!checkoutState.lottery) return;
+      showCheckoutError('');
+      var remaining = getLotteryRemainingSlots(checkoutState.lottery);
+      if (checkoutState.selectedTickets.length >= remaining) {
+        showCheckoutError(co.capReachedErr || 'Maximum participant capacity (2,000) reached for this lottery.');
+        return;
+      }
+      var candidates = buildTicketGridCatalog().filter(function (item) {
+        return item.status === 'available';
+      });
+      if (candidates.length === 0) {
+        showCheckoutError(co.notEnoughAvailableErr || 'No available tickets remain.');
+        return;
+      }
+      var chosen = candidates[Math.floor(Math.random() * candidates.length)];
+      checkoutState.selectedTickets.push(chosen.combination);
+      checkoutState.targetQty = Math.max(checkoutState.targetQty, checkoutState.selectedTickets.length);
+      setGridPage(Math.ceil(chosen.index / GRID_PAGE_SIZE));
+      renderTicketGridAndSummary();
+      window.setTimeout(function () {
+        var gridContainerEl = document.getElementById('ticket-grid-container');
+        var chosenBtn = gridContainerEl && gridContainerEl.querySelector(
+          '[data-ticket-number="' + chosen.ticketNumber + '"]'
+        );
+        if (chosenBtn) {
+          chosenBtn.classList.add('ring-4', 'ring-amber-400', 'ring-offset-2');
+          chosenBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 80);
+    });
+  }
+
   if (gridFilterAllBtn) {
     gridFilterAllBtn.addEventListener('click', function () {
       checkoutState.gridFilter = 'all';
-      checkoutState.gridPage = 1;
+      setGridPage(Math.floor((checkoutState.rangeStart - 1) / GRID_PAGE_SIZE) + 1);
       renderTicketGridAndSummary();
     });
   }
   if (gridFilterAvailBtn) {
     gridFilterAvailBtn.addEventListener('click', function () {
       checkoutState.gridFilter = 'available';
-      checkoutState.gridPage = 1;
+      setGridPage(Math.floor((checkoutState.rangeStart - 1) / GRID_PAGE_SIZE) + 1);
       renderTicketGridAndSummary();
     });
   }
   if (gridPrevBtn) {
     gridPrevBtn.addEventListener('click', function () {
-      checkoutState.gridPage = Math.max(1, checkoutState.gridPage - 1);
+      setGridPage(checkoutState.gridPage - 1);
       renderTicketGridAndSummary();
     });
   }
   if (gridNextBtn) {
     gridNextBtn.addEventListener('click', function () {
-      checkoutState.gridPage += 1;
+      setGridPage(checkoutState.gridPage + 1);
       renderTicketGridAndSummary();
     });
   }
@@ -2023,18 +2051,26 @@
     exactSearchInput.addEventListener('input', function () {
       exactSearchInput.value = exactSearchInput.value.replace(/\D/g, '').slice(0, 4);
       checkoutState.exactSearch = exactSearchInput.value;
-      checkoutState.gridPage = 1;
+      var exactTicketNumber = Number(exactSearchInput.value);
+      var currentCatalogSize = buildTicketGridCatalog().length;
+      if (
+        exactSearchInput.value.length >= 3 &&
+        exactTicketNumber > 0 &&
+        exactTicketNumber <= currentCatalogSize
+      ) {
+        setGridPage(Math.ceil(exactTicketNumber / GRID_PAGE_SIZE));
+      } else {
+        setGridPage(Math.floor((checkoutState.rangeStart - 1) / GRID_PAGE_SIZE) + 1);
+      }
       syncTicketSearchClear();
       renderTicketGridAndSummary();
-      var gridContainer = document.getElementById('ticket-grid-container');
-      if (gridContainer) gridContainer.scrollTop = 0;
     });
   }
   if (ticketSearchClear && exactSearchInput) {
     ticketSearchClear.addEventListener('click', function () {
       exactSearchInput.value = '';
       checkoutState.exactSearch = '';
-      checkoutState.gridPage = 1;
+      setGridPage(Math.floor((checkoutState.rangeStart - 1) / GRID_PAGE_SIZE) + 1);
       syncTicketSearchClear();
       renderTicketGridAndSummary();
       exactSearchInput.focus();
@@ -2043,7 +2079,7 @@
   if (suffixFilterSelect) {
     suffixFilterSelect.addEventListener('change', function () {
       checkoutState.digitSuffix = suffixFilterSelect.value || 'all';
-      checkoutState.gridPage = 1;
+      setGridPage(Math.floor((checkoutState.rangeStart - 1) / GRID_PAGE_SIZE) + 1);
       renderTicketGridAndSummary();
     });
   }
@@ -2127,7 +2163,7 @@
         showCheckoutError(err.message || 'Unable to register Ethiopian mobile number.');
       } finally {
         if (step1ContinueBtn) step1ContinueBtn.disabled = false;
-        if (step1ContinueLabel) step1ContinueLabel.textContent = 'Done';
+        if (step1ContinueLabel) step1ContinueLabel.textContent = co.doneSelectingTickets || 'Done';
       }
     });
   }
