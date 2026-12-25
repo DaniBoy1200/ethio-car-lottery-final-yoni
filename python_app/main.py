@@ -348,6 +348,24 @@ def _verify_operator_password(password: str, stored_hash: str) -> bool:
     return False
 
 
+def _operator_login_failure_reason(
+    operator: dict[str, Any] | None,
+    matching_count: int,
+    password: str,
+) -> str | None:
+    if not operator or matching_count != 1:
+        return "operator not found"
+    status = str(operator.get("status") or "approved").strip().lower()
+    if status not in {"approved", "active"}:
+        return "account revoked"
+    stored_hash = str(operator.get("passwordHash") or "")
+    if not stored_hash:
+        return "no password set"
+    if not _verify_operator_password(password, stored_hash):
+        return "password mismatch"
+    return None
+
+
 _OPERATOR_LOGIN_FAILURE_LIMIT = 5
 _OPERATOR_LOGIN_WINDOW_SECONDS = 10 * 60
 _OPERATOR_LOGIN_LOCKOUT_SECONDS = 10 * 60
@@ -356,11 +374,15 @@ _operator_login_locked_until: dict[str, float] = {}
 _operator_login_failures_lock = threading.Lock()
 
 
-def _operator_login_keys(request: Request, login_id: str) -> tuple[str, str]:
+def _operator_login_keys(request: Request, login_id: str) -> tuple[str]:
     client_ip = request.client.host if request.client else "unknown"
-    phone_key = normalize_phone_key(login_id)
-    normalized_id = phone_key or login_id.strip().lower()
-    return f"ip:{client_ip}", f"login:{normalized_id}"
+    cleaned_id = login_id.strip().lower()
+    normalized_id = (
+        cleaned_id
+        if "@" in cleaned_id
+        else normalize_phone_key(cleaned_id) or cleaned_id
+    )
+    return (f"ip-login:{client_ip}:{normalized_id}",)
 
 
 def _operator_login_is_locked(request: Request, login_id: str) -> bool:
@@ -400,10 +422,10 @@ def _record_operator_login_failure(request: Request, login_id: str) -> None:
 
 
 def _clear_operator_login_failures(request: Request, login_id: str) -> None:
-    _, login_key = _operator_login_keys(request, login_id)
     with _operator_login_failures_lock:
-        _operator_login_failures.pop(login_key, None)
-        _operator_login_locked_until.pop(login_key, None)
+        for key in _operator_login_keys(request, login_id):
+            _operator_login_failures.pop(key, None)
+            _operator_login_locked_until.pop(key, None)
 
 
 def _safe_operator_record(operator: dict[str, Any]) -> dict[str, Any]:
@@ -1810,6 +1832,7 @@ def portal_login_submit(
         lower_id = user_id.lower()
         phone_key = normalize_phone_key(user_id)
         if _operator_login_is_locked(request, user_id):
+            logging.warning("Operator login failed: locked out (rate limit)")
             return RedirectResponse(
                 url=f"/portal/login?portal=company&lang={lang}&error=invalid-credentials",
                 status_code=303,
@@ -1827,14 +1850,12 @@ def portal_login_submit(
             )
         ]
         operator = matching_operators[0] if len(matching_operators) == 1 else None
-        if not operator or not _verify_operator_password(pwd, operator.get("passwordHash", "")):
+        failure_reason = _operator_login_failure_reason(
+            operator, len(matching_operators), pwd
+        )
+        if failure_reason:
             _record_operator_login_failure(request, user_id)
-            failure_reason = "password mismatch" if matching_operators else "operator not found"
-            logging.warning(
-                "Operator login failed: %s for login_id=%s",
-                failure_reason,
-                lower_id if "@" in lower_id else "[phone]",
-            )
+            logging.warning("Operator login failed: %s", failure_reason)
             return RedirectResponse(
                 url=f"/portal/login?portal=company&lang={lang}&error=invalid-credentials",
                 status_code=303,
@@ -2218,6 +2239,7 @@ def login_operator_api(request: Request, payload: OperatorLoginPayload):
         raise HTTPException(status_code=400, detail="Enter your Login ID and password.")
 
     if _operator_login_is_locked(request, user_id):
+        logging.warning("Operator API login failed: locked out (rate limit)")
         return JSONResponse(
             status_code=429,
             content={
@@ -2240,7 +2262,10 @@ def login_operator_api(request: Request, payload: OperatorLoginPayload):
         )
     ]
     operator = matching_operators[0] if len(matching_operators) == 1 else None
-    if operator and _verify_operator_password(password, operator.get("passwordHash", "")):
+    failure_reason = _operator_login_failure_reason(
+        operator, len(matching_operators), password
+    )
+    if not failure_reason and operator:
         _clear_operator_login_failures(request, user_id)
         token = _sign_session(
             {
@@ -2275,11 +2300,7 @@ def login_operator_api(request: Request, payload: OperatorLoginPayload):
         return response
 
     _record_operator_login_failure(request, user_id)
-    logging.warning(
-        "Operator API login failed: %s for login_id=%s",
-        "password mismatch" if matching_operators else "operator not found",
-        user_id if "@" in user_id else "[phone]",
-    )
+    logging.warning("Operator API login failed: %s", failure_reason)
     return JSONResponse(
         status_code=401,
         content={

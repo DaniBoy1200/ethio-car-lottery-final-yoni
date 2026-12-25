@@ -517,6 +517,71 @@ function normalizePhoneKey(phone: string | undefined): string {
   return digits.length >= 7 ? digits : '';
 }
 
+type OperatorLoginIdentifier = {
+  kind: 'email' | 'phone' | 'invalid';
+  value: string;
+};
+
+function normalizeOperatorLoginId(raw: string): OperatorLoginIdentifier {
+  const cleaned = String(raw || '').trim();
+  if (cleaned.includes('@')) {
+    return { kind: 'email', value: cleaned.toLowerCase() };
+  }
+  const phoneKey = normalizePhoneKey(cleaned);
+  if (/^\+251[79]\d{8}$/.test(phoneKey)) {
+    return { kind: 'phone', value: phoneKey };
+  }
+  return { kind: 'invalid', value: cleaned.toLowerCase().slice(0, 160) };
+}
+
+const OPERATOR_LOGIN_MAX_FAILURES = 5;
+const OPERATOR_LOGIN_WINDOW_MS = 10 * 60 * 1000;
+const operatorLoginFailures = new Map<
+  string,
+  { failures: number; windowStartedAt: number; lockedUntil: number }
+>();
+let operatorLoginLastCleanupAt = 0;
+
+function operatorLoginRateLimitKey(req: Request, identifier: string): string {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  return `${clientIp}|${identifier || '<empty>'}`;
+}
+
+function getOperatorLoginLockRemaining(key: string, now = Date.now()): number {
+  const record = operatorLoginFailures.get(key);
+  if (!record) return 0;
+  if (record.lockedUntil > now) return record.lockedUntil - now;
+  if (now - record.windowStartedAt >= OPERATOR_LOGIN_WINDOW_MS) {
+    operatorLoginFailures.delete(key);
+  }
+  return 0;
+}
+
+function recordOperatorLoginFailure(key: string, now = Date.now()): void {
+  const current = operatorLoginFailures.get(key);
+  const record =
+    !current || now - current.windowStartedAt >= OPERATOR_LOGIN_WINDOW_MS
+      ? { failures: 0, windowStartedAt: now, lockedUntil: 0 }
+      : current;
+  record.failures += 1;
+  if (record.failures >= OPERATOR_LOGIN_MAX_FAILURES) {
+    record.lockedUntil = now + OPERATOR_LOGIN_WINDOW_MS;
+  }
+  operatorLoginFailures.set(key, record);
+
+  if (now - operatorLoginLastCleanupAt >= 60_000) {
+    for (const [failureKey, failure] of operatorLoginFailures) {
+      if (
+        failure.lockedUntil <= now &&
+        now - failure.windowStartedAt >= OPERATOR_LOGIN_WINDOW_MS
+      ) {
+        operatorLoginFailures.delete(failureKey);
+      }
+    }
+    operatorLoginLastCleanupAt = now;
+  }
+}
+
 function parseCombination(raw: string): [number, number, number, number] | null {
   const parts = String(raw || '')
     .trim()
@@ -733,6 +798,17 @@ function verifyOperatorPassword(plain: string, storedHash: string | undefined): 
   if (storedHash.startsWith('$2a$') || storedHash.startsWith('$2b$') || storedHash.startsWith('$2y$')) {
     try {
       return bcrypt.compareSync(plain, storedHash);
+    } catch {
+      return false;
+    }
+  }
+  if (storedHash.startsWith('scrypt:')) {
+    const parts = storedHash.split(':');
+    if (parts.length !== 3 || !parts[1] || !parts[2]) return false;
+    try {
+      const derived = crypto.scryptSync(plain, parts[1], 32);
+      const expected = Buffer.from(parts[2], 'hex');
+      return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
     } catch {
       return false;
     }
@@ -3266,6 +3342,9 @@ function buildShowcaseDraw(state: StoreState) {
 
 async function startServer() {
   const app = express();
+  if (process.env.RENDER === 'true') {
+    app.set('trust proxy', 1);
+  }
 
   app.use(
     express.json({
@@ -3979,12 +4058,18 @@ async function startServer() {
     const body = (req.body || {}) as Record<string, unknown>;
     const loginId = String(body.loginId || '').trim();
     const password = typeof body.password === 'string' ? body.password : '';
-    const isEmailLogin = loginId.includes('@');
-    const email = isEmailLogin ? loginId.toLowerCase() : '';
-    const phoneKey = isEmailLogin ? '' : normalizePhoneKey(loginId);
-    const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginId);
+    const normalizedLoginId = normalizeOperatorLoginId(loginId);
+    const isEmailLogin = normalizedLoginId.kind === 'email';
+    const email = isEmailLogin ? normalizedLoginId.value : '';
+    const phoneKey =
+      normalizedLoginId.kind === 'phone' ? normalizedLoginId.value : '';
+    const isValidEmail =
+      isEmailLogin && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedLoginId.value);
 
-    if (!loginId || (isEmailLogin ? !isValidEmail : !/^\+251\d{9}$/.test(phoneKey))) {
+    if (
+      !loginId ||
+      (isEmailLogin ? !isValidEmail : normalizedLoginId.kind !== 'phone')
+    ) {
       res.status(400).json({
         code: 'INVALID_LOGIN_ID',
         detail: 'Enter a valid email address or Ethiopian +251 phone number.',
@@ -4056,33 +4141,37 @@ async function startServer() {
     }
     await withTxLock(async () => {
       const body = (req.body || {}) as Record<string, unknown>;
-      const loginId = String(body.loginId || body.email || body.phoneNumber || '').trim();
-      const password = String(body.password || '');
-
-      if (!loginId || !password) {
-        res.status(401).json({
-          code: 'INVALID_CREDENTIALS',
-          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
+      const loginId = String(body.loginId || body.email || body.phoneNumber || '');
+      const password = typeof body.password === 'string' ? body.password : '';
+      const normalizedLoginId = normalizeOperatorLoginId(loginId);
+      const rateLimitKey = operatorLoginRateLimitKey(req, normalizedLoginId.value);
+      const lockRemainingMs = getOperatorLoginLockRemaining(rateLimitKey);
+      if (lockRemainingMs > 0) {
+        console.warn('[operator login] locked out (rate limit)');
+        res.setHeader('Retry-After', String(Math.ceil(lockRemainingMs / 1000)));
+        res.status(429).json({
+          code: 'OPERATOR_LOGIN_RATE_LIMITED',
+          detail: 'Too many failed sign-in attempts. Try again after 10 minutes.',
         });
         return;
       }
 
       const state = ensureStore();
       const apps = state.operatorApplications || [];
-      const lowerId = loginId.toLowerCase();
-      const phoneKey = normalizePhoneKey(loginId);
-
       const op = apps.find((item) => {
-        if (lowerId.includes('@')) {
-          return item.email.trim().toLowerCase() === lowerId;
+        if (normalizedLoginId.kind === 'email') {
+          return item.email.trim().toLowerCase() === normalizedLoginId.value;
         }
-        return Boolean(
-          phoneKey &&
-            normalizePhoneKey(item.compactPhone || item.phoneNumber) === phoneKey
+        return (
+          normalizedLoginId.kind === 'phone' &&
+          normalizePhoneKey(item.compactPhone || item.phoneNumber) ===
+            normalizedLoginId.value
         );
       });
 
       if (!op) {
+        console.warn('[operator login] operator not found');
+        recordOperatorLoginFailure(rateLimitKey);
         res.status(401).json({
           code: 'INVALID_CREDENTIALS',
           detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
@@ -4091,6 +4180,18 @@ async function startServer() {
       }
 
       if (op.status !== 'approved') {
+        console.warn('[operator login] account revoked');
+        recordOperatorLoginFailure(rateLimitKey);
+        res.status(401).json({
+          code: 'INVALID_CREDENTIALS',
+          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
+        });
+        return;
+      }
+
+      if (!op.passwordHash) {
+        console.warn('[operator login] no password set');
+        recordOperatorLoginFailure(rateLimitKey);
         res.status(401).json({
           code: 'INVALID_CREDENTIALS',
           detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
@@ -4099,15 +4200,18 @@ async function startServer() {
       }
 
       if (!verifyOperatorPassword(password, op.passwordHash)) {
+        console.warn('[operator login] password mismatch');
+        recordOperatorLoginFailure(rateLimitKey);
         res.status(401).json({
           code: 'INVALID_CREDENTIALS',
-          detail: 'Invalid Login ID or password.',
+          detail: 'Invalid Login ID or password. Contact the platform admin if you need access.',
         });
         return;
       }
 
       op.updatedAt = new Date().toISOString();
       writeStore(state);
+      operatorLoginFailures.delete(rateLimitKey);
 
       const token = signOperatorSession(op.id, op.email, op.mustChangePassword);
       setOperatorSessionCookie(res, token);
@@ -4419,6 +4523,13 @@ async function startServer() {
 
       const tempPassword = generateTemporaryPassword(10);
       const portalUrl = getOperatorPortalUrl(req);
+      const nowIso = new Date().toISOString();
+      op.status = 'approved';
+      op.passwordHash = hashOperatorPassword(tempPassword);
+      op.mustChangePassword = true;
+      op.updatedAt = nowIso;
+      writeStore(state);
+
       const emailResult = await sendOperatorCredentialsEmail({
         toEmail: op.email,
         companyName: op.companyName,
@@ -4428,11 +4539,6 @@ async function startServer() {
         isPasswordReset: true,
       });
 
-      const nowIso = new Date().toISOString();
-      op.status = 'approved';
-      op.passwordHash = hashOperatorPassword(tempPassword);
-      op.mustChangePassword = true;
-      op.updatedAt = nowIso;
       if (emailResult.sent) {
         op.lastEmailSentAt = nowIso;
         op.lastEmailError = '';

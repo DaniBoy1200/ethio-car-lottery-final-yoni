@@ -69,6 +69,12 @@ class OperatorAccessTests(unittest.TestCase):
         )
         self.assertEqual(phone_login.status_code, 200)
 
+        local_phone_login = self.client.post(
+            "/api/operator/login",
+            json={"loginId": "0911-123-456", "password": password},
+        )
+        self.assertEqual(local_phone_login.status_code, 200)
+
     def test_five_failed_attempts_temporarily_lock_login(self):
         for _ in range(main._OPERATOR_LOGIN_FAILURE_LIMIT):
             response = self.client.post(
@@ -82,6 +88,83 @@ class OperatorAccessTests(unittest.TestCase):
             json={"loginId": "missing@example.com", "password": "wrong"},
         )
         self.assertEqual(locked.status_code, 429)
+
+    def test_failed_attempts_for_another_login_do_not_lock_operator(self):
+        password = "operator-private-pass"
+        self.db["operators"].append(
+            {
+                "uid": "op-test-03",
+                "email": "operator@example.com",
+                "name": "Test Operator",
+                "passwordHash": main._hash_operator_password(password),
+            }
+        )
+        for _ in range(main._OPERATOR_LOGIN_FAILURE_LIMIT):
+            failed = self.client.post(
+                "/api/operator/login",
+                json={"loginId": "unknown@example.com", "password": "wrong"},
+            )
+            self.assertEqual(failed.status_code, 401)
+
+        valid = self.client.post(
+            "/api/operator/login",
+            json={"loginId": "operator@example.com", "password": password},
+        )
+        self.assertEqual(valid.status_code, 200)
+
+    def test_successful_login_resets_that_login_rate_limit(self):
+        password = "operator-private-pass"
+        self.db["operators"].append(
+            {
+                "uid": "op-test-04",
+                "email": "operator@example.com",
+                "name": "Test Operator",
+                "passwordHash": main._hash_operator_password(password),
+            }
+        )
+        for _ in range(main._OPERATOR_LOGIN_FAILURE_LIMIT - 1):
+            failed = self.client.post(
+                "/api/operator/login",
+                json={"loginId": "operator@example.com", "password": "wrong"},
+            )
+            self.assertEqual(failed.status_code, 401)
+
+        valid = self.client.post(
+            "/api/operator/login",
+            json={"loginId": "operator@example.com", "password": password},
+        )
+        self.assertEqual(valid.status_code, 200)
+
+        for _ in range(main._OPERATOR_LOGIN_FAILURE_LIMIT):
+            failed = self.client.post(
+                "/api/operator/login",
+                json={"loginId": "operator@example.com", "password": "wrong"},
+            )
+            self.assertEqual(failed.status_code, 401)
+        locked = self.client.post(
+            "/api/operator/login",
+            json={"loginId": "operator@example.com", "password": password},
+        )
+        self.assertEqual(locked.status_code, 429)
+
+    def test_missing_operator_password_is_logged_without_password_values(self):
+        self.db["operators"].append(
+            {
+                "uid": "op-test-05",
+                "email": "operator@example.com",
+                "name": "Test Operator",
+            }
+        )
+        supplied_password = "must-not-appear-in-logs"
+        with self.assertLogs(level="WARNING") as captured:
+            response = self.client.post(
+                "/api/operator/login",
+                json={"loginId": "operator@example.com", "password": supplied_password},
+            )
+
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("no password set", " ".join(captured.output))
+        self.assertNotIn(supplied_password, " ".join(captured.output))
 
     def test_admin_creates_and_resets_hashed_operator_credentials(self):
         self._authorize_admin()

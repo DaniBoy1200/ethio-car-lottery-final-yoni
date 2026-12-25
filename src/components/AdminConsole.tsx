@@ -208,10 +208,19 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
   const [actionBusy, setActionBusy] = useState(false);
   const [statusBanner, setStatusBanner] = useState('');
   const [authorizedOperators, setAuthorizedOperators] = useState<ManagedOperator[]>([]);
+  const [operatorResetCredentials, setOperatorResetCredentials] = useState<{
+    loginId: string;
+    password: string;
+    portalUrl: string;
+  } | null>(null);
   const [operatorLoginIdInput, setOperatorLoginIdInput] = useState('');
   const [operatorPasswordInput, setOperatorPasswordInput] = useState('');
   const [showOperatorPassword, setShowOperatorPassword] = useState(false);
   const operatorText = TRANSLATIONS[lang].operatorAdmin;
+
+  useEffect(() => {
+    if (section !== 'operators') setOperatorResetCredentials(null);
+  }, [section]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1230,6 +1239,64 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
       setStatusBanner(operatorText.actionFailed);
     } finally {
       setActionBusy(false);
+    }
+  };
+
+  const handleResetCompanyOperatorPassword = async (operator: ManagedOperator) => {
+    if (!window.confirm(operatorText.confirmReset)) return;
+    setStatusBanner('');
+    setOperatorResetCredentials(null);
+    setActionBusy(true);
+    try {
+      const idToken = await user.getIdToken();
+      const response = await fetch(
+        `/api/admin/operators/${encodeURIComponent(operator.id)}/reset-password`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { Authorization: `Bearer ${idToken}` },
+        }
+      );
+      const data = (await response.json().catch(() => ({}))) as {
+        detail?: string;
+        credentials?: { email?: string; temporaryPassword?: string; portalUrl?: string };
+      };
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          setStatusBanner(operatorText.adminRequired);
+        } else {
+          setStatusBanner(data.detail || operatorText.actionFailed);
+        }
+        return;
+      }
+      if (!data.credentials?.temporaryPassword) {
+        throw new Error('Password reset response was missing credentials.');
+      }
+      setOperatorResetCredentials({
+        loginId: data.credentials.email || operator.email || operator.phoneNumber,
+        password: data.credentials.temporaryPassword,
+        portalUrl: data.credentials.portalUrl || '',
+      });
+      setStatusBanner(operatorText.passwordReset);
+    } catch {
+      setStatusBanner(operatorText.actionFailed);
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const copyOperatorResetCredentials = async () => {
+    if (!operatorResetCredentials) return;
+    try {
+      const details = [
+        `${operatorText.loginIdLabel}: ${operatorResetCredentials.loginId}`,
+        `${operatorText.temporaryPassword}: ${operatorResetCredentials.password}`,
+        ...(operatorResetCredentials.portalUrl ? [operatorResetCredentials.portalUrl] : []),
+      ].join('\n');
+      await navigator.clipboard.writeText(details);
+      setStatusBanner(operatorText.credentialsCopied);
+    } catch {
+      setStatusBanner(operatorText.copyFailed);
     }
   };
 
@@ -2525,6 +2592,42 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                       {operatorText.listTitle} ({authorizedOperators.length})
                     </h2>
                   </div>
+                  {operatorResetCredentials && (
+                    <div
+                      role="status"
+                      className="m-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-sm"
+                    >
+                      <p className="font-semibold text-emerald-800 dark:text-emerald-200">
+                        {operatorText.passwordReset}
+                      </p>
+                      <p className="mt-2 text-xs">
+                        {operatorText.loginIdLabel}: {operatorResetCredentials.loginId}
+                      </p>
+                      <p className="mt-1 break-all font-mono text-xs">
+                        {operatorText.temporaryPassword}: {operatorResetCredentials.password}
+                      </p>
+                      {operatorResetCredentials.portalUrl && (
+                        <p className="mt-1 break-all text-xs">{operatorResetCredentials.portalUrl}</p>
+                      )}
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void copyOperatorResetCredentials()}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          {operatorText.copyLoginDetails}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOperatorResetCredentials(null)}
+                          className="rounded-md border border-slate-300 dark:border-zinc-700 px-3 py-1.5 text-xs cursor-pointer"
+                        >
+                          {operatorText.dismissCredentials}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   {authorizedOperators.length === 0 ? (
                     <div className="p-8 text-sm text-slate-500 dark:text-zinc-400">
                       {operatorText.emptyList}
@@ -2539,14 +2642,24 @@ export const AdminConsole: React.FC<AdminConsoleProps> = ({
                           <p className="font-medium text-slate-900 dark:text-white">
                             {operator.email || operator.phoneNumber}
                           </p>
-                          <button
-                            type="button"
-                            onClick={() => handleRevokeCompanyOperator(operator)}
-                            disabled={actionBusy}
-                            className="rounded-md border border-slate-200 dark:border-zinc-700 px-3 py-1.5 text-xs text-red-600 dark:text-red-400 cursor-pointer disabled:opacity-60"
-                          >
-                            {operatorText.revoke}
-                          </button>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleResetCompanyOperatorPassword(operator)}
+                              disabled={actionBusy}
+                              className="rounded-md border border-slate-200 dark:border-zinc-700 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-300 cursor-pointer disabled:opacity-60"
+                            >
+                              {operatorText.resetPassword}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRevokeCompanyOperator(operator)}
+                              disabled={actionBusy}
+                              className="rounded-md border border-slate-200 dark:border-zinc-700 px-3 py-1.5 text-xs text-red-600 dark:text-red-400 cursor-pointer disabled:opacity-60"
+                            >
+                              {operatorText.revoke}
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
