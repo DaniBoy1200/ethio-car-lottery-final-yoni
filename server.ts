@@ -5602,6 +5602,7 @@ async function startServer() {
   });
 
   app.get('/api/lotteries/:lotteryId/availability', (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'private, no-store');
     const state = ensureStore();
     if (cleanupExpiredPendingOrders(state)) {
       writeStore(state);
@@ -6682,8 +6683,17 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders: (res, filePath) => {
+          if (path.extname(filePath).toLowerCase() === '.html') {
+            res.setHeader('Cache-Control', 'no-store');
+          }
+        },
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

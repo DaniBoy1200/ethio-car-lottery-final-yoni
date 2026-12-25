@@ -30,6 +30,7 @@ class TicketRangeTests(unittest.TestCase):
 
     def test_seed_and_loaded_lottery_cap_at_two_thousand(self):
         seed = default_seed_data()
+        self.assertEqual(seed["lotteries"], [])
         self.assertTrue(
             all(lottery["totalTickets"] == 2000 for lottery in seed["lotteries"])
         )
