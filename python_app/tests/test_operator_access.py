@@ -45,11 +45,14 @@ class OperatorAccessTests(unittest.TestCase):
         self.db.update(default_seed_data())
         lottery_id = "leopard-8-5000"
         lottery = next(item for item in self.db["lotteries"] if item["id"] == lottery_id)
-        lottery["operatorEmail"] = "operator@example.com"
+        assigned_email = "danielaklilu35@gmail.com"
+        operator_email = "operator@yonicarekub.com"
+        lottery["operatorEmail"] = assigned_email
+        lottery["status"] = "paused"
         self.db["operators"] = [
             {
                 "uid": "op-bole-01",
-                "email": "operator@example.com",
+                "email": operator_email,
                 "name": "Bole Operator",
                 "status": "approved",
             }
@@ -58,7 +61,7 @@ class OperatorAccessTests(unittest.TestCase):
             main.SESSION_COOKIE_NAME,
             main._sign_session(
                 {
-                    "email": "operator@example.com",
+                    "email": operator_email,
                     "exp": 4_102_444_800,
                 }
             ),
@@ -79,20 +82,24 @@ class OperatorAccessTests(unittest.TestCase):
             portal.text,
         )
         self.assertIn('data-edit-lottery="leopard-8-5000"', portal.text)
+        self.assertIn('data-trim="BYD LEOPARD 8"', portal.text)
         self.assertIn('data-clone-lottery="leopard-8-5000"', portal.text)
         self.assertIn('data-toggle-lottery="leopard-8-5000"', portal.text)
         self.assertIn('id="edit-lottery-form"', portal.text)
+        self.assertIn('id="edit-trim"', portal.text)
         self.assertIn('type="submit" id="save-edit-lottery-btn"', portal.text)
         self.assertIn('id="edit-lottery-error" role="alert"', portal.text)
         edit_image_input = portal.text.split('id="edit-image"', 1)[1].split("/>", 1)[0]
         self.assertNotIn("required", edit_image_input)
         self.assertIn('class="flex w-full flex-col gap-2 md:w-auto md:flex-row"', portal.text)
         self.assertIn('id="open-offline-booking-btn"', portal.text)
+        self.assertIn(assigned_email, portal.text)
 
         update = self.client.put(
             f"/api/lotteries/{lottery_id}",
             json={
                 "name": "leopard 8 updated",
+                "trim": "Yuanap EV Edition",
                 "drawDateLocal": "2027-01-20T18:00",
                 "ticketPriceEtb": 3000,
                 "totalTickets": 2000,
@@ -101,8 +108,30 @@ class OperatorAccessTests(unittest.TestCase):
             },
         )
         self.assertEqual(update.status_code, 200, update.text)
-        self.assertEqual(update.json()["operatorEmail"], "operator@example.com")
+        self.assertEqual(update.json()["operatorEmail"], assigned_email)
+        self.assertEqual(update.json()["status"], "active")
         self.assertEqual(update.json()["image"], "/static/images/test-car.jpg")
+        self.assertEqual(update.json()["trim"], "Yuanap EV Edition")
+        self.assertEqual(lottery["trim"], "Yuanap EV Edition")
+
+        rules_update = self.client.patch(
+            f"/api/lotteries/{lottery_id}/rules",
+            json={"requireFullSoldBeforeDraw": True},
+        )
+        self.assertEqual(rules_update.status_code, 200, rules_update.text)
+        self.assertTrue(rules_update.json()["lottery"]["requireFullSoldBeforeDraw"])
+
+        customer_home = self.client.get("/")
+        self.assertEqual(customer_home.status_code, 200)
+        self.assertIn("no-store", customer_home.headers.get("cache-control", ""))
+        self.assertIn("Yuanap EV Edition", customer_home.text)
+        state = self.client.get("/api/state")
+        self.assertEqual(state.status_code, 200)
+        saved_lottery = next(
+            item for item in state.json()["lotteries"] if item["id"] == lottery_id
+        )
+        self.assertEqual(saved_lottery["name"], "leopard 8 updated")
+        self.assertEqual(saved_lottery["operatorEmail"], assigned_email)
 
         toggled = self.client.post(f"/api/lotteries/{lottery_id}/toggle")
         self.assertEqual(toggled.status_code, 200)

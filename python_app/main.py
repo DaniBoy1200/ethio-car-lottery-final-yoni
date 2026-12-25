@@ -1831,8 +1831,7 @@ def _render_customer_page(
         "mask_winner_name": _mask_winner_name,
     }
     response = templates.TemplateResponse(template_name, context)
-    if customer_session_payload.get("authenticated"):
-        response.headers["Cache-Control"] = "private, no-store"
+    response.headers["Cache-Control"] = "private, no-store"
     response.set_cookie(
         LANG_COOKIE_NAME,
         lang,
@@ -2581,6 +2580,7 @@ class LotteryCreatePayload(BaseModel):
 
 class LotteryUpdatePayload(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
+    trim: str | None = Field(default=None, max_length=120)
     drawDateLocal: str
     operatorEmail: str | None = Field(default=None, min_length=5, max_length=160)
     image: str | None = Field(default=None, max_length=2048)
@@ -4784,6 +4784,12 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
     if staff["is_admin"] and "@" not in operator_email:
         raise HTTPException(status_code=400, detail="Invalid operator email.")
 
+    updated_trim = None
+    if payload.trim is not None:
+        updated_trim = payload.trim.strip()
+        if len(updated_trim) < 2:
+            raise HTTPException(status_code=400, detail="Vehicle model must be at least 2 characters.")
+
     if payload.image is not None:
         image_url = payload.image.strip()
         parsed_image_url = urllib.parse.urlparse(image_url)
@@ -4821,6 +4827,8 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
             status_code=400,
             detail="Enter a Twitch channel username before activating Live Draw.",
         )
+    if updated_trim is not None:
+        lottery["trim"] = updated_trim
     lottery["twitchChannel"] = twitch_channel
     lottery["twitchLiveActive"] = bool(payload.twitchLiveActive)
     lottery["totalTickets"] = payload.totalTickets
@@ -4851,9 +4859,6 @@ def update_lottery_draw_rules(lottery_id: str, request: Request, payload: Lotter
     lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
     if not lottery:
         raise HTTPException(status_code=404, detail="Lottery not found.")
-
-    if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
-        raise HTTPException(status_code=403, detail="Forbidden for this lottery.")
 
     lottery["requireFullSoldBeforeDraw"] = bool(payload.requireFullSoldBeforeDraw)
     append_operator_audit_log(

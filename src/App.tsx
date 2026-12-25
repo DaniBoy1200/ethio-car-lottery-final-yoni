@@ -365,6 +365,7 @@ export default function App() {
       const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
       const res = await fetch('/api/state', {
         credentials: 'same-origin',
+        cache: 'no-store',
         headers: {
           ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
         },

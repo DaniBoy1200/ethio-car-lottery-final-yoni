@@ -5042,10 +5042,6 @@ async function startServer() {
         res.status(404).json({ detail: 'Lottery not found.' });
         return;
       }
-      if (!authCheck.isAdmin && (lottery.operatorEmail || '').trim().toLowerCase() !== authCheck.email) {
-        res.status(403).json({ detail: 'Forbidden: you are not assigned to this lottery.' });
-        return;
-      }
       const body = (req.body || {}) as Record<string, unknown>;
       const nextVal = Boolean(body.requireFullSoldBeforeDraw);
       lottery.requireFullSoldBeforeDraw = nextVal;

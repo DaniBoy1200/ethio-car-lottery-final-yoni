@@ -1270,6 +1270,7 @@
     btn.addEventListener('click', function () {
       var id = btn.getAttribute('data-edit-lottery');
       var name = btn.getAttribute('data-name') || '';
+      var trim = btn.getAttribute('data-trim') || '';
       var drawInput = btn.getAttribute('data-draw-input') || '2026-12-25T18:00';
       var opEmail = btn.getAttribute('data-operator-email') || '';
       var ticketPrice = btn.getAttribute('data-ticket-price') || '100';
@@ -1287,6 +1288,7 @@
       document.getElementById('edit-lottery-id-label').textContent = id;
       document.getElementById('edit-tickets-sold').value = String(ticketsSold);
       document.getElementById('edit-name').value = name;
+      document.getElementById('edit-trim').value = trim;
       document.getElementById('edit-draw-date').value = drawInput;
       document.getElementById('edit-operator-email').value = opEmail;
       document.getElementById('edit-ticket-price').value = ticketPrice;
@@ -1324,6 +1326,7 @@
       var id = document.getElementById('edit-lottery-id').value;
       var ticketsSold = Number(document.getElementById('edit-tickets-sold').value || '0');
       var cleanName = document.getElementById('edit-name').value.trim();
+      var cleanTrim = document.getElementById('edit-trim').value.trim();
       var drawDateLocal = document.getElementById('edit-draw-date').value;
       var operatorEmail = document.getElementById('edit-operator-email').value.trim();
       var ticketPriceEtb = Number(document.getElementById('edit-ticket-price').value);
@@ -1352,6 +1355,10 @@
 
       if (cleanName.length < 2 || cleanName.length > 120) {
         showEditError('Vehicle name must be between 2 and 120 characters.');
+        return;
+      }
+      if (cleanTrim.length < 2 || cleanTrim.length > 120) {
+        showEditError('Vehicle model must be between 2 and 120 characters.');
         return;
       }
       if (operatorEmail.indexOf('@') === -1 || operatorEmail.length < 5) {
@@ -1395,6 +1402,7 @@
       try {
         var updatePayload = {
           name: cleanName,
+          trim: cleanTrim,
           drawDateLocal: drawDateLocal,
           operatorEmail: operatorEmail,
           ticketPriceEtb: Math.round(ticketPriceEtb),

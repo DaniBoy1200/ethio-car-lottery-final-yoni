@@ -289,6 +289,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
         const headers = await buildStaffHeaders(false);
         const response = await fetch('/api/state', {
           credentials: 'same-origin',
+          cache: 'no-store',
           headers,
         });
         const data = (await response.json().catch(() => ({}))) as {

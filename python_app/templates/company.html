@@ -225,6 +225,7 @@
                 type="button"
                 data-edit-lottery="{{ car.id }}"
                 data-name="{{ car.name }}"
+                data-trim="{{ car.trim }}"
                 data-draw-input="{{ car.localDrawInput }}"
                 data-operator-email="{{ car.operatorEmail }}"
                 data-ticket-price="{{ car.ticketPriceEtb }}"
@@ -318,6 +319,7 @@
                     type="button"
                     data-edit-lottery="{{ car.id }}"
                     data-name="{{ car.name }}"
+                    data-trim="{{ car.trim }}"
                     data-draw-input="{{ car.localDrawInput }}"
                     data-operator-email="{{ car.operatorEmail }}"
                     data-ticket-price="{{ car.ticketPriceEtb }}"
@@ -1206,6 +1208,10 @@
           <input id="edit-name" type="text" required minlength="2" maxlength="120" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
         </div>
         <div>
+          <label for="edit-trim" class="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">{{ t.portal.trimEditionLabel }}</label>
+          <input id="edit-trim" type="text" required minlength="2" maxlength="120" placeholder="{{ t.portal.trimEditionPlaceholder }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
+        </div>
+        <div>
           <label for="edit-image" class="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">{{ t.portal.vehicleImageLabel }}</label>
           <input id="edit-image" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white file:mr-3 file:rounded-md file:border-0 file:bg-emerald-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white" />
           <p class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">{{ t.portal.vehicleImageHint }}</p>
@@ -1435,5 +1441,5 @@
 {% block scripts %}
 <script type="module" src="/static/js/ball_machine_3d.js"></script>
 <script src="/static/js/live_draw.js"></script>
-<script src="/static/js/portal.js?v=2"></script>
+<script src="/static/js/portal.js?v=3"></script>
 {% endblock %}
