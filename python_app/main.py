@@ -1714,28 +1714,6 @@ def _customer_lottery_exclusion_reason(lottery: dict[str, Any], db: dict[str, An
         return f"status={status}"
     if not str(lottery.get("operatorEmail") or "").strip():
         return "missing operatorEmail"
-    operator_email = str(lottery.get("operatorEmail") or "").strip().lower()
-    operator = next(
-        (
-            item for item in db.get("operators", [])
-            if str(item.get("email") or "").strip().lower() == operator_email
-        ),
-        None,
-    )
-    if operator:
-        operator_status = str(operator.get("status") or "approved").strip().lower()
-        if operator_status not in {"approved", "active"}:
-            return f"operator status={operator_status}"
-    raw_draw_date = str(lottery.get("drawDateIso") or "").strip()
-    if raw_draw_date:
-        try:
-            draw_date = datetime.fromisoformat(raw_draw_date.replace("Z", "+00:00"))
-            if draw_date.tzinfo is None:
-                draw_date = draw_date.replace(tzinfo=timezone.utc)
-            if draw_date.astimezone(timezone.utc) <= datetime.now(timezone.utc):
-                return "draw date passed"
-        except ValueError:
-            return "invalid draw date"
     return None
 
 
