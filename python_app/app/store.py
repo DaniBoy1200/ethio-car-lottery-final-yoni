@@ -907,16 +907,20 @@ class DataStore:
         self._migrate_published_lotteries()
 
     def _migrate_published_lotteries(self) -> None:
-        data = self.get_all()
+        if not self.db_path.exists():
+            return
+        with self.db_path.open("r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            return
         changed = False
         for lottery in data.get("lotteries", []):
             if not isinstance(lottery, dict):
                 continue
-            if "published" not in lottery:
-                lottery["published"] = str(lottery.get("status") or "active").strip().lower() == "active"
-                changed = True
-            elif not isinstance(lottery["published"], bool):
-                lottery["published"] = str(lottery["published"]).strip().lower() in {"1", "true", "yes"}
+            status = str(lottery.get("status") or "active").strip().lower()
+            expected_published = status == "active"
+            if lottery.get("published") is not expected_published:
+                lottery["published"] = expected_published
                 changed = True
         if changed:
             self.save_all(data)
@@ -964,6 +968,7 @@ class DataStore:
                 lottery["status"] = "active"
             else:
                 lottery["status"] = status.strip().lower()
+            lottery["published"] = lottery["status"] == "active"
             try:
                 configured_total = int(lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY))
             except (TypeError, ValueError):

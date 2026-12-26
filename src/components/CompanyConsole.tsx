@@ -488,6 +488,15 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
     () => allLotteries.filter((lottery) => (lottery.status ?? 'active') === 'active'),
     [allLotteries]
   );
+  const publishedLotteries = useMemo(
+    () =>
+      allLotteries.filter(
+        (lottery) =>
+          (lottery.status ?? 'active') === 'active' &&
+          lottery.published !== false
+      ),
+    [allLotteries]
+  );
 
   const assignedOrdersBase = useMemo(() => {
     return isAdminPreview
@@ -888,6 +897,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
           twitchLiveActive: editTwitchLiveActive,
           totalTickets: Math.round(parsedTotal),
           status: editStatus,
+          published: editStatus === 'active',
       };
       const putRes = await fetch(`/api/lotteries/${encodeURIComponent(editingLottery.id)}`, {
         method: 'PUT',
@@ -1012,6 +1022,7 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
         try {
           await updateDoc(doc(db, 'lotteries', lottery.id), {
             status: nextStatus,
+            published: nextStatus === 'active',
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
@@ -1536,7 +1547,10 @@ export const CompanyConsole: React.FC<CompanyConsoleProps> = ({
                 <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5">
                   <p className="text-xs text-slate-500 dark:text-zinc-400">{t.lotteries}</p>
                   <p className="mt-2 font-mono-tabular text-2xl font-bold">
-                    {activeAllLotteries.length} / {allLotteries.length}
+                    {publishedLotteries.length} / {allLotteries.length}
+                  </p>
+                  <p className="mt-1 text-[10px] text-slate-500 dark:text-zinc-400">
+                    Published / Total
                   </p>
                 </div>
                 <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5">

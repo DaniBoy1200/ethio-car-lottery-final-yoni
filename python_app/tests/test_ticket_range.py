@@ -26,6 +26,7 @@ class TicketRangeTests(unittest.TestCase):
                         "id": "yuan-up",
                         "name": "yuan up",
                         "status": "active",
+                        "published": False,
                         "operatorEmail": "operator@yonicarekub.com",
                     }]
                 }),

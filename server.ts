@@ -124,6 +124,7 @@ interface LotteryRow {
   location: string;
   operatorEmail: string;
   status: 'active' | 'paused' | 'drawn';
+  published?: boolean;
   twitchChannel?: string;
   twitchLiveActive?: boolean;
 }
@@ -1071,6 +1072,7 @@ function isCustomerVisibleLottery(lottery: LotteryRow): boolean {
     normalizedName.startsWith('toyota land cruiser 2024');
   return (
     lottery.status === 'active' &&
+    lottery.published !== false &&
     Boolean(String(lottery.operatorEmail || '').trim()) &&
     !isRemovedToyotaRound
   );
@@ -2150,6 +2152,9 @@ function ensureStore(): StoreState {
     latestDraw: parsed.latestDraw ?? null,
   };
   for (const lottery of state.lotteries) {
+    if (typeof lottery.published !== 'boolean') {
+      lottery.published = (lottery.status || 'active') === 'active';
+    }
     if (typeof lottery.terms !== 'string' || !lottery.terms.trim()) {
       lottery.terms = DEFAULT_LOTTERY_TERMS;
     }
@@ -4845,6 +4850,9 @@ async function startServer() {
         location,
         operatorEmail,
         status: existingIdx >= 0 ? state.lotteries[existingIdx].status : 'active',
+        published: existingIdx >= 0
+          ? state.lotteries[existingIdx].published !== false
+          : true,
       };
 
       if (existingIdx >= 0) {
@@ -4992,6 +5000,7 @@ async function startServer() {
       }
       if (body.status === 'active' || body.status === 'paused' || body.status === 'drawn') {
         lottery.status = body.status;
+        lottery.published = body.status === 'active';
       }
       if (authCheck.isAdmin && body.operatorEmail !== undefined && String(body.operatorEmail).trim()) {
         lottery.operatorEmail = String(body.operatorEmail).trim().toLowerCase().slice(0, 160);

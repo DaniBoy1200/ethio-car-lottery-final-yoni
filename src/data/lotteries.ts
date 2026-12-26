@@ -36,6 +36,7 @@ export interface CarLottery {
   location: string;
   operatorEmail: string;
   status: 'active' | 'paused' | 'drawn';
+  published?: boolean;
   twitchChannel?: string;
   twitchLiveActive?: boolean;
 }
