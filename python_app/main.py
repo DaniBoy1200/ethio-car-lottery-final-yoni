@@ -156,7 +156,6 @@ def _load_or_create_session_secret() -> str:
 SESSION_SECRET = _load_or_create_session_secret()
 OTP_SIGNING_SECRET = os.getenv("OTP_SIGNING_SECRET", "").strip() or SESSION_SECRET
 PORTAL_PASSCODE = os.getenv("PORTAL_PASSCODE", "").strip()
-DEFAULT_OPERATOR_PASSWORD = os.environ.get("DEFAULT_OPERATOR_PASSWORD", "").strip()
 DEFAULT_TWITCH_CHANNEL = "yonicarekub"
 
 
@@ -244,6 +243,27 @@ CAR_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads/cars", StaticFiles(directory=str(CAR_IMAGES_DIR)), name="car_images")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 store = DataStore()
+
+
+@app.middleware("http")
+async def remove_operator_surfaces(request: Request, call_next):
+    path = request.url.path.rstrip("/") or "/"
+    if path in {"/company", "/operator"}:
+        return JSONResponse(status_code=404, content={"detail": "Not found."})
+    if path.startswith("/api/operator") or path.startswith("/api/operators"):
+        return JSONResponse(status_code=403, content={"detail": "Forbidden."})
+    if path == "/portal/login" and request.query_params.get("portal", "").strip().lower() == "company":
+        return JSONResponse(status_code=404, content={"detail": "Not found."})
+    operator_managed_mutations = (
+        path.startswith("/api/lotteries")
+        or path.startswith("/api/draws")
+        or path.startswith("/api/prizes")
+    )
+    if operator_managed_mutations and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        staff = _current_staff_user(request, store.get_all())
+        if not staff or not staff["is_admin"]:
+            return JSONResponse(status_code=403, content={"detail": "Forbidden."})
+    return await call_next(request)
 
 
 def _is_telebirr_sandbox_effective() -> bool:
@@ -530,9 +550,6 @@ def _migrate_operator_password_storage() -> None:
             stored = _hash_operator_password(stored)
         if stored and operator.get("password_hash") != stored:
             operator["password_hash"] = stored
-            changed = True
-        if not operator.get("password_hash") and DEFAULT_OPERATOR_PASSWORD:
-            operator["password_hash"] = _hash_operator_password(DEFAULT_OPERATOR_PASSWORD)
             changed = True
         normalized_email = _normalize_operator_email(operator.get("email"))
         if operator.get("email") != normalized_email:
@@ -2134,10 +2151,7 @@ def operator_portal_alias(
     request: Request,
     ethio_car_lottery_lang: str | None = Cookie(default=None),
 ):
-    lang = _resolve_lang(request, ethio_car_lottery_lang)
-    response = RedirectResponse(url=f"/company?lang={lang}", status_code=302)
-    response.headers["Cache-Control"] = "private, no-store"
-    return response
+    raise HTTPException(status_code=404, detail="Not found.")
 
 
 @app.get("/company", response_class=HTMLResponse)
@@ -2145,6 +2159,7 @@ def company_portal(
     request: Request,
     ethio_car_lottery_lang: str | None = Cookie(default=None),
 ):
+    raise HTTPException(status_code=404, detail="Not found.")
     lang = _resolve_lang(request, ethio_car_lottery_lang)
     db = store.get_all()
     if cleanup_expired_pending_orders(db):
@@ -2245,54 +2260,6 @@ def admin_portal(
         return response
     if not staff["is_admin"]:
         return RedirectResponse(url=f"/?lang={lang}&unauthorized=1", status_code=302)
-
-    view = (request.query_params.get("view") or "admin").strip().lower()
-    if view not in ("admin", "customer"):
-        view = "admin"
-
-    # Admin switching to Customer View inside /admin portal
-    if view == "customer":
-        active_lotteries = [
-            {**l, "serviceFeeEtb": get_lottery_service_fee_etb(l)}
-            for l in db["lotteries"]
-            if (l.get("status") or "active") == "active"
-            and _is_customer_visible_lottery(l)
-        ]
-        registered_members_count = len(db.get("participants", []))
-        starting_ticket_price = min(
-            (int(lottery.get("ticketPriceEtb") or 2000) for lottery in active_lotteries),
-            default=2000,
-        )
-        response = templates.TemplateResponse(
-            "customer.html",
-            {
-                "request": request,
-                **_template_globals(lang),
-                "active_section": None,
-                "unauthorized": False,
-                "lotteries": active_lotteries,
-                "registered_members_count": registered_members_count,
-                "cars_awarded_count": 2,
-                "total_prize_value_etb": 1_000_000,
-                "starting_ticket_price": starting_ticket_price,
-                "taken_combinations_map": _build_taken_combinations_map(db),
-                "pending_combinations_map": _build_pending_combinations_map(db),
-                "taken_ticket_numbers_map": _build_taken_ticket_numbers_map(db),
-                "pending_ticket_numbers_map": _build_pending_ticket_numbers_map(db),
-                "live_draw_showcase": _build_live_draw_showcase(db),
-                "winners": db["winners"],
-                "audit_logs": db["audit_logs"],
-                "prizes": _sanitize_prizes(db.get("prizes", [])),
-                "draw_results": db.get("draw_results", []),
-                "verified_participants": build_verified_participants(db),
-                "orders": db["orders"],
-                "sms_receipts": db.get("sms_receipts", []),
-                "customer_session": _resolve_customer_session_payload(request, db),
-                "admin_preview": True,
-            },
-        )
-        response.set_cookie(LANG_COOKIE_NAME, lang, max_age=60 * 60 * 24 * 365, samesite="lax")
-        return response
 
     lotteries_with_inputs = [
         {
@@ -2599,6 +2566,7 @@ class LotteryCreatePayload(BaseModel):
     specs: str = Field("", max_length=600)
     location: str = Field("", max_length=160)
     operatorEmail: str | None = None
+    companyName: str = Field("", max_length=160)
 
 
 class LotteryUpdatePayload(BaseModel):
@@ -4788,6 +4756,7 @@ def _create_lottery_record(
         "specs": payload.specs.strip(),
         "location": payload.location.strip() if staff["is_admin"] else "",
         "operatorEmail": operator_email,
+        "companyName": payload.companyName.strip() or operator_email,
         "status": "active",
         "published": True,
     }
@@ -4957,6 +4926,14 @@ def toggle_lottery_status(lottery_id: str, request: Request):
 
     lottery["status"] = "active" if lottery.get("status") == "paused" else "paused"
     lottery["published"] = lottery["status"] == "active"
+    append_operator_audit_log(
+        db,
+        action="LOTTERY_STATUS_CHANGED",
+        actor_email=staff["email"],
+        actor_role="admin",
+        lottery_id=lottery_id,
+        summary=f"Changed lottery {lottery.get('name', '')} ({lottery_id}) status to {lottery['status']}.",
+    )
     store.save_all(db)
     return {"id": lottery_id, "status": lottery["status"]}
 

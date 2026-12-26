@@ -970,6 +970,10 @@ class DataStore:
         for lottery in data.get("lotteries", []):
             if not isinstance(lottery, dict):
                 continue
+            if not str(lottery.get("companyName") or "").strip():
+                lottery["companyName"] = str(lottery.get("operatorEmail") or "").strip()
+            if not str(lottery.get("permitNumber") or "").strip():
+                lottery["permitNumber"] = ""
             if not isinstance(lottery.get("terms"), str) or not lottery["terms"].strip():
                 lottery["terms"] = DEFAULT_LOTTERY_TERMS
             for field in ("permitNumber", "inspectionLocation", "location"):

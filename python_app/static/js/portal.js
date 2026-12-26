@@ -231,6 +231,35 @@
     var m = document.getElementById(id);
     if (m) m.classList.add('hidden');
   }
+
+  var adminLotterySearch = document.getElementById('admin-lottery-search');
+  var activeAdminLotteryFilter = 'all';
+  function applyAdminLotteryFilter() {
+    var query = adminLotterySearch ? adminLotterySearch.value.trim().toLowerCase() : '';
+    document.querySelectorAll('[data-admin-lottery-row]').forEach(function (row) {
+      var status = row.getAttribute('data-status') || 'active';
+      var matchesStatus = activeAdminLotteryFilter === 'all'
+        ? status !== 'archived'
+        : status === activeAdminLotteryFilter;
+      var matchesSearch = !query || (row.getAttribute('data-search') || '').toLowerCase().indexOf(query) !== -1;
+      row.classList.toggle('hidden', !(matchesStatus && matchesSearch));
+    });
+  }
+  if (adminLotterySearch) adminLotterySearch.addEventListener('input', applyAdminLotteryFilter);
+  document.querySelectorAll('[data-admin-lottery-filter]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      activeAdminLotteryFilter = btn.getAttribute('data-admin-lottery-filter') || 'all';
+      document.querySelectorAll('[data-admin-lottery-filter]').forEach(function (filterBtn) {
+        var active = filterBtn === btn;
+        filterBtn.classList.toggle('bg-emerald-600', active);
+        filterBtn.classList.toggle('text-white', active);
+        filterBtn.classList.toggle('text-slate-600', !active);
+      });
+      applyAdminLotteryFilter();
+    });
+  });
+  applyAdminLotteryFilter();
+
   document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       closeModal(btn.getAttribute('data-close-modal'));
@@ -1088,7 +1117,7 @@
   }
 
   // Create Lottery Form
-  var maxCap = Number(boot.maxParticipants || 2000);
+  var maxCap = Number(boot.maxParticipants || 100000);
   var createForm = document.getElementById('create-lottery-form');
   var createErrorBox = document.getElementById('create-lottery-error');
 
@@ -1329,8 +1358,8 @@
       if (specsVal) payload.specs = specsVal;
       if (serviceFeeEl) payload.serviceFeeEtb = Math.round(serviceFeeVal);
       if (clonedFromVal) payload.clonedFromLotteryId = clonedFromVal;
-      var opEl = document.getElementById('new-operator-email');
-      if (opEl) payload.operatorEmail = opEl.value.trim();
+      var companyEl = document.getElementById('new-company-name');
+      if (companyEl) payload.companyName = companyEl.value.trim();
       var createSubmit = document.getElementById('create-lottery-submit');
       if (createSubmit) createSubmit.disabled = true;
       try {
@@ -1652,20 +1681,6 @@
     } catch (err) {
       showBanner(err.message);
     }
-  });
-
-  // Delete Lottery (Admin)
-  document.querySelectorAll('[data-delete-lottery]').forEach(function (btn) {
-    btn.addEventListener('click', async function () {
-      var id = btn.getAttribute('data-delete-lottery');
-      var name = btn.getAttribute('data-lottery-name') || id;
-      try {
-        await apiRequest('/api/lotteries/' + encodeURIComponent(id), 'DELETE');
-        reloadWithFlash('Removed ' + name + ' from active catalog.');
-      } catch (err) {
-        showBanner(err.message);
-      }
-    });
   });
 
   // Lock the eligible paid-ticket snapshot, then let the guest trigger the single spin.
