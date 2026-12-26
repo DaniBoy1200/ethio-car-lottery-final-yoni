@@ -11,8 +11,10 @@ from threading import Lock
 from typing import Any
 
 SERVICE_FEE_PER_TICKET_ETB = 0
-MAX_PARTICIPANTS_PER_LOTTERY = 2000
-TICKET_GRID_MAX = 2000
+MIN_TICKETS = 10
+MAX_TICKETS = 100000
+MAX_PARTICIPANTS_PER_LOTTERY = MAX_TICKETS
+TICKET_GRID_MAX = MAX_TICKETS
 TOTAL_POSSIBLE_COMBINATIONS = 5040
 MIN_PICK_DIGIT = 0
 MAX_PICK_DIGIT = 9
@@ -100,14 +102,32 @@ def format_ticket_number3(index: int) -> str:
     return f"{n:04d}"
 
 
+def ticket_number_width(total: int) -> int:
+    total = max(MIN_TICKETS, min(MAX_TICKETS, int(total)))
+    if total <= 9999:
+        return 4
+    if total <= 99999:
+        return 5
+    return 6
+
+
+def format_ticket_number(index: int, total: int) -> str:
+    n = max(1, int(index))
+    return f"{n:0{ticket_number_width(total)}d}"
+
+
 def parse_ticket_number_001_to_2000(raw: Any) -> str | None:
     cleaned = str(raw or "").strip().lstrip("#")
-    if not re.fullmatch(r"\d{1,4}", cleaned):
+    if not re.fullmatch(r"\d{1,6}", cleaned):
         return None
     n = int(cleaned)
     if n < 1 or n > TICKET_GRID_MAX:
         return None
-    return format_ticket_number3(n)
+    if n <= 9999:
+        return f"{n:04d}"
+    if n <= 99999:
+        return f"{n:05d}"
+    return f"{n:06d}"
 
 
 def display_combination(combo: str) -> str:
@@ -973,8 +993,8 @@ class DataStore:
                 configured_total = int(lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY))
             except (TypeError, ValueError):
                 configured_total = MAX_PARTICIPANTS_PER_LOTTERY
-            lottery["totalTickets"] = min(max(1, configured_total), MAX_PARTICIPANTS_PER_LOTTERY)
-            lottery["startingTicketNumber"] = "0001"
+            lottery["totalTickets"] = min(max(MIN_TICKETS, configured_total), MAX_TICKETS)
+            lottery["startingTicketNumber"] = format_ticket_number(1, lottery["totalTickets"])
         return data
 
     def _write(self, data: dict[str, Any]) -> None:

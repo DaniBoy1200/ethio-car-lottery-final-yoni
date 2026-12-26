@@ -6,17 +6,27 @@ from unittest.mock import patch
 
 from app.store import (
     DEFAULT_LOTTERY_TERMS,
-    MAX_PARTICIPANTS_PER_LOTTERY,
+    MAX_TICKETS,
     TICKET_GRID_MAX,
     DataStore,
     compute_grid_sold_ticket_numbers,
     default_seed_data,
+    format_ticket_number,
     format_ticket_number3,
     parse_ticket_number_001_to_2000,
+    ticket_number_width,
 )
 
 
 class TicketRangeTests(unittest.TestCase):
+    def test_ticket_widths_for_flexible_totals(self):
+        self.assertEqual(ticket_number_width(100), 4)
+        self.assertEqual(format_ticket_number(100, 100), "0100")
+        self.assertEqual(ticket_number_width(2000), 4)
+        self.assertEqual(format_ticket_number(2000, 2000), "2000")
+        self.assertEqual(ticket_number_width(100000), 6)
+        self.assertEqual(format_ticket_number(100000, 100000), "100000")
+
     def test_active_lotteries_are_migrated_to_published(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             db_path = Path(temp_dir) / "db.json"
@@ -37,14 +47,15 @@ class TicketRangeTests(unittest.TestCase):
         self.assertTrue(loaded["lotteries"][0]["published"])
 
     def test_ticket_numbers_are_four_digits_and_bounded(self):
-        self.assertEqual(MAX_PARTICIPANTS_PER_LOTTERY, 2000)
-        self.assertEqual(TICKET_GRID_MAX, 2000)
+        self.assertEqual(MAX_TICKETS, 100000)
+        self.assertEqual(TICKET_GRID_MAX, 100000)
         self.assertEqual(format_ticket_number3(1), "0001")
         self.assertEqual(format_ticket_number3(2000), "2000")
         self.assertEqual(parse_ticket_number_001_to_2000("1"), "0001")
         self.assertEqual(parse_ticket_number_001_to_2000("2000"), "2000")
         self.assertIsNone(parse_ticket_number_001_to_2000("0"))
-        self.assertIsNone(parse_ticket_number_001_to_2000("2001"))
+        self.assertEqual(parse_ticket_number_001_to_2000("2001"), "2001")
+        self.assertIsNone(parse_ticket_number_001_to_2000("100001"))
         self.assertIsNone(parse_ticket_number_001_to_2000("1-2-3-4"))
 
     def test_seed_and_loaded_lottery_cap_at_two_thousand(self):
@@ -73,7 +84,7 @@ class TicketRangeTests(unittest.TestCase):
             )
             loaded = DataStore(db_path).get_all()
 
-        self.assertEqual(loaded["lotteries"][0]["totalTickets"], 2000)
+        self.assertEqual(loaded["lotteries"][0]["totalTickets"], 2400)
         self.assertEqual(loaded["lotteries"][0]["startingTicketNumber"], "0001")
         self.assertEqual(loaded["lotteries"][0]["terms"], DEFAULT_LOTTERY_TERMS)
         self.assertEqual(loaded["lotteries"][0]["status"], "active")
@@ -126,6 +137,7 @@ class TicketRangeTests(unittest.TestCase):
                 ticketPriceEtb=100,
                 totalTickets=2000,
                 drawDateLocal="2027-01-20T18:00",
+                carModelYear="2027",
             )
 
             with patch.object(main, "store", temp_store):

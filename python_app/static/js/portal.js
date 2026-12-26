@@ -1156,6 +1156,69 @@
   });
 
   if (createForm) {
+    var createPriceInput = document.getElementById('new-ticket-price');
+    var createMarketInput = document.getElementById('new-market-value');
+    var createMarketWarning = document.getElementById('new-market-value-warning');
+    function formatCommaInput(input) {
+      var digits = (input.value || '').replace(/[^0-9]/g, '');
+      input.value = digits ? Number(digits).toLocaleString('en-US') : '';
+    }
+    function updateRevenuePreview() {
+      var total = Number(createTotalInput ? createTotalInput.value : 0);
+      var price = Number(createPriceInput ? createPriceInput.value : 0);
+      var value = parseMarketValueText(createMarketInput ? createMarketInput.value : '');
+      var gross = (Number.isFinite(total) ? total : 0) * (Number.isFinite(price) ? price : 0);
+      var fee = 0;
+      var grossEl = document.getElementById('revenue-preview-gross');
+      var netEl = document.getElementById('revenue-preview-net');
+      var feeEl = document.getElementById('revenue-preview-fee');
+      var valueEl = document.getElementById('revenue-preview-value');
+      if (grossEl) grossEl.textContent = gross.toLocaleString('en-US') + ' ETB';
+      if (netEl) netEl.textContent = (gross - fee).toLocaleString('en-US') + ' ETB';
+      if (feeEl) feeEl.textContent = fee.toLocaleString('en-US') + ' ETB';
+      if (valueEl) valueEl.textContent = value.toLocaleString('en-US') + ' ETB';
+      if (createMarketWarning) {
+        var showWarning = value > 0 && gross > 0 && gross < value;
+        createMarketWarning.textContent = showWarning ? 'Warning: projected ticket revenue is lower than the estimated vehicle value.' : '';
+        createMarketWarning.classList.toggle('hidden', !showWarning);
+      }
+    }
+    if (createMarketInput) {
+      createMarketInput.addEventListener('blur', function () {
+        formatCommaInput(createMarketInput);
+        updateRevenuePreview();
+      });
+      createMarketInput.addEventListener('input', updateRevenuePreview);
+    }
+    if (createPriceInput) createPriceInput.addEventListener('input', updateRevenuePreview);
+    if (createTotalInput) createTotalInput.addEventListener('input', updateRevenuePreview);
+    updateRevenuePreview();
+    var createTotalInput = document.getElementById('new-total-tickets');
+    var createStartingInput = document.getElementById('new-starting-ticket');
+    function ticketNumberWidth(total) {
+      if (total <= 9999) return 4;
+      if (total <= 99999) return 5;
+      return 6;
+    }
+    function syncStartingTicketWidth() {
+      var total = Number(createTotalInput ? createTotalInput.value : 2000);
+      if (!Number.isFinite(total) || total < 10) total = 10;
+      var width = ticketNumberWidth(total);
+      if (createStartingInput) {
+        createStartingInput.value = String(1).padStart(width, '0');
+        createStartingInput.setAttribute('maxlength', String(width));
+      }
+      updateRevenuePreview();
+    }
+    document.querySelectorAll('[data-ticket-total]').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        if (createTotalInput) createTotalInput.value = chip.getAttribute('data-ticket-total') || '';
+        syncStartingTicketWidth();
+      });
+    });
+    if (createTotalInput) createTotalInput.addEventListener('input', syncStartingTicketWidth);
+    syncStartingTicketWidth();
+
     createForm.addEventListener('submit', async function (e) {
       e.preventDefault();
       if (createErrorBox) {
@@ -1192,8 +1255,14 @@
       var fullSoldEl = document.getElementById('new-require-full-sold');
       var fullSoldVal = Boolean(fullSoldEl && fullSoldEl.checked);
 
-      if (nameVal.length < 2 || trimVal.length < 2 || carModelYearVal.length < 2) {
-        showCreateError('Please fill in Vehicle Name, Trim / Edition, and Car Model & Year.');
+      if (nameVal.length < 2 || trimVal.length < 2) {
+        showCreateError('Please fill in Vehicle Name and Trim / Edition.');
+        return;
+      }
+      var modelYear = Number(carModelYearVal);
+      var nextYear = new Date().getFullYear() + 1;
+      if (!/^\d{4}$/.test(carModelYearVal) || modelYear < 1990 || modelYear > nextYear) {
+        showCreateError('Model Year must be a 4-digit year from 1990 to ' + nextYear + '.');
         return;
       }
       if (!startTktVal) {
@@ -1212,12 +1281,17 @@
         showCreateError('Service fee must be 0 ETB or greater.');
         return;
       }
-      if (!Number.isFinite(totalTktVal) || totalTktVal < 1 || totalTktVal > maxCap) {
-        showCreateError('Total ticket limit must be between 1 and ' + maxCap.toLocaleString('en-US') + ' participants.');
+      if (!Number.isInteger(totalTktVal) || totalTktVal < 10 || totalTktVal > 100000) {
+        showCreateError('Total tickets must be a whole number from 10 to 100,000.');
         return;
       }
       if (!drawDateVal) {
         showCreateError('Please choose a scheduled draw date and time.');
+        return;
+      }
+      var drawTime = new Date(drawDateVal);
+      if (!Number.isFinite(drawTime.getTime()) || drawTime.getTime() < Date.now() + 60 * 60 * 1000) {
+        showCreateError('Scheduled draw date and time must be at least 1 hour in the future.');
         return;
       }
       var payload = {
@@ -1241,6 +1315,8 @@
       if (clonedFromVal) payload.clonedFromLotteryId = clonedFromVal;
       var opEl = document.getElementById('new-operator-email');
       if (opEl) payload.operatorEmail = opEl.value.trim();
+      var createSubmit = document.getElementById('create-lottery-submit');
+      if (createSubmit) createSubmit.disabled = true;
       try {
         var imageInput = document.getElementById('new-image');
         var imageFile = imageInput && imageInput.files ? imageInput.files[0] : null;
@@ -1257,6 +1333,8 @@
         reloadWithFlash('Created new vehicle lottery "' + payload.name + '".');
       } catch (err) {
         showCreateError(err.message);
+      } finally {
+        if (createSubmit) createSubmit.disabled = false;
       }
     });
   }

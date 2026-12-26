@@ -42,9 +42,11 @@ from app.store import (
     DATA_DIR,
     DEFAULT_LOTTERY_TERMS,
     HERO_BANNER_IMAGE,
+    MAX_TICKETS,
     MAX_PARTICIPANTS_PER_LOTTERY,
     MAX_PICK_DIGIT,
     MIN_PICK_DIGIT,
+    MIN_TICKETS,
     PRIMARY_ADMIN_EMAIL,
     SERVICE_FEE_PER_TICKET_ETB,
     SHOWROOM_IMAGE_PRESETS,
@@ -53,6 +55,7 @@ from app.store import (
     DataStore,
     append_customer_message,
     append_operator_audit_log,
+    format_ticket_number,
     append_operator_notification,
     build_financial_summaries,
     build_members_by_lottery,
@@ -832,7 +835,7 @@ def _template_globals(lang: Language) -> dict[str, Any]:
         "display_combination": display_combination,
         "format_ticket_number3": format_ticket_number3,
         "service_fee_per_ticket": SERVICE_FEE_PER_TICKET_ETB,
-        "max_participants_cap": MAX_PARTICIPANTS_PER_LOTTERY,
+        "max_participants_cap": MAX_TICKETS,
         "total_combinations": TOTAL_POSSIBLE_COMBINATIONS,
         "hero_banner_image": HERO_BANNER_IMAGE,
         "image_presets": SHOWROOM_IMAGE_PRESETS,
@@ -2586,7 +2589,7 @@ class LotteryCreatePayload(BaseModel):
     inspectionLocation: str = Field("", max_length=200)
     requireFullSoldBeforeDraw: bool = False
     clonedFromLotteryId: str = Field("", max_length=128)
-    totalTickets: int = Field(..., ge=1, le=MAX_PARTICIPANTS_PER_LOTTERY)
+    totalTickets: int = Field(..., ge=MIN_TICKETS, le=MAX_TICKETS)
     drawDateLocal: str
     specs: str = Field("", max_length=600)
     location: str = Field("", max_length=160)
@@ -2606,7 +2609,7 @@ class LotteryUpdatePayload(BaseModel):
     requireFullSoldBeforeDraw: bool | None = None
     twitchChannel: str = Field("", max_length=25)
     twitchLiveActive: bool = False
-    totalTickets: int = Field(..., ge=1, le=MAX_PARTICIPANTS_PER_LOTTERY)
+    totalTickets: int = Field(..., ge=MIN_TICKETS, le=MAX_TICKETS)
     status: Literal["active", "paused", "drawn"]
 
 
@@ -4723,6 +4726,19 @@ def _create_lottery_record(
     staff: dict[str, Any],
     payload: LotteryCreatePayload,
 ) -> JSONResponse:
+    if not re.fullmatch(r"\d{4}", payload.carModelYear.strip()):
+        raise HTTPException(status_code=400, detail="Model Year must be a 4-digit year.")
+    model_year = int(payload.carModelYear)
+    if model_year < 1990 or model_year > datetime.now().year + 1:
+        raise HTTPException(status_code=400, detail="Model Year is outside the allowed range.")
+    try:
+        draw_date = datetime.fromisoformat(payload.drawDateLocal)
+        if draw_date.tzinfo is None:
+            draw_date = draw_date.replace(tzinfo=timezone(timedelta(hours=3)))
+        if draw_date.astimezone(timezone.utc) < datetime.now(timezone.utc) + timedelta(hours=1):
+            raise HTTPException(status_code=400, detail="Scheduled draw date and time must be at least 1 hour in the future.")
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Enter a valid scheduled draw date and time.") from exc
     parsed_market_value = _parse_market_value_input(payload.marketValueEtb)
     if parsed_market_value <= 0:
         raise HTTPException(
@@ -4771,7 +4787,7 @@ def _create_lottery_record(
     }
     if payload.carModelYear.strip():
         new_item["carModelYear"] = payload.carModelYear.strip()
-    new_item["startingTicketNumber"] = "0001"
+    new_item["startingTicketNumber"] = format_ticket_number(1, payload.totalTickets)
     if market_value_display:
         new_item["marketValueDisplay"] = market_value_display
     db["lotteries"].insert(0, new_item)
@@ -4804,11 +4820,16 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
         raise HTTPException(status_code=404, detail="Lottery not found.")
 
     sold = int(lottery.get("ticketsSold", 0))
-    minimum_total = min(max(1, sold), MAX_PARTICIPANTS_PER_LOTTERY)
+    pending = sum(
+        1
+        for order in db.get("orders", [])
+        if order.get("lotteryId") == lottery_id and is_pending_order(order)
+    )
+    minimum_total = min(max(MIN_TICKETS, sold + pending), MAX_TICKETS)
     if payload.totalTickets < minimum_total:
         raise HTTPException(
             status_code=400,
-            detail=f"Total ticket limit cannot be lower than {minimum_total:,} for this lottery.",
+            detail=f"Total ticket limit cannot be lower than sold + pending tickets ({minimum_total:,}) for this lottery.",
         )
 
     operator_email = (payload.operatorEmail or "").strip().lower()

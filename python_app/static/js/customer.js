@@ -107,8 +107,8 @@
   var pendingMap = boot.pendingCombinations || {};
   var takenTicketNumsMap = boot.takenTicketNumbers || {};
   var pendingTicketNumsMap = boot.pendingTicketNumbers || {};
-  var maxParticipantsCap = Number(boot.maxParticipants || 2000);
-  var TICKET_GRID_MAX = 2000;
+  var maxParticipantsCap = Number(boot.maxParticipants || 100000);
+  var TICKET_GRID_MAX = 100000;
   var SAVED_STORAGE_KEY = 'ethio_car_lottery_saved';
   var homeHeroTranslations = {
     en: {
