@@ -1712,8 +1712,6 @@ def _customer_lottery_exclusion_reason(lottery: dict[str, Any], db: dict[str, An
     status = str(lottery.get("status") or "active").strip().lower()
     if status != "active":
         return f"status={status}"
-    if lottery.get("published") is not True:
-        return "not published"
     if not str(lottery.get("operatorEmail") or "").strip():
         return "missing operatorEmail"
     operator_email = str(lottery.get("operatorEmail") or "").strip().lower()
