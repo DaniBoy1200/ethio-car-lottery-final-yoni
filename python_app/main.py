@@ -2161,6 +2161,11 @@ def company_portal(
             "serviceFeeEtb": get_lottery_service_fee_etb(l),
             "requireFullSoldBeforeDraw": bool(l.get("requireFullSoldBeforeDraw", False)),
             "localDrawInput": _to_local_datetime_input(l.get("drawDateIso", "")),
+            "pendingOrders": sum(
+                1
+                for o in db["orders"]
+                if o.get("lotteryId") == l.get("id") and is_pending_order(o)
+            ),
         }
         for l in db["lotteries"]
     ]
@@ -2603,6 +2608,7 @@ class LotteryUpdatePayload(BaseModel):
     operatorEmail: str | None = Field(default=None, min_length=5, max_length=160)
     image: str | None = Field(default=None, max_length=2048)
     ticketPriceEtb: int = Field(..., gt=0)
+    marketValueEtb: int | str | None = None
     serviceFeeEtb: int | None = Field(default=None, ge=0)
     permitNumber: str | None = Field(default=None, max_length=120)
     inspectionLocation: str | None = Field(default=None, max_length=200)
@@ -4860,6 +4866,12 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
     if staff["is_admin"]:
         lottery["operatorEmail"] = operator_email
     lottery["ticketPriceEtb"] = payload.ticketPriceEtb
+    if payload.marketValueEtb is not None:
+        parsed_market_value = _parse_market_value_input(payload.marketValueEtb)
+        if parsed_market_value <= 0:
+            raise HTTPException(status_code=400, detail="Estimated value must be a positive number.")
+        lottery["marketValueEtb"] = parsed_market_value
+        lottery["marketValueDisplay"] = str(parsed_market_value)
     if staff["is_admin"] and payload.serviceFeeEtb is not None:
         lottery["serviceFeeEtb"] = max(0, int(payload.serviceFeeEtb))
     if payload.permitNumber is not None:
@@ -4953,15 +4965,58 @@ def toggle_lottery_status(lottery_id: str, request: Request):
 def delete_lottery(lottery_id: str, request: Request):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff or not staff["is_admin"]:
-        raise HTTPException(status_code=403, detail="Admin access required.")
+    if not staff:
+        raise HTTPException(status_code=401, detail="Unauthorized.")
 
-    before = len(db["lotteries"])
-    db["lotteries"] = [l for l in db["lotteries"] if l["id"] != lottery_id]
-    if len(db["lotteries"]) == before:
+    lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
+    if not lottery:
         raise HTTPException(status_code=404, detail="Lottery not found.")
+    if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+        raise HTTPException(status_code=403, detail="Forbidden.")
+    if int(lottery.get("ticketsSold", 0) or 0) > 0:
+        raise HTTPException(status_code=409, detail="Cannot delete: tickets have been sold.")
+    if any(
+        o.get("lotteryId") == lottery_id and is_pending_order(o)
+        for o in db.get("orders", [])
+    ):
+        raise HTTPException(status_code=409, detail="Cannot delete: pending orders exist.")
+
+    append_operator_audit_log(
+        db,
+        action="LOTTERY_DELETED",
+        actor_email=staff["email"],
+        actor_role="admin" if staff["is_admin"] else "operator",
+        lottery_id=lottery_id,
+        summary=f"Deleted lottery {lottery.get('name', '')} ({lottery_id}).",
+    )
+    db["lotteries"] = [l for l in db["lotteries"] if l["id"] != lottery_id]
     store.save_all(db)
     return {"deleted": lottery_id}
+
+
+@app.post("/api/lotteries/{lottery_id}/archive")
+def archive_lottery(lottery_id: str, request: Request):
+    db = store.get_all()
+    staff = _current_staff_user(request, db)
+    if not staff:
+        raise HTTPException(status_code=401, detail="Unauthorized.")
+    lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
+    if not lottery:
+        raise HTTPException(status_code=404, detail="Lottery not found.")
+    if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+        raise HTTPException(status_code=403, detail="Forbidden.")
+    lottery["status"] = "archived"
+    lottery["published"] = False
+    append_operator_audit_log(
+        db,
+        action="LOTTERY_ARCHIVED",
+        actor_email=staff["email"],
+        actor_role="admin" if staff["is_admin"] else "operator",
+        lottery_id=lottery_id,
+        summary=f"Archived lottery {lottery.get('name', '')} ({lottery_id}).",
+    )
+    store.save_all(db)
+    return {"id": lottery_id, "status": "archived"}
 
 
 @app.get("/api/prizes")

@@ -180,7 +180,7 @@
             <input id="company-lottery-search" type="text" placeholder="{{ t.portal.lotterySearchPlaceholder }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm" />
           </div>
           <div class="flex gap-1 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
-            {% for filter, label in [('all', t.portal.lotteryFilterAll), ('active', t.portal.lotteryFilterActive), ('paused', t.portal.lotteryFilterPaused)] %}
+            {% for filter, label in [('all', t.portal.lotteryFilterAll), ('active', t.portal.lotteryFilterActive), ('paused', t.portal.lotteryFilterPaused), ('archived', t.portal.statusArchived if t.portal.statusArchived is defined else 'Archived')] %}
             <button type="button" data-company-lottery-filter="{{ filter }}" aria-pressed="{{ 'true' if filter == 'all' else 'false' }}" class="rounded-lg px-3 py-1.5 text-xs font-semibold {{ 'bg-emerald-600 text-white' if filter == 'all' else 'text-slate-600 dark:text-zinc-400' }}">
               {{ label }}
             </button>
@@ -201,8 +201,8 @@
                 <p class="break-words font-semibold text-slate-900 dark:text-white">{{ car.name }}</p>
                 <p class="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">{{ car.trim }}</p>
               </div>
-              <span class="shrink-0 rounded-full border px-2 py-1 text-[10px] font-semibold {{ 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' if st == 'paused' else 'border-slate-300 bg-slate-100 text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' if st == 'drawn' else 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }}">
-                {{ t.portal.statusPaused if st == 'paused' else t.portal.statusDrawn if st == 'drawn' else t.portal.statusActive }}
+              <span class="shrink-0 rounded-full border px-2 py-1 text-[10px] font-semibold {{ 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' if st == 'paused' else 'border-slate-300 bg-slate-100 text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' if st in ['drawn', 'archived'] else 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }}">
+                {{ t.portal.statusArchived if st == 'archived' and t.portal.statusArchived is defined else 'Archived' if st == 'archived' else t.portal.statusPaused if st == 'paused' else t.portal.statusDrawn if st == 'drawn' else t.portal.statusActive }}
               </span>
             </div>
 
@@ -219,8 +219,15 @@
               <div class="min-w-0">
                 <p class="text-[10px] font-medium text-slate-500 dark:text-zinc-400">{{ t.lotteries.sold }}</p>
                 <p class="font-mono-tabular text-sm text-slate-900 dark:text-white">{{ "{:,}".format(car.ticketsSold) }} / {{ "{:,}".format(car.totalTickets) }}</p>
+                {% set sold_pct = [100, ((car.ticketsSold / (car.totalTickets or 1)) * 100)|round(1)]|min %}
+                <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800">
+                  <div class="h-full rounded-full bg-emerald-500" style="width: {{ sold_pct }}%"></div>
+                </div>
+                <p class="text-[10px] text-slate-500">{{ sold_pct }}%</p>
               </div>
             </div>
+            <p class="mt-2 text-[10px] text-slate-500 dark:text-zinc-400">{{ car.drawDateDisplay or '—' }}</p>
+            <p data-lottery-countdown="{{ car.id }}" data-draw-iso="{{ car.drawDateIso }}" data-status="{{ st }}" class="text-[10px] font-semibold"></p>
 
             <div class="mt-4 grid grid-cols-3 gap-2">
               <button
@@ -235,6 +242,7 @@
                 data-tickets-sold="{{ car.ticketsSold }}"
                 data-status="{{ st }}"
                 data-service-fee="{{ car.serviceFeeEtb if car.serviceFeeEtb is defined else service_fee_per_ticket }}"
+                data-market-value="{{ car.marketValueDisplay or car.marketValueEtb }}"
                 data-permit-number="{{ car.permitNumber or '' }}"
                 data-inspection-location="{{ car.inspectionLocation or '' }}"
                 data-require-full-sold="{{ '1' if car.requireFullSoldBeforeDraw else '0' }}"
@@ -258,6 +266,7 @@
                 data-ticket-price="{{ car.ticketPriceEtb }}"
                 data-total-tickets="{{ car.totalTickets }}"
                 data-service-fee="{{ car.serviceFeeEtb if car.serviceFeeEtb is defined else service_fee_per_ticket }}"
+                data-market-value="{{ car.marketValueDisplay or car.marketValueEtb }}"
                 data-permit-number="{{ car.permitNumber or '' }}"
                 data-inspection-location="{{ car.inspectionLocation or car.location or '' }}"
                 data-location="{{ car.location or '' }}"
@@ -286,6 +295,15 @@
                 {{ t.portal.statusDrawn }}
               </span>
               {% endif %}
+              {% if (car.ticketsSold or 0) > 0 or (car.pendingOrders or 0) > 0 %}
+              <button type="button" data-archive-lottery="{{ car.id }}" data-lottery-name="{{ car.name }}" title="Archive" class="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-slate-200 px-1.5 py-2 text-[11px] font-semibold text-slate-700 dark:border-zinc-700 dark:text-zinc-200">
+                {{ icon('archive', 'h-3.5 w-3.5') }}<span>Archive</span>
+              </button>
+              {% else %}
+              <button type="button" data-delete-lottery="{{ car.id }}" data-lottery-name="{{ car.name }}" title="Delete" class="inline-flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-red-300 px-1.5 py-2 text-[11px] font-semibold text-red-700 dark:border-red-800 dark:text-red-300">
+                {{ icon('trash-2', 'h-3.5 w-3.5') }}<span>Delete</span>
+              </button>
+              {% endif %}
             </div>
           </article>
           {% endfor %}
@@ -313,8 +331,21 @@
                 </td>
                 <td class="py-3.5 px-4 font-mono-tabular text-xs text-slate-600 dark:text-zinc-300">{{ car.operatorEmail or '—' }}</td>
                 <td class="py-3.5 px-4 font-mono-tabular text-xs font-semibold">{{ format_currency(car.ticketPriceEtb) }}</td>
-                <td class="py-3.5 px-4 font-mono-tabular text-xs">{{ "{:,}".format(car.ticketsSold) }} / {{ "{:,}".format(car.totalTickets) }}</td>
-                <td class="py-3.5 px-4 text-xs font-semibold capitalize">{{ st }}</td>
+                <td class="py-3.5 px-4 font-mono-tabular text-xs">
+                  {{ "{:,}".format(car.ticketsSold) }} / {{ "{:,}".format(car.totalTickets) }}
+                  {% set sold_pct = [100, ((car.ticketsSold / (car.totalTickets or 1)) * 100)|round(1)]|min %}
+                  <div class="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-slate-200 dark:bg-zinc-800">
+                    <div class="h-full rounded-full bg-emerald-500" style="width: {{ sold_pct }}%"></div>
+                  </div>
+                  <span class="text-[10px] text-slate-500">{{ sold_pct }}%</span>
+                </td>
+                <td class="py-3.5 px-4">
+                  <span class="inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold {{ 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' if st == 'paused' else 'border-slate-300 bg-slate-100 text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' if st in ['drawn', 'archived'] else 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }}">
+                    {{ 'Archived' if st == 'archived' else t.portal.statusPaused if st == 'paused' else t.portal.statusDrawn if st == 'drawn' else t.portal.statusActive }}
+                  </span>
+                  <p class="mt-1 text-[10px] text-slate-500 dark:text-zinc-400">{{ car.drawDateDisplay or '—' }}</p>
+                  <p data-lottery-countdown="{{ car.id }}" data-draw-iso="{{ car.drawDateIso }}" data-status="{{ st }}" class="mt-0.5 text-[10px] font-semibold"></p>
+                </td>
                 <td class="py-3.5 px-5 text-right">
                   <div class="inline-flex items-center gap-2">
                   <button
@@ -378,10 +409,19 @@
                     {% else %}
                       {{ icon('pause-circle', 'h-3.5 w-3.5 text-amber-500') }}
                     {% endif %}
-                    <span class="capitalize">{{ st }}</span>
+                    <span>{{ 'Resume' if st == 'paused' else 'Pause' }}</span>
                   </button>
                   {% else %}
                   <span class="text-xs capitalize text-slate-500">{{ st }}</span>
+                  {% endif %}
+                  {% if (car.ticketsSold or 0) > 0 or (car.pendingOrders or 0) > 0 %}
+                  <button type="button" data-archive-lottery="{{ car.id }}" data-lottery-name="{{ car.name }}" title="Archive" aria-label="Archive" class="rounded-md border border-slate-200 dark:border-zinc-700 p-1.5 text-slate-600 dark:text-zinc-300">
+                    {{ icon('archive', 'h-4 w-4') }}
+                  </button>
+                  {% else %}
+                  <button type="button" data-delete-lottery="{{ car.id }}" data-lottery-name="{{ car.name }}" title="Delete" aria-label="Delete" class="rounded-md border border-red-300 dark:border-red-800 p-1.5 text-red-700 dark:text-red-300">
+                    {{ icon('trash-2', 'h-4 w-4') }}
+                  </button>
                   {% endif %}
                 </div>
               </td>
@@ -1259,6 +1299,15 @@
             </select>
           </div>
         </div>
+        <div>
+          <label for="edit-market-value" class="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">{{ t.portal.marketValuePlateLabel }}</label>
+          <input id="edit-market-value" type="text" required class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white" />
+          <p id="edit-revenue-warning" class="mt-1 hidden text-xs font-semibold text-amber-600"></p>
+          <div class="mt-2 grid grid-cols-2 gap-2 rounded-lg border border-emerald-500/30 p-2 text-xs">
+            <p><span class="text-slate-500">Gross Revenue</span><br><strong id="edit-revenue-gross">0 ETB</strong></p>
+            <p><span class="text-slate-500">Estimated Value</span><br><strong id="edit-revenue-value">0 ETB</strong></p>
+          </div>
+        </div>
 
         <div>
           <label for="edit-operator-email" class="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">{{ t.portal.operatorEmailLabel }}</label>
@@ -1455,6 +1504,16 @@
 {% endblock %}
 
 {% block scripts %}
+<div id="lottery-action-dialog" class="hidden fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="lottery-action-dialog-title">
+  <div class="w-full max-w-sm rounded-xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] p-5 shadow-2xl">
+    <h3 id="lottery-action-dialog-title" class="font-semibold text-slate-900 dark:text-white">Confirm lottery action</h3>
+    <p id="lottery-action-dialog-message" class="mt-2 text-sm text-slate-600 dark:text-zinc-300"></p>
+    <div class="mt-5 flex justify-end gap-2">
+      <button type="button" id="lottery-action-dialog-cancel" class="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-zinc-700">Cancel</button>
+      <button type="button" id="lottery-action-dialog-confirm" class="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold text-white">Confirm</button>
+    </div>
+  </div>
+</div>
 <script type="module" src="/static/js/ball_machine_3d.js"></script>
 <script src="/static/js/live_draw.js"></script>
 <script src="/static/js/portal.js?v=3"></script>

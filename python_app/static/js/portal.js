@@ -284,7 +284,9 @@
       var status = row.getAttribute('data-status') || 'active';
       var searchableText = (row.getAttribute('data-search') || '').toLowerCase();
       var matchesFilter =
-        activeCompanyLotteryFilter === 'all' || status === activeCompanyLotteryFilter;
+        activeCompanyLotteryFilter === 'all'
+          ? status !== 'archived'
+          : status === activeCompanyLotteryFilter;
       var matchesSearch = !query || searchableText.indexOf(query) !== -1;
       row.classList.toggle('hidden', !(matchesFilter && matchesSearch));
     });
@@ -307,6 +309,7 @@
       applyCompanyLotteryFilter();
     });
   });
+  applyCompanyLotteryFilter();
 
   // Orders Sub-Tabs & Search (Admin & Company)
   var orderSearchInput = document.getElementById('portal-order-search');
@@ -1178,9 +1181,22 @@
       if (feeEl) feeEl.textContent = fee.toLocaleString('en-US') + ' ETB';
       if (valueEl) valueEl.textContent = value.toLocaleString('en-US') + ' ETB';
       if (createMarketWarning) {
-        var showWarning = value > 0 && gross > 0 && gross < value;
-        createMarketWarning.textContent = showWarning ? 'Warning: projected ticket revenue is lower than the estimated vehicle value.' : '';
-        createMarketWarning.classList.toggle('hidden', !showWarning);
+        var warning = '';
+        if (value > 0 && gross > 0 && gross < value) {
+          warning = boot.lang === 'am'
+            ? 'ገቢው ከመኪናው ዋጋ ያነሰ ነው። ገንዘብ ሊያጡ ይችላሉ።'
+            : boot.lang === 'om'
+              ? 'Galii qaalii konkolaataa gadi buʼeera. Maallaqa dhabuu dandeessa.'
+              : 'Revenue is below the car\'s value. You may lose money.';
+        } else if (value > 0 && gross > value * 3) {
+          warning = boot.lang === 'am'
+            ? 'የትኬት ዋጋው ከመኪናው ዋጋ ጋር ሲነጻጸር በጣም ከፍተኛ ይመስላል። እባክዎ አረጋግጡ።'
+            : boot.lang === 'om'
+              ? 'Gatii tikeetii gatii konkolaataa waliin yoo madaalamu baay’ee ol dheeraa fakkaata. Mee ilaali.'
+              : 'Ticket price looks very high compared to the car\'s value. Please double-check.';
+        }
+        createMarketWarning.textContent = warning;
+        createMarketWarning.classList.toggle('hidden', !warning);
       }
     }
     if (createMarketInput) {
@@ -1352,6 +1368,7 @@
       var drawInput = btn.getAttribute('data-draw-input') || '2026-12-25T18:00';
       var opEmail = btn.getAttribute('data-operator-email') || '';
       var ticketPrice = btn.getAttribute('data-ticket-price') || '100';
+      var marketValue = btn.getAttribute('data-market-value') || '';
       var serviceFee = btn.getAttribute('data-service-fee') || '0';
       var permitNumber = btn.getAttribute('data-permit-number') || '';
       var inspectionLocation = btn.getAttribute('data-inspection-location') || '';
@@ -1370,6 +1387,9 @@
       document.getElementById('edit-draw-date').value = drawInput;
       document.getElementById('edit-operator-email').value = opEmail;
       document.getElementById('edit-ticket-price').value = ticketPrice;
+      var editMarketValue = document.getElementById('edit-market-value');
+      if (editMarketValue) editMarketValue.value = marketValue;
+      if (typeof updateEditRevenuePreview === 'function') updateEditRevenuePreview();
       var editFeeEl = document.getElementById('edit-service-fee');
       if (editFeeEl) editFeeEl.value = serviceFee;
       var editPermitEl = document.getElementById('edit-permit-number');
@@ -1399,6 +1419,41 @@
   });
 
   if (editForm) {
+    var editTicketPriceInput = document.getElementById('edit-ticket-price');
+    var editTotalTicketsInput = document.getElementById('edit-total-tickets');
+    var editMarketValueInput = document.getElementById('edit-market-value');
+    window.updateEditRevenuePreview = function () {
+      var total = Number(editTotalTicketsInput ? editTotalTicketsInput.value : 0);
+      var price = Number(editTicketPriceInput ? editTicketPriceInput.value : 0);
+      var value = parseMarketValueText(editMarketValueInput ? editMarketValueInput.value : '');
+      var gross = total * price;
+      var grossEl = document.getElementById('edit-revenue-gross');
+      var valueEl = document.getElementById('edit-revenue-value');
+      var warningEl = document.getElementById('edit-revenue-warning');
+      if (grossEl) grossEl.textContent = gross.toLocaleString('en-US') + ' ETB';
+      if (valueEl) valueEl.textContent = value.toLocaleString('en-US') + ' ETB';
+      var warning = '';
+      if (value > 0 && gross > 0 && gross < value) {
+        warning = boot.lang === 'am'
+          ? 'ገቢው ከመኪናው ዋጋ ያነሰ ነው። ገንዘብ ሊያጡ ይችላሉ።'
+          : boot.lang === 'om'
+            ? 'Galii qaalii konkolaataa gadi buʼeera. Maallaqa dhabuu dandeessa.'
+            : 'Revenue is below the car\'s value. You may lose money.';
+      } else if (value > 0 && gross > value * 3) {
+        warning = boot.lang === 'am'
+          ? 'የትኬት ዋጋው ከመኪናው ዋጋ ጋር ሲነጻጸር በጣም ከፍተኛ ይመስላል። እባክዎ አረጋግጡ።'
+          : boot.lang === 'om'
+            ? 'Gatii tikeetii gatii konkolaataa waliin yoo madaalamu baay’ee ol dheeraa fakkaata. Mee ilaali.'
+            : 'Ticket price looks very high compared to the car\'s value. Please double-check.';
+      }
+      if (warningEl) {
+        warningEl.textContent = warning;
+        warningEl.classList.toggle('hidden', !warning);
+      }
+    };
+    [editTicketPriceInput, editTotalTicketsInput, editMarketValueInput].forEach(function (el) {
+      if (el) el.addEventListener('input', updateEditRevenuePreview);
+    });
     editForm.addEventListener('submit', async function (e) {
       e.preventDefault();
       var id = document.getElementById('edit-lottery-id').value;
@@ -1424,6 +1479,7 @@
       var twitchLiveActive = Boolean(editTwitchLiveActiveEl && editTwitchLiveActiveEl.checked);
       var totalTickets = Number(document.getElementById('edit-total-tickets').value);
       var status = document.getElementById('edit-status').value;
+      var marketValueEtb = parseMarketValueText(document.getElementById('edit-market-value').value);
 
       function showEditError(msg) {
         if (!editErrorBox) return;
@@ -1489,6 +1545,7 @@
           twitchLiveActive: twitchLiveActive,
           totalTickets: Math.round(totalTickets),
           status: status,
+          marketValueEtb: marketValueEtb,
         };
         if (editPermitEl) updatePayload.permitNumber = permitNumber;
         if (editInspEl) updatePayload.inspectionLocation = inspectionLocation;
@@ -1522,6 +1579,79 @@
         showBanner(err.message);
       }
     });
+  });
+
+  function updateLotteryCountdowns() {
+    document.querySelectorAll('[data-lottery-countdown]').forEach(function (el) {
+      var drawIso = el.getAttribute('data-draw-iso') || '';
+      var lotteryStatus = el.getAttribute('data-status') || '';
+      if (lotteryStatus === 'drawn' || lotteryStatus === 'archived') {
+        el.textContent = '';
+        return;
+      }
+      var drawTime = new Date(drawIso);
+      if (!Number.isFinite(drawTime.getTime())) {
+        el.textContent = '';
+        return;
+      }
+      var diff = drawTime.getTime() - Date.now();
+      if (diff <= 0) {
+        el.textContent = 'Draw overdue';
+        el.classList.add('text-red-600');
+        el.classList.remove('text-slate-500');
+        return;
+      }
+      var days = Math.floor(diff / 86400000);
+      var hours = Math.floor((diff % 86400000) / 3600000);
+      el.textContent = days > 0 ? 'Draw in ' + days + (days === 1 ? ' day' : ' days') : 'Draw in ' + hours + (hours === 1 ? ' hour' : ' hours');
+      el.classList.remove('text-red-600');
+    });
+  }
+  updateLotteryCountdowns();
+  window.setInterval(updateLotteryCountdowns, 60000);
+
+  var lotteryActionDialog = document.getElementById('lottery-action-dialog');
+  var lotteryActionMessage = document.getElementById('lottery-action-dialog-message');
+  var lotteryActionConfirm = document.getElementById('lottery-action-dialog-confirm');
+  var lotteryActionCancel = document.getElementById('lottery-action-dialog-cancel');
+  var pendingLotteryAction = null;
+
+  function openLotteryActionDialog(action, id, name) {
+    pendingLotteryAction = { action: action, id: id };
+    if (lotteryActionMessage) {
+      lotteryActionMessage.textContent = action === 'delete'
+        ? 'Delete "' + name + '"? This cannot be undone.'
+        : 'Archive "' + name + '"? It will be removed from the customer page.';
+    }
+    if (lotteryActionConfirm) lotteryActionConfirm.textContent = action === 'delete' ? 'Delete' : 'Archive';
+    if (lotteryActionDialog) lotteryActionDialog.classList.remove('hidden');
+  }
+
+  document.querySelectorAll('[data-delete-lottery], [data-archive-lottery]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var deleteAction = btn.hasAttribute('data-delete-lottery');
+      openLotteryActionDialog(deleteAction ? 'delete' : 'archive', btn.getAttribute(deleteAction ? 'data-delete-lottery' : 'data-archive-lottery'), btn.getAttribute('data-lottery-name') || '');
+    });
+  });
+  if (lotteryActionCancel) lotteryActionCancel.addEventListener('click', function () {
+    pendingLotteryAction = null;
+    if (lotteryActionDialog) lotteryActionDialog.classList.add('hidden');
+  });
+  if (lotteryActionConfirm) lotteryActionConfirm.addEventListener('click', async function () {
+    if (!pendingLotteryAction) return;
+    var action = pendingLotteryAction;
+    pendingLotteryAction = null;
+    if (lotteryActionDialog) lotteryActionDialog.classList.add('hidden');
+    try {
+      var method = action.action === 'delete' ? 'DELETE' : 'POST';
+      var endpoint = action.action === 'delete'
+        ? '/api/lotteries/' + encodeURIComponent(action.id)
+        : '/api/lotteries/' + encodeURIComponent(action.id) + '/archive';
+      await apiRequest(endpoint, method);
+      reloadWithFlash(action.action === 'delete' ? 'Lottery deleted.' : 'Lottery archived.');
+    } catch (err) {
+      showBanner(err.message);
+    }
   });
 
   // Delete Lottery (Admin)
