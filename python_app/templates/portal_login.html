@@ -2,6 +2,7 @@
 {% from "partials/icons.html" import icon %}
 
 {% block content %}
+<style>:root { font-family: "Noto Sans Ethiopic", "Nyala", "Ebrima", system-ui, sans-serif; }</style>
 <div class="min-h-screen bg-[#090B0E] text-zinc-100 flex flex-col justify-center items-center px-4 py-12 relative">
   <div class="h-[2px] w-full bg-gradient-to-r from-[#B45309] via-[#F59E0B] to-[#FACC15] fixed top-0 left-0 right-0" aria-hidden="true"></div>
 
@@ -14,14 +15,15 @@
       {{ icon('globe', 'h-3.5 w-3.5 text-emerald-400 ml-1.5 mr-0.5') }}
       {% for opt in lang_options %}
         {% set is_lang_active = opt.code == lang %}
-        <a
-          href="/portal/login?portal={{ portal }}&lang={{ opt.code }}"
+        <button
+          type="button"
+          data-language="{{ opt.code }}"
           aria-label="{{ opt.label }}"
           aria-current="{{ 'true' if is_lang_active else 'false' }}"
           class="rounded-md px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap {{ 'bg-emerald-600 text-white' if is_lang_active else 'text-zinc-300 hover:text-white' }}"
         >
           {{ opt.short }}
-        </a>
+        </button>
       {% endfor %}
     </div>
   </div>
@@ -37,14 +39,14 @@
       </div>
       <div>
         <p class="text-xs font-medium text-emerald-400">{{ t.brand }}</p>
-        <h1 class="font-display text-xl font-bold text-white">
+        <h1 data-i18n="{{ 'portal.companyTitle' if portal == 'company' else 'portal.adminTitle' }}" class="font-display text-xl font-bold text-white">
           {{ t.portal.companyTitle if portal == 'company' else t.portal.adminTitle }}
         </h1>
       </div>
     </div>
 
     {% if portal == 'company' %}
-      <p class="text-xs text-zinc-400 leading-relaxed mb-4">
+      <p data-i18n="portal.opAuthSubtitle" class="text-xs text-zinc-400 leading-relaxed mb-4">
         {{ t.portal.opAuthSubtitle }}
       </p>
 
@@ -60,7 +62,7 @@
 
         <div>
           <label for="op-login-id" class="block text-xs font-medium text-zinc-300 mb-1.5">
-            {{ t.portal.opLoginIdLabel }}
+            <span data-i18n="portal.opLoginIdLabel">{{ t.portal.opLoginIdLabel }}</span>
           </label>
           <input
             id="op-login-id"
@@ -68,6 +70,7 @@
             type="text"
             required
             value="{{ login_id or '' }}"
+            data-i18n-placeholder="portal.opLoginIdPlaceholder"
             placeholder="{{ t.portal.opLoginIdPlaceholder }}"
             autocomplete="username"
             autocapitalize="none"
@@ -79,13 +82,14 @@
 
         <div>
           <label for="op-login-password" class="block text-xs font-medium text-zinc-300 mb-1.5">
-            {{ t.portal.opPasswordLabel }}
+            <span data-i18n="portal.opPasswordLabel">{{ t.portal.opPasswordLabel }}</span>
           </label>
           <input
             id="op-login-password"
             name="password"
             type="password"
             required
+            data-i18n-placeholder="portal.opPasswordPlaceholder"
             placeholder="{{ t.portal.opPasswordPlaceholder }}"
             class="w-full rounded-lg border border-zinc-700 bg-[#090B0E] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-emerald-500 focus:outline-none"
           />
@@ -95,7 +99,7 @@
           type="submit"
           class="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-3 text-sm font-semibold text-white transition-colors cursor-pointer"
         >
-          {{ t.portal.opSignInBtn }}
+          <span data-i18n="portal.opSignInBtn">{{ t.portal.opSignInBtn }}</span>
         </button>
       </form>
 
@@ -156,8 +160,49 @@
       class="mt-4 w-full inline-flex items-center justify-center gap-2 rounded-lg border border-zinc-800 hover:border-zinc-600 px-4 py-2.5 text-xs font-medium text-zinc-300 transition-colors"
     >
       {{ icon('arrow-left', 'h-3.5 w-3.5') }}
-      <span>{{ t.portal.returnCustomer }}</span>
+      <span data-i18n="portal.returnCustomer">{{ t.portal.returnCustomer }}</span>
     </a>
   </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script id="operator-i18n-data" type="application/json">{{ operator_i18n|tojson }}</script>
+<script>
+(function () {
+  var dataEl = document.getElementById('operator-i18n-data');
+  var dictionaries = dataEl ? JSON.parse(dataEl.textContent || '{}') : {};
+  function lookup(lang, key) {
+    var parts = key.split('.');
+    var value = dictionaries[lang];
+    for (var i = 0; i < parts.length && value; i++) value = value[parts[i]];
+    if (typeof value === 'string') return value;
+    value = dictionaries.en;
+    for (var j = 0; j < parts.length && value; j++) value = value[parts[j]];
+    return typeof value === 'string' ? value : key;
+  }
+  function setLanguage(lang) {
+    if (!dictionaries[lang]) lang = 'en';
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      el.textContent = lookup(lang, el.getAttribute('data-i18n'));
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(function (el) {
+      el.placeholder = lookup(lang, el.getAttribute('data-i18n-placeholder'));
+    });
+    document.querySelectorAll('[data-language]').forEach(function (btn) {
+      var active = btn.getAttribute('data-language') === lang;
+      btn.setAttribute('aria-current', active ? 'true' : 'false');
+      btn.classList.toggle('bg-emerald-600', active);
+      btn.classList.toggle('text-white', active);
+    });
+    try { localStorage.setItem('ethio_car_lottery_lang', lang); document.cookie = 'ethio_car_lottery_lang=' + lang + '; path=/; max-age=31536000; SameSite=Lax'; } catch (_) {}
+  }
+  document.querySelectorAll('[data-language]').forEach(function (btn) {
+    btn.addEventListener('click', function () { setLanguage(btn.getAttribute('data-language') || 'en'); });
+  });
+  setLanguage(document.documentElement.lang || 'en');
+  window.setOperatorLanguage = setLanguage;
+})();
+</script>
 {% endblock %}

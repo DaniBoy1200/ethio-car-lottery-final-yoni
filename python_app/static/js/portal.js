@@ -2,12 +2,39 @@
   var bootEl = document.getElementById('portal-boot-data');
   var boot = bootEl ? JSON.parse(bootEl.textContent || '{}') : {};
   var LANG_STORAGE_KEY = 'ethio_car_lottery_lang';
+  var i18nEl = document.getElementById('operator-i18n-data');
+  var operatorI18n = i18nEl ? JSON.parse(i18nEl.textContent || '{}') : {};
+
+  function i18nLookup(lang, key) {
+    var parts = String(key || '').split('.');
+    var value = operatorI18n[lang];
+    for (var i = 0; i < parts.length && value; i++) value = value[parts[i]];
+    if (typeof value === 'string') return value;
+    value = operatorI18n.en;
+    for (var j = 0; j < parts.length && value; j++) value = value[parts[j]];
+    if (typeof value === 'string') return value;
+    return '';
+  }
+
+  function setLanguage(lang) {
+    if (!operatorI18n[lang]) lang = 'en';
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      var key = el.getAttribute('data-i18n');
+      var text = i18nLookup(lang, key);
+      if (text) el.textContent = text;
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(function (el) {
+      var text = i18nLookup(lang, el.getAttribute('data-i18n-placeholder'));
+      if (text) el.placeholder = text;
+    });
+  }
 
   if (boot.lang) {
     try {
       localStorage.setItem(LANG_STORAGE_KEY, boot.lang);
       document.cookie = LANG_STORAGE_KEY + '=' + boot.lang + '; path=/; max-age=31536000; SameSite=Lax';
     } catch (_) {}
+    setLanguage(boot.lang);
   }
 
   function applyPortalLanguage(nextLang) {
@@ -27,6 +54,7 @@
       btn.classList.toggle('text-slate-600', !active);
       btn.classList.toggle('dark:text-zinc-300', !active);
     });
+    setLanguage(nextLang);
 
     try {
       var url = new URL(window.location.href);

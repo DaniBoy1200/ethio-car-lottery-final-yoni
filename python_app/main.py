@@ -852,6 +852,13 @@ def _template_globals(lang: Language) -> dict[str, Any]:
         "lang": lang,
         "lang_options": LANG_OPTIONS,
         "t": TRANSLATIONS[lang],
+        "operator_i18n": {
+            code: {
+                "brand": TRANSLATIONS[code]["brand"],
+                "portal": TRANSLATIONS[code]["portal"],
+            }
+            for code in ("en", "am", "om")
+        },
         "format_currency": lambda amt: format_currency(amt, lang),
         "display_combination": display_combination,
         "format_ticket_number3": format_ticket_number3,
