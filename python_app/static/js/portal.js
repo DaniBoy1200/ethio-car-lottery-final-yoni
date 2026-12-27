@@ -72,12 +72,17 @@
   // Language toggle across portal views (updates state + localStorage without reloading or clearing auth)
   document.querySelectorAll('[data-toggle-lang]').forEach(function (btn) {
     btn.addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      var nextLang = btn.getAttribute('data-toggle-lang') || 'en';
-      applyPortalLanguage(nextLang);
+      try {
+        e.preventDefault();
+        e.stopPropagation();
+        var nextLang = btn.getAttribute('data-toggle-lang') || 'en';
+        applyPortalLanguage(nextLang);
+      } catch (error) {
+        console.error('Language switch failed', error);
+      }
     });
   });
+  window.setAdminLanguage = applyPortalLanguage;
 
   // Status banner helpers
   var banner = document.getElementById('portal-status-banner');
@@ -101,18 +106,26 @@
   var crumbEl = document.getElementById('admin-active-crumb');
 
   function setActiveTab(tabId) {
-    tabButtons.forEach(function (btn) {
-      var isMatch = btn.getAttribute('data-portal-tab') === tabId;
-      btn.classList.toggle('bg-emerald-600', isMatch);
-      btn.classList.toggle('text-white', isMatch);
-      btn.classList.toggle('text-slate-600', !isMatch);
-      btn.classList.toggle('dark:text-zinc-400', !isMatch);
-      if (isMatch && crumbEl) {
-        crumbEl.textContent = btn.getAttribute('data-tab-label') || tabId;
-      }
-    });
+    try {
+      tabButtons.forEach(function (btn) {
+        var isMatch = btn.getAttribute('data-portal-tab') === tabId;
+        btn.classList.toggle('bg-emerald-600', isMatch);
+        btn.classList.toggle('text-white', isMatch);
+        btn.classList.toggle('text-slate-600', !isMatch);
+        btn.classList.toggle('dark:text-zinc-400', !isMatch);
+        if (isMatch && crumbEl) {
+          crumbEl.textContent = btn.getAttribute('data-tab-label') || tabId;
+        }
+      });
+    } catch (error) {
+      console.error('Portal tab buttons failed', error);
+    }
     sections.forEach(function (sec) {
-      sec.classList.toggle('hidden', sec.getAttribute('data-portal-section') !== tabId);
+      try {
+        sec.classList.toggle('hidden', sec.getAttribute('data-portal-section') !== tabId);
+      } catch (error) {
+        console.error('Portal section failed', error);
+      }
     });
     try {
       sessionStorage.setItem(tabStorageKey, tabId);
