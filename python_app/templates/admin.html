@@ -20,9 +20,9 @@
           ('orders', t.portal.orders, 'ticket'),
           ('financials', t.portal.financialSummaryTitle, 'file-spreadsheet'),
           ('winners', t.portal.winners, 'award'),
-          ('prizes', t.portal.prizes, 'trophy'),
           ('results', t.portal.results, 'history'),
           ('inquiries', t.portal.inquiries, 'inbox'),
+          ('operators', t.portal.operators, 'building-2'),
           ('access', t.portal.access, 'users'),
           ('accounts', t.portal.customerAccounts, 'contact'),
           ('pin-reset', t.portal.customerPinReset, 'key'),
@@ -115,14 +115,6 @@
             </button>
           {% endfor %}
         </div>
-        <button
-          type="button"
-          id="open-offline-booking-btn"
-          class="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 px-3.5 py-2 text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-300 cursor-pointer whitespace-nowrap shrink-0"
-        >
-          {{ icon('ticket', 'h-4 w-4') }}
-          <span>{{ t.portal.bookOfflineCashBtn }}</span>
-        </button>
 
       </div>
     </header>
@@ -147,20 +139,27 @@
             {{ icon('search', 'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400') }}
             <input id="admin-lottery-search" type="text" placeholder="{{ t.portal.lotterySearchPlaceholder }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm" />
           </div>
-          <button type="button" id="open-create-lottery-btn" class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-semibold text-white">
-            {{ icon('plus', 'h-4 w-4') }} {{ t.portal.newLottery }}
-          </button>
         </div>
         <div class="flex flex-wrap gap-1 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
           {% for filter, label in [('all', t.portal.lotteryFilterAll), ('active', t.portal.lotteryFilterActive), ('paused', t.portal.lotteryFilterPaused), ('archived', 'Archived')] %}
           <button type="button" data-admin-lottery-filter="{{ filter }}" class="rounded-lg px-3 py-1.5 text-xs font-semibold {{ 'bg-emerald-600 text-white' if filter == 'all' else 'text-slate-600 dark:text-zinc-400' }}">{{ label }}</button>
           {% endfor %}
         </div>
+        <div class="flex items-center gap-2">
+          <label for="admin-lottery-operator-filter" class="text-xs text-slate-500">Operator</label>
+          <select id="admin-lottery-operator-filter" class="rounded-lg border border-slate-200 px-2 py-1.5 text-xs dark:border-zinc-700 dark:bg-[#11151B]">
+            <option value="">All operators</option>
+            {% for operator in operators %}
+            <option value="{{ operator.email|lower }}">{{ operator.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
         <div class="overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-[#11151B]">
           <table class="w-full text-left text-sm">
             <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
               <tr>
                 <th class="py-3 px-4">Vehicle</th>
+                <th class="py-3 px-4">Operator</th>
                 <th class="py-3 px-4">Organizer / Company</th>
                 <th class="py-3 px-4">{{ t.lotteries.ticketPrice }}</th>
                 <th class="py-3 px-4">{{ t.lotteries.sold }}</th>
@@ -172,8 +171,19 @@
               {% for car in lotteries %}
               {% set st = car.status or 'active' %}
               {% set sold_pct = [100, ((car.ticketsSold / (car.totalTickets or 1)) * 100)|round(1)]|min %}
-              <tr data-admin-lottery-row="{{ car.id }}" data-status="{{ st }}" data-search="{{ (car.name + ' ' + car.trim + ' ' + (car.companyName or car.operatorEmail or ''))|lower }}">
+              <tr data-admin-lottery-row="{{ car.id }}" data-status="{{ st }}" data-operator="{{ (car.operatorEmail or '')|lower }}" data-search="{{ (car.name + ' ' + car.trim + ' ' + (car.companyName or car.operatorEmail or ''))|lower }}">
                 <td class="py-3.5 px-4"><p class="font-medium">{{ car.name }}</p><p class="text-xs text-slate-500">{{ car.trim }}</p></td>
+                <td class="py-3.5 px-4 text-xs">
+                  {% if car.operatorEmail %}{{ car.operatorEmail }}{% else %}
+                  <span class="rounded-full bg-amber-500/10 px-2 py-1 text-amber-700">Unassigned</span>
+                  <select data-admin-assign-operator="{{ car.id }}" class="mt-2 block rounded border px-2 py-1 text-xs">
+                    <option value="">Assign to operator</option>
+                    {% for operator in operators %}
+                    <option value="{{ operator.uid }}">{{ operator.name }}</option>
+                    {% endfor %}
+                  </select>
+                  {% endif %}
+                </td>
                 <td class="py-3.5 px-4 text-xs">{{ car.companyName or car.operatorEmail or '—' }}</td>
                 <td class="py-3.5 px-4 font-mono-tabular text-xs">{{ format_currency(car.ticketPriceEtb) }}</td>
                 <td class="py-3.5 px-4">
@@ -188,16 +198,10 @@
                 </td>
                 <td class="py-3.5 px-4">
                   <div class="flex justify-end gap-1.5">
-                    <button type="button" data-edit-lottery="{{ car.id }}" data-name="{{ car.name }}" data-trim="{{ car.trim }}" data-draw-input="{{ car.localDrawInput }}" data-operator-email="{{ car.operatorEmail or '' }}" data-ticket-price="{{ car.ticketPriceEtb }}" data-total-tickets="{{ car.totalTickets }}" data-tickets-sold="{{ car.ticketsSold }}" data-status="{{ st }}" data-market-value="{{ car.marketValueDisplay or car.marketValueEtb }}" data-company-name="{{ car.companyName or car.operatorEmail or '' }}" data-permit-number="{{ car.permitNumber or '' }}" class="rounded-md border px-2 py-1 text-xs">Edit</button>
-                    <button type="button" data-clone-lottery="{{ car.id }}" class="rounded-md border px-2 py-1 text-xs">Duplicate</button>
                     {% if st != 'drawn' %}
-                    <button type="button" data-toggle-lottery="{{ car.id }}" class="rounded-md border px-2 py-1 text-xs">{{ 'Resume' if st == 'paused' else 'Pause' }}</button>
+                    <button type="button" data-admin-toggle-lottery="{{ car.id }}" class="rounded-md border px-2 py-1 text-xs">{{ 'Resume' if st == 'paused' else 'Pause' }}</button>
                     {% endif %}
-                    {% if (car.ticketsSold or 0) > 0 %}
-                    <button type="button" data-archive-lottery="{{ car.id }}" data-lottery-name="{{ car.name }}" class="rounded-md border px-2 py-1 text-xs">Archive</button>
-                    {% else %}
-                    <button type="button" data-delete-lottery="{{ car.id }}" data-lottery-name="{{ car.name }}" class="rounded-md border border-red-300 px-2 py-1 text-xs text-red-700">Delete</button>
-                    {% endif %}
+                    <button type="button" data-admin-archive-lottery="{{ car.id }}" data-lottery-name="{{ car.name }}" class="rounded-md border px-2 py-1 text-xs">Archive</button>
                   </div>
                 </td>
               </tr>
@@ -778,6 +782,51 @@
           {% endfor %}
         </div>
         {% endif %}
+      </div>
+
+      {# 7. Company Operators Section #}
+      <div data-portal-section="operators" class="portal-section hidden grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-hidden">
+          <div class="px-6 py-4 border-b border-slate-200 dark:border-zinc-800">
+            <h2 class="font-display text-base font-semibold">Authorized Company Operators ({{ operators|length }})</h2>
+          </div>
+          {% if operators|length == 0 %}
+          <div class="p-8 text-sm text-slate-500 dark:text-zinc-400">No Company Operators registered yet.</div>
+          {% else %}
+          <div class="divide-y divide-slate-200 dark:divide-zinc-800">
+            {% for comp in operators %}
+            <div class="px-6 py-4 flex items-center justify-between gap-4">
+              <div>
+                <p class="font-medium text-slate-900 dark:text-white">{{ comp.name }} ({{ comp.email }})</p>
+                <p class="text-xs text-slate-500 dark:text-zinc-400 font-mono-tabular">UID: {{ comp.uid }}</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" data-reset-operator="{{ comp.uid }}" data-operator-email="{{ comp.email }}" data-operator-phone="{{ comp.phoneNumber }}" data-has-password="{{ 'true' if comp.passwordSet else 'false' }}" class="rounded-md border border-slate-200 dark:border-zinc-700 px-3 py-1.5 text-xs text-amber-700 dark:text-amber-300">{{ 'Reset password' if comp.passwordSet else 'Set password' }}</button>
+                <button type="button" data-revoke-operator="{{ comp.uid }}" class="rounded-md border border-slate-200 dark:border-zinc-700 px-3 py-1.5 text-xs text-red-600 dark:text-red-400">Revoke</button>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+        <div class="lg:col-span-5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-6">
+          <h2 class="font-display text-base font-semibold mb-4">Authorize Company Operator</h2>
+          <form id="add-operator-form" class="space-y-3">
+            <input id="op-uid" type="text" required placeholder="Operator UID" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-xs" />
+            <input id="op-email" type="email" required placeholder="operator@company.com" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-xs" />
+            <input id="op-phone" type="tel" placeholder="+251 911 223 344" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-xs" />
+            <input id="op-label" type="text" required placeholder="Operator / Branch Name" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-xs" />
+            <input id="op-password" type="password" required minlength="8" placeholder="Password" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-xs" />
+            <button type="submit" class="w-full rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white">Authorize Company Access</button>
+          </form>
+          <div id="operator-credentials-once" class="hidden mt-5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs">
+            <p class="font-semibold text-emerald-700 dark:text-emerald-300">Save these operator credentials now</p>
+            <p class="mt-2 text-slate-700 dark:text-zinc-300">Login ID: <span id="op-created-login" class="font-mono-tabular"></span></p>
+            <p class="mt-1 text-slate-700 dark:text-zinc-300">Phone: <span id="op-created-phone" class="font-mono-tabular"></span></p>
+            <p class="mt-1 text-slate-700 dark:text-zinc-300">Password: <span id="op-created-password" class="font-mono-tabular break-all"></span></p>
+            <button type="button" data-copy-operator-details class="mt-3 rounded-lg bg-emerald-600 px-3 py-2 font-semibold text-white">Copy login details</button>
+          </div>
+        </div>
       </div>
 
       {# 8. Admin Access Section #}

@@ -156,6 +156,7 @@ def _load_or_create_session_secret() -> str:
 SESSION_SECRET = _load_or_create_session_secret()
 OTP_SIGNING_SECRET = os.getenv("OTP_SIGNING_SECRET", "").strip() or SESSION_SECRET
 PORTAL_PASSCODE = os.getenv("PORTAL_PASSCODE", "").strip()
+DEFAULT_OPERATOR_PASSWORD = os.environ.get("DEFAULT_OPERATOR_PASSWORD", "").strip()
 DEFAULT_TWITCH_CHANNEL = "yonicarekub"
 
 
@@ -243,27 +244,6 @@ CAR_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads/cars", StaticFiles(directory=str(CAR_IMAGES_DIR)), name="car_images")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 store = DataStore()
-
-
-@app.middleware("http")
-async def remove_operator_surfaces(request: Request, call_next):
-    path = request.url.path.rstrip("/") or "/"
-    if path in {"/company", "/operator"}:
-        return JSONResponse(status_code=404, content={"detail": "Not found."})
-    if path.startswith("/api/operator") or path.startswith("/api/operators"):
-        return JSONResponse(status_code=403, content={"detail": "Forbidden."})
-    if path == "/portal/login" and request.query_params.get("portal", "").strip().lower() == "company":
-        return JSONResponse(status_code=404, content={"detail": "Not found."})
-    operator_managed_mutations = (
-        path.startswith("/api/lotteries")
-        or path.startswith("/api/draws")
-        or path.startswith("/api/prizes")
-    )
-    if operator_managed_mutations and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-        staff = _current_staff_user(request, store.get_all())
-        if not staff or not staff["is_admin"]:
-            return JSONResponse(status_code=403, content={"detail": "Forbidden."})
-    return await call_next(request)
 
 
 def _is_telebirr_sandbox_effective() -> bool:
@@ -551,6 +531,9 @@ def _migrate_operator_password_storage() -> None:
         if stored and operator.get("password_hash") != stored:
             operator["password_hash"] = stored
             changed = True
+        if not operator.get("password_hash") and DEFAULT_OPERATOR_PASSWORD:
+            operator["password_hash"] = _hash_operator_password(DEFAULT_OPERATOR_PASSWORD)
+            changed = True
         normalized_email = _normalize_operator_email(operator.get("email"))
         if operator.get("email") != normalized_email:
             operator["email"] = normalized_email
@@ -678,6 +661,27 @@ def _current_staff_user(request: Request, db: dict[str, Any]) -> dict[str, Any] 
         "is_admin": is_admin,
         "is_company": is_company,
     }
+
+
+def _require_operator(staff: dict[str, Any] | None) -> dict[str, Any]:
+    if not staff or not staff["is_company"] or staff["is_admin"]:
+        raise HTTPException(status_code=403, detail="Operator access required.")
+    return staff
+
+
+def _require_admin(staff: dict[str, Any] | None) -> dict[str, Any]:
+    if not staff or not staff["is_admin"]:
+        raise HTTPException(status_code=403, detail="Admin access required.")
+    return staff
+
+
+def _require_operator_lottery(db: dict[str, Any], staff: dict[str, Any], lottery_id: str) -> dict[str, Any]:
+    lottery = next((l for l in db.get("lotteries", []) if l.get("id") == lottery_id), None)
+    if not lottery:
+        raise HTTPException(status_code=404, detail="Lottery not found.")
+    if lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+        raise HTTPException(status_code=403, detail="Forbidden for this lottery.")
+    return lottery
 
 
 def _verify_firebase_id_token(token: str) -> dict[str, str] | None:
@@ -2151,7 +2155,10 @@ def operator_portal_alias(
     request: Request,
     ethio_car_lottery_lang: str | None = Cookie(default=None),
 ):
-    raise HTTPException(status_code=404, detail="Not found.")
+    lang = _resolve_lang(request, ethio_car_lottery_lang)
+    response = RedirectResponse(url=f"/company?lang={lang}", status_code=302)
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @app.get("/company", response_class=HTMLResponse)
@@ -2159,7 +2166,6 @@ def company_portal(
     request: Request,
     ethio_car_lottery_lang: str | None = Cookie(default=None),
 ):
-    raise HTTPException(status_code=404, detail="Not found.")
     lang = _resolve_lang(request, ethio_car_lottery_lang)
     db = store.get_all()
     if cleanup_expired_pending_orders(db):
@@ -2167,7 +2173,9 @@ def company_portal(
     staff = _current_staff_user(request, db)
     if not staff:
         return RedirectResponse(url=f"/portal/login?portal=company&lang={lang}", status_code=302)
-    if not (staff["is_company"] or staff["is_admin"]):
+    if staff["is_admin"]:
+        raise HTTPException(status_code=403, detail="Operator access required.")
+    if not staff["is_company"]:
         return RedirectResponse(url=f"/?lang={lang}&unauthorized=1", status_code=302)
 
     all_lotteries = [
@@ -2219,7 +2227,7 @@ def company_portal(
             **_template_globals(lang),
             "staff": staff,
             "is_admin_preview": False,
-            "lotteries": all_lotteries,
+            "lotteries": assigned_lotteries if not staff["is_admin"] else all_lotteries,
             "assigned_lotteries": assigned_lotteries,
             "orders": assigned_orders,
             "notification_members": _build_notification_members(db),
@@ -2589,6 +2597,16 @@ class LotteryUpdatePayload(BaseModel):
 
 class LotteryRulesPayload(BaseModel):
     requireFullSoldBeforeDraw: bool
+
+
+class AdminLotteryOverridePayload(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
+    status: Literal["active", "paused"] | None = None
+    operatorUid: str | None = Field(default=None, max_length=128)
+
+
+class AdminOrderCancelPayload(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=500)
 
 
 class OfflineCashBookingPayload(BaseModel):
@@ -3804,7 +3822,7 @@ async def create_ticket_order(
             if not ticket_num or int(ticket_num) > grid_total:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Select valid ticket numbers between 0001 and {format_ticket_number3(grid_total)}.",
+                    detail=f"Select valid ticket numbers between {format_ticket_number(1, grid_total)} and {format_ticket_number(grid_total, grid_total)}.",
                 )
             if ticket_num in seen_in_order:
                 raise HTTPException(
@@ -3940,6 +3958,8 @@ def approve_ticket_order(order_id: str, request: Request):
             if expired_cleaned:
                 store.save_all(db)
             raise HTTPException(status_code=401, detail="Unauthorized.")
+        if staff["is_admin"]:
+            raise HTTPException(status_code=403, detail="Operator access required.")
 
         order = next((o for o in db.get("orders", []) if o.get("id") == order_id), None)
         if not order:
@@ -4076,6 +4096,8 @@ async def reject_ticket_order(order_id: str, request: Request):
         staff = _current_staff_user(request, db)
         if not staff:
             raise HTTPException(status_code=401, detail="Unauthorized.")
+        if staff["is_admin"]:
+            raise HTTPException(status_code=403, detail="Operator access required.")
 
         order = next((o for o in db.get("orders", []) if o.get("id") == order_id), None)
         if not order:
@@ -4134,7 +4156,7 @@ async def reject_ticket_order(order_id: str, request: Request):
 
 
 @app.post("/api/admin/orders/{order_id}/cancel")
-def cancel_ticket_order(order_id: str, request: Request):
+def cancel_ticket_order(order_id: str, request: Request, payload: AdminOrderCancelPayload):
     if not _verify_same_origin_ajax(request):
         raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
 
@@ -4143,6 +4165,7 @@ def cancel_ticket_order(order_id: str, request: Request):
         staff = _current_staff_user(request, db)
         if not staff or not staff["is_admin"]:
             raise HTTPException(status_code=403, detail="Admin access required.")
+        reason = payload.reason.strip()
 
         order = next((o for o in db.get("orders", []) if o.get("id") == order_id), None)
         if not order:
@@ -4185,6 +4208,7 @@ def cancel_ticket_order(order_id: str, request: Request):
         order["cancellationReason"] = (
             "Cancelled by administrator; tickets released. This action does not process a refund."
         )
+        order["cancellationReason"] = reason
         order["status"] = "CANCELLED"
         order["paymentStatus"] = "PAID" if was_paid else "CANCELLED"
 
@@ -4198,7 +4222,7 @@ def cancel_ticket_order(order_id: str, request: Request):
             order_id=order.get("id"),
             summary=(
                 f"Cancelled order {order['id']} and released {quantity} ticket(s); "
-                "payment history retained and no refund processed."
+                f"payment history retained and no refund processed. Reason: {reason}"
             ),
             details="Released tickets: "
             + ", ".join(display_combination(ticket) for ticket in (order.get("ticketNumbers") or [])),
@@ -4219,8 +4243,7 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
         db = store.get_all()
         cleanup_expired_pending_orders(db)
         staff = _current_staff_user(request, db)
-        if not staff:
-            raise HTTPException(status_code=401, detail="Unauthorized.")
+        staff = _require_operator(staff)
 
         lottery = next((l for l in db["lotteries"] if l["id"] == payload.lotteryId), None)
         if not lottery or lottery.get("status", "active") != "active":
@@ -4233,10 +4256,19 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
         if len(clean_name) < 2:
             raise HTTPException(status_code=400, detail="Buyer full name is required (at least 2 characters).")
 
-        clean_phone = normalize_ethio_phone(payload.phoneNumber)
-        compact_phone = re.sub(r"\s+", "", clean_phone)
-        if not re.fullmatch(r"\+251[79]\d{8}", compact_phone):
+        raw_phone_digits = re.sub(r"\D", "", payload.phoneNumber or "")
+        if raw_phone_digits.startswith("251") and len(raw_phone_digits) == 12:
+            local_digits = raw_phone_digits[3:]
+        elif raw_phone_digits.startswith("0") and len(raw_phone_digits) == 10:
+            local_digits = raw_phone_digits[1:]
+        elif len(raw_phone_digits) == 9:
+            local_digits = raw_phone_digits
+        else:
+            local_digits = ""
+        if len(local_digits) != 9 or local_digits[0] not in {"7", "9"}:
             raise HTTPException(status_code=400, detail="Enter a valid Ethiopian mobile number (+251 9XX XXX XXX).")
+        clean_phone = "+251 " + local_digits[:3] + " " + local_digits[3:6] + " " + local_digits[6:]
+        compact_phone = "+251" + local_digits
 
         raw_cash_ref = normalize_transaction_ref(payload.transactionRef or payload.cashReceiptRef or "")
         if raw_cash_ref and is_duplicate_active_transaction_ref(db, raw_cash_ref):
@@ -4259,7 +4291,7 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
             if not t_num or int(t_num) > grid_total:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Select valid ticket numbers between 0001 and {format_ticket_number3(grid_total)}.",
+                    detail=f"Select valid ticket numbers between {format_ticket_number(1, grid_total)} and {format_ticket_number(grid_total, grid_total)}.",
                 )
             if t_num in seen:
                 raise HTTPException(status_code=400, detail=f"Duplicate ticket number: #{t_num}.")
@@ -4355,9 +4387,9 @@ def list_operator_audit_logs(request: Request):
     staff = _current_staff_user(request, db)
     if not staff:
         raise HTTPException(status_code=401, detail="Unauthorized.")
-    all_logs = db.get("operator_audit_logs", [])
     if staff["is_admin"]:
-        return {"logs": all_logs[:200]}
+        raise HTTPException(status_code=403, detail="Operator access required.")
+    all_logs = db.get("operator_audit_logs", [])
     assigned_ids = {
         l["id"]
         for l in db.get("lotteries", [])
@@ -4380,10 +4412,12 @@ def list_operator_financials(request: Request):
     staff = _current_staff_user(request, db)
     if not staff:
         raise HTTPException(status_code=401, detail="Unauthorized.")
+    if staff["is_admin"]:
+        raise HTTPException(status_code=403, detail="Operator access required.")
     return {
         "summaries": build_financial_summaries(
             db,
-            None if staff["is_admin"] else staff["email"],
+            staff["email"],
         )
     }
 
@@ -4396,10 +4430,12 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
     staff = _current_staff_user(request, db)
     if not staff:
         raise HTTPException(status_code=401, detail="Unauthorized.")
+    if staff["is_admin"]:
+        raise HTTPException(status_code=403, detail="Operator access required.")
     lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
     if not lottery:
         raise HTTPException(status_code=404, detail="Lottery not found.")
-    if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+    if lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
         raise HTTPException(status_code=403, detail="Forbidden for this lottery.")
 
     header = [
@@ -4647,9 +4683,7 @@ def submit_contact(payload: ContactCreatePayload):
 def create_lottery(request: Request, payload: LotteryCreatePayload):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-
+    staff = _require_operator(staff)
     return _create_lottery_record(db, staff, payload)
 
 
@@ -4657,8 +4691,7 @@ def create_lottery(request: Request, payload: LotteryCreatePayload):
 async def create_lottery_with_image(request: Request):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
+    staff = _require_operator(staff)
 
     form = await request.form()
     image_upload = form.get("image")
@@ -4679,12 +4712,8 @@ async def create_lottery_with_image(request: Request):
 async def update_lottery_image(lottery_id: str, request: Request):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-
-    lottery = next((item for item in db["lotteries"] if item.get("id") == lottery_id), None)
-    if not lottery:
-        raise HTTPException(status_code=404, detail="Lottery not found.")
+    staff = _require_operator(staff)
+    lottery = _require_operator_lottery(db, staff, lottery_id)
     form = await request.form()
     image_upload = form.get("image")
     if not isinstance(image_upload, UploadFile) or not image_upload.filename:
@@ -4787,12 +4816,8 @@ def _create_lottery_record(
 def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayload):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-
-    lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
-    if not lottery:
-        raise HTTPException(status_code=404, detail="Lottery not found.")
+    staff = _require_operator(staff)
+    lottery = _require_operator_lottery(db, staff, lottery_id)
 
     sold = int(lottery.get("ticketsSold", 0))
     pending = sum(
@@ -4887,12 +4912,8 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
 def update_lottery_draw_rules(lottery_id: str, request: Request, payload: LotteryRulesPayload):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-
-    lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
-    if not lottery:
-        raise HTTPException(status_code=404, detail="Lottery not found.")
+    staff = _require_operator(staff)
+    lottery = _require_operator_lottery(db, staff, lottery_id)
 
     lottery["requireFullSoldBeforeDraw"] = bool(payload.requireFullSoldBeforeDraw)
     append_operator_audit_log(
@@ -4914,12 +4935,8 @@ def update_lottery_draw_rules(lottery_id: str, request: Request, payload: Lotter
 def toggle_lottery_status(lottery_id: str, request: Request):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-
-    lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
-    if not lottery:
-        raise HTTPException(status_code=404, detail="Lottery not found.")
+    staff = _require_operator(staff)
+    lottery = _require_operator_lottery(db, staff, lottery_id)
 
     if lottery.get("status") == "drawn":
         raise HTTPException(status_code=400, detail="Drawn lotteries cannot be toggled.")
@@ -4942,14 +4959,8 @@ def toggle_lottery_status(lottery_id: str, request: Request):
 def delete_lottery(lottery_id: str, request: Request):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-
-    lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
-    if not lottery:
-        raise HTTPException(status_code=404, detail="Lottery not found.")
-    if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
-        raise HTTPException(status_code=403, detail="Forbidden.")
+    staff = _require_operator(staff)
+    lottery = _require_operator_lottery(db, staff, lottery_id)
     if int(lottery.get("ticketsSold", 0) or 0) > 0:
         raise HTTPException(status_code=409, detail="Cannot delete: tickets have been sold.")
     if any(
@@ -4975,13 +4986,8 @@ def delete_lottery(lottery_id: str, request: Request):
 def archive_lottery(lottery_id: str, request: Request):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-    lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
-    if not lottery:
-        raise HTTPException(status_code=404, detail="Lottery not found.")
-    if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
-        raise HTTPException(status_code=403, detail="Forbidden.")
+    staff = _require_operator(staff)
+    lottery = _require_operator_lottery(db, staff, lottery_id)
     lottery["status"] = "archived"
     lottery["published"] = False
     append_operator_audit_log(
@@ -4994,6 +5000,56 @@ def archive_lottery(lottery_id: str, request: Request):
     )
     store.save_all(db)
     return {"id": lottery_id, "status": "archived"}
+
+
+@app.post("/api/admin/lotteries/{lottery_id}/override")
+def admin_lottery_override(lottery_id: str, request: Request, payload: AdminLotteryOverridePayload):
+    db = store.get_all()
+    staff = _require_admin(_current_staff_user(request, db))
+    lottery = next((l for l in db.get("lotteries", []) if l.get("id") == lottery_id), None)
+    if not lottery:
+        raise HTTPException(status_code=404, detail="Lottery not found.")
+    reason = payload.reason.strip()
+    if payload.status:
+        lottery["status"] = payload.status
+        lottery["published"] = payload.status == "active"
+    if payload.operatorUid:
+        operator = next((o for o in db.get("operators", []) if o.get("uid") == payload.operatorUid), None)
+        if not operator:
+            raise HTTPException(status_code=404, detail="Operator not found.")
+        lottery["operatorEmail"] = str(operator.get("email") or "").strip().lower()
+    append_operator_audit_log(
+        db,
+        action="ADMIN_LOTTERY_OVERRIDE",
+        actor_email=staff["email"],
+        actor_role="admin",
+        lottery_id=lottery_id,
+        summary=f"Admin override: {reason}",
+    )
+    store.save_all(db)
+    return {"ok": True, "lottery": lottery}
+
+
+@app.post("/api/admin/lotteries/{lottery_id}/archive")
+def admin_archive_lottery(lottery_id: str, request: Request, payload: AdminLotteryOverridePayload):
+    db = store.get_all()
+    staff = _require_admin(_current_staff_user(request, db))
+    lottery = next((l for l in db.get("lotteries", []) if l.get("id") == lottery_id), None)
+    if not lottery:
+        raise HTTPException(status_code=404, detail="Lottery not found.")
+    reason = payload.reason.strip()
+    lottery["status"] = "archived"
+    lottery["published"] = False
+    append_operator_audit_log(
+        db,
+        action="ADMIN_LOTTERY_ARCHIVED",
+        actor_email=staff["email"],
+        actor_role="admin",
+        lottery_id=lottery_id,
+        summary=f"Admin archived lottery: {reason}",
+    )
+    store.save_all(db)
+    return {"ok": True, "lottery": lottery}
 
 
 @app.get("/api/prizes")

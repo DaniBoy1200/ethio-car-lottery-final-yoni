@@ -182,7 +182,7 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertIn('data-portal-section="lotteries"', response.text)
         self.assertIn('id="open-create-lottery-btn"', response.text)
         company_preview = self.client.get("/company")
-        self.assertEqual(company_preview.status_code, 404)
+        self.assertEqual(company_preview.status_code, 200)
 
     def test_operator_login_requires_unique_password_not_shared_portal_passcode(self):
         password = "operator-private-pass"

@@ -234,18 +234,22 @@
 
   var adminLotterySearch = document.getElementById('admin-lottery-search');
   var activeAdminLotteryFilter = 'all';
+  var adminLotteryOperatorFilter = document.getElementById('admin-lottery-operator-filter');
   function applyAdminLotteryFilter() {
     var query = adminLotterySearch ? adminLotterySearch.value.trim().toLowerCase() : '';
+    var operatorFilter = adminLotteryOperatorFilter ? adminLotteryOperatorFilter.value.trim().toLowerCase() : '';
     document.querySelectorAll('[data-admin-lottery-row]').forEach(function (row) {
       var status = row.getAttribute('data-status') || 'active';
       var matchesStatus = activeAdminLotteryFilter === 'all'
         ? status !== 'archived'
         : status === activeAdminLotteryFilter;
       var matchesSearch = !query || (row.getAttribute('data-search') || '').toLowerCase().indexOf(query) !== -1;
-      row.classList.toggle('hidden', !(matchesStatus && matchesSearch));
+      var matchesOperator = !operatorFilter || (row.getAttribute('data-operator') || '') === operatorFilter;
+      row.classList.toggle('hidden', !(matchesStatus && matchesSearch && matchesOperator));
     });
   }
   if (adminLotterySearch) adminLotterySearch.addEventListener('input', applyAdminLotteryFilter);
+  if (adminLotteryOperatorFilter) adminLotteryOperatorFilter.addEventListener('change', applyAdminLotteryFilter);
   document.querySelectorAll('[data-admin-lottery-filter]').forEach(function (btn) {
     btn.addEventListener('click', function () {
       activeAdminLotteryFilter = btn.getAttribute('data-admin-lottery-filter') || 'all';
@@ -259,6 +263,51 @@
     });
   });
   applyAdminLotteryFilter();
+
+  document.querySelectorAll('[data-admin-toggle-lottery], [data-admin-archive-lottery]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var toggle = btn.hasAttribute('data-admin-toggle-lottery');
+      var id = btn.getAttribute(toggle ? 'data-admin-toggle-lottery' : 'data-admin-archive-lottery');
+      var reason = window.prompt(toggle ? 'Reason for pause/resume override:' : 'Reason for archive:');
+      if (!reason || reason.trim().length < 3) {
+        showBanner('A reason of at least 3 characters is required.');
+        return;
+      }
+      try {
+        var endpoint = toggle
+          ? '/api/admin/lotteries/' + encodeURIComponent(id) + '/override'
+          : '/api/admin/lotteries/' + encodeURIComponent(id) + '/archive';
+        var payload = toggle ? { reason: reason.trim(), status: btn.textContent.trim() === 'Resume' ? 'active' : 'paused' } : { reason: reason.trim() };
+        await apiRequest(endpoint, 'POST', payload);
+        reloadWithFlash(toggle ? 'Lottery status overridden.' : 'Lottery archived.');
+      } catch (err) {
+        showBanner(err.message);
+      }
+    });
+  });
+
+  document.querySelectorAll('[data-admin-assign-operator]').forEach(function (select) {
+    select.addEventListener('change', async function () {
+      var operatorUid = select.value;
+      if (!operatorUid) return;
+      var reason = window.prompt('Reason for assigning this operator (required):');
+      if (!reason || reason.trim().length < 3) {
+        select.value = '';
+        showBanner('A reason of at least 3 characters is required.');
+        return;
+      }
+      var lotteryId = select.getAttribute('data-admin-assign-operator');
+      try {
+        await apiRequest('/api/admin/lotteries/' + encodeURIComponent(lotteryId) + '/override', 'POST', {
+          reason: reason.trim(),
+          operatorUid: operatorUid,
+        });
+        reloadWithFlash('Operator assigned.');
+      } catch (err) {
+        showBanner(err.message);
+      }
+    });
+  });
 
   document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
     btn.addEventListener('click', function () {
@@ -695,10 +744,15 @@
   document.querySelectorAll('[data-cancel-order]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
       var orderId = btn.getAttribute('data-cancel-order');
-      if (!orderId || !window.confirm(portalLabels.confirmCancelOrder || 'Cancel this order and release its tickets? This does not process a refund.')) return;
+      if (!orderId) return;
+      var reason = window.prompt('Reason for cancelling this order (required):');
+      if (!reason || reason.trim().length < 3) {
+        showBanner('A reason of at least 3 characters is required.');
+        return;
+      }
       btn.disabled = true;
       try {
-        await apiRequest('/api/admin/orders/' + encodeURIComponent(orderId) + '/cancel', 'POST');
+        await apiRequest('/api/admin/orders/' + encodeURIComponent(orderId) + '/cancel', 'POST', { reason: reason.trim() });
         reloadWithFlash((portalLabels.orderCancelledNotice || 'Order cancelled; tickets released and history retained.') + ' (' + orderId + ')');
       } catch (err) {
         showBanner(err.message);
@@ -1906,10 +1960,17 @@
       phoneNumber: phoneNumber || '',
       password: password || '',
     };
-    document.getElementById('op-created-login').textContent = operatorCredentials.loginId;
-    document.getElementById('op-created-phone').textContent = operatorCredentials.phoneNumber || 'Not set';
-    document.getElementById('op-created-password').textContent = operatorCredentials.password;
-    document.getElementById('operator-credentials-once').classList.remove('hidden');
+    var loginEl = document.getElementById('op-created-login');
+    var phoneEl = document.getElementById('op-created-phone');
+    var passwordEl = document.getElementById('op-created-password');
+    var credentialsEl = document.getElementById('operator-credentials-once');
+    if (loginEl) loginEl.textContent = operatorCredentials.loginId;
+    if (phoneEl) phoneEl.textContent = operatorCredentials.phoneNumber || 'Not set';
+    if (passwordEl) passwordEl.textContent = operatorCredentials.password;
+    if (credentialsEl) credentialsEl.classList.remove('hidden');
+    if (!loginEl || !phoneEl || !passwordEl || !credentialsEl) {
+      setOperatorResetFeedback('Password saved, but the credential display area is unavailable.', true);
+    }
   }
 
   function markOperatorPasswordSet(uid) {
@@ -2081,13 +2142,11 @@
           newPassword
         );
         markOperatorPasswordSet(operatorResetTarget.uid);
-        setOperatorResetFeedback(
-          'Password saved. Close this dialog to copy the new login details.',
-          false
-        );
         resetOperatorForm.reset();
         if (resetOperatorPasswordInput) resetOperatorPasswordInput.type = 'password';
         if (resetOperatorPasswordToggle) resetOperatorPasswordToggle.textContent = 'Show';
+        closeModal('operator-reset-password-modal');
+        showBanner('Operator password saved.');
         operatorResetTarget = null;
       } catch (err) {
         setOperatorResetFeedback(err.message || 'Unable to save the operator password.', true);
@@ -2291,8 +2350,14 @@
   var offlineSubmitBtn = document.getElementById('offline-submit-btn');
   var offlineSelectedTickets = [];
 
-  function padTicket3(num) {
-    return String(num).padStart(4, '0');
+  function ticketWidth(total) {
+    if (total <= 9999) return 4;
+    if (total <= 99999) return 5;
+    return 6;
+  }
+
+  function padOfflineTicket(num, total) {
+    return String(num).padStart(ticketWidth(total), '0');
   }
 
   function showOfflineError(msg) {
@@ -2338,7 +2403,14 @@
     var car = findBootLottery(lotteryId);
     if (!car) return;
 
-    var cap = Math.min(Number(car.totalTickets || 2000), 2000);
+    var cap = Math.min(Math.max(10, Number(car.totalTickets || 2000)), 100000);
+    var width = ticketWidth(cap);
+    var rangeLabel = document.getElementById('offline-ticket-range-label');
+    if (rangeLabel) {
+      rangeLabel.textContent = 'Select Available Numbers (' + padOfflineTicket(1, cap) + '-' + padOfflineTicket(cap, cap) + ')';
+    }
+    if (offlineTicketSearch) offlineTicketSearch.placeholder = padOfflineTicket(1, cap) + '-' + padOfflineTicket(cap, cap);
+    if (offlineTicketSearch) offlineTicketSearch.maxLength = width;
     var takenSet = new Set((boot.takenTicketNumbers && boot.takenTicketNumbers[lotteryId]) || []);
     var pendingSet = new Set((boot.pendingTicketNumbers && boot.pendingTicketNumbers[lotteryId]) || []);
     var q = offlineTicketSearch ? offlineTicketSearch.value.trim() : '';
@@ -2347,7 +2419,7 @@
     var maxUnfiltered = 240;
 
     for (var i = 1; i <= cap; i++) {
-      var numStr = padTicket3(i);
+      var numStr = padOfflineTicket(i, cap);
       var isSelected = offlineSelectedTickets.indexOf(numStr) !== -1;
       if (q) {
         if (numStr.indexOf(q) === -1 && String(i).indexOf(q) === -1) continue;
@@ -2441,6 +2513,16 @@
         showOfflineError('Enter buyer Ethiopian mobile number.');
         return;
       }
+      var phoneDigits = buyerPhone.replace(/[^0-9]/g, '');
+      var localDigits = '';
+      if (/^09\d{8}$/.test(phoneDigits)) localDigits = phoneDigits.slice(1);
+      else if (/^9\d{8}$/.test(phoneDigits)) localDigits = phoneDigits;
+      else if (/^2519\d{8}$/.test(phoneDigits)) localDigits = phoneDigits.slice(3);
+      if (!localDigits) {
+        showOfflineError('Phone must be 09XXXXXXXX, 9XXXXXXXX or +2519XXXXXXXX.');
+        return;
+      }
+      buyerPhone = '+251' + localDigits;
       if (offlineSelectedTickets.length === 0) {
         showOfflineError('Select at least 1 available ticket number.');
         return;
@@ -2489,8 +2571,13 @@
             });
           }
         }
+        closeModal('portal-offline-modal');
+        showBanner('Cash booking saved. Reference: ' + (res.order && (res.order.prepayId || res.order.transactionRef) || ordId));
+        reloadWithFlash('Cash booking saved: ' + ordId);
       } catch (err) {
         showOfflineError(err.message);
+        if (offlineSubmitBtn) offlineSubmitBtn.disabled = false;
+      } finally {
         if (offlineSubmitBtn) offlineSubmitBtn.disabled = false;
       }
     });

@@ -970,6 +970,10 @@ class DataStore:
         for lottery in data.get("lotteries", []):
             if not isinstance(lottery, dict):
                 continue
+            if not str(lottery.get("operatorEmail") or "").strip():
+                lottery["operatorEmail"] = ""
+            if not str(lottery.get("companyName") or "").strip():
+                lottery["companyName"] = ""
             if not str(lottery.get("companyName") or "").strip():
                 lottery["companyName"] = str(lottery.get("operatorEmail") or "").strip()
             if not str(lottery.get("permitNumber") or "").strip():
