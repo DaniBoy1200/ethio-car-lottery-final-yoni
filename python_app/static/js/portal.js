@@ -13,47 +13,29 @@
     value = operatorI18n.en;
     for (var j = 0; j < parts.length && value; j++) value = value[parts[j]];
     if (typeof value === 'string') return value;
-    return '';
+    var fallback = String(key || '').split('.').pop().replace(/([a-z])([A-Z])/g, '$1 $2');
+    return fallback ? fallback.charAt(0).toUpperCase() + fallback.slice(1) : '';
   }
 
-  function setLanguage(lang) {
-    if (!operatorI18n[lang]) lang = 'en';
-    document.querySelectorAll('[data-i18n]').forEach(function (el) {
-      var key = el.getAttribute('data-i18n');
-      var text = i18nLookup(lang, key);
-      if (text) el.textContent = text;
-    });
-    document.querySelectorAll('[data-i18n-placeholder]').forEach(function (el) {
-      var text = i18nLookup(lang, el.getAttribute('data-i18n-placeholder'));
-      if (text) el.placeholder = text;
-    });
-    var titleEl = document.getElementById('company-mobile-page-title');
-    var titleKeys = {
-      overview: 'portal.overview',
-      lotteries: 'portal.lotteries',
-      members: 'portal.membersTicketHistory',
-      draw: 'portal.draw',
-      orders: 'portal.orders',
-      notifications: 'portal.notificationBroadcastSection',
-      financials: 'portal.financialSummaryTitle',
-      prizes: 'portal.prizes',
-      results: 'portal.results'
-    };
-    var activeTab = 'overview';
-    try { activeTab = sessionStorage.getItem('ethio_portal_active_tab_' + window.location.pathname) || 'overview'; } catch (_) {}
-    if (titleEl) titleEl.textContent = i18nLookup(lang, titleKeys[activeTab] || titleKeys.overview) || titleEl.textContent;
+  var titleKeys = {
+    overview: 'portal.overview',
+    lotteries: 'portal.lotteries',
+    members: 'portal.membersTicketHistory',
+    draw: 'portal.draw',
+    orders: 'portal.orders',
+    notifications: 'portal.notificationBroadcastSection',
+    financials: 'portal.financialSummaryTitle',
+    prizes: 'portal.prizes',
+    results: 'portal.results'
+  };
+
+  function activePortalTab() {
+    try { return sessionStorage.getItem('ethio_portal_active_tab_' + window.location.pathname) || 'overview'; }
+    catch (_) { return 'overview'; }
   }
 
-  if (boot.lang) {
-    try {
-      localStorage.setItem(LANG_STORAGE_KEY, boot.lang);
-      document.cookie = LANG_STORAGE_KEY + '=' + boot.lang + '; path=/; max-age=31536000; SameSite=Lax';
-    } catch (_) {}
-    setLanguage(boot.lang);
-  }
-
-  function applyPortalLanguage(nextLang) {
-    if (nextLang !== 'en' && nextLang !== 'am' && nextLang !== 'om') return;
+  function setLanguage(nextLang) {
+    if (nextLang !== 'en' && nextLang !== 'am' && nextLang !== 'om') nextLang = 'en';
     boot.lang = nextLang;
     document.documentElement.lang = nextLang;
     try {
@@ -69,35 +51,41 @@
       btn.classList.toggle('text-slate-600', !active);
       btn.classList.toggle('dark:text-zinc-300', !active);
     });
-    setLanguage(nextLang);
 
-    try {
-      var url = new URL(window.location.href);
-      url.searchParams.set('lang', nextLang);
-      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
-    } catch (_) {}
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      var text = i18nLookup(nextLang, el.getAttribute('data-i18n'));
+      if (text) el.textContent = text;
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(function (el) {
+      var text = i18nLookup(nextLang, el.getAttribute('data-i18n-placeholder'));
+      if (text) el.placeholder = text;
+    });
+    document.querySelectorAll('[data-i18n-aria]').forEach(function (el) {
+      var text = i18nLookup(nextLang, el.getAttribute('data-i18n-aria'));
+      if (text) el.setAttribute('aria-label', text);
+    });
+
+    var titleEl = document.getElementById('company-mobile-page-title');
+    if (titleEl) titleEl.textContent = i18nLookup(nextLang, titleKeys[activePortalTab()] || titleKeys.overview);
+    if (typeof updateLotteryCountdowns === 'function') updateLotteryCountdowns();
   }
+
+  if (boot.lang) setLanguage(boot.lang);
 
   window.addEventListener('storage', function (e) {
     if (e.key === LANG_STORAGE_KEY && (e.newValue === 'en' || e.newValue === 'am' || e.newValue === 'om') && e.newValue !== boot.lang) {
-      applyPortalLanguage(e.newValue);
+      setLanguage(e.newValue);
     }
   });
 
-  // Language toggle across portal views (updates state + localStorage without reloading or clearing auth)
   document.querySelectorAll('[data-toggle-lang]').forEach(function (btn) {
     btn.addEventListener('click', function (e) {
-      try {
-        e.preventDefault();
-        e.stopPropagation();
-        var nextLang = btn.getAttribute('data-toggle-lang') || 'en';
-        applyPortalLanguage(nextLang);
-      } catch (error) {
-        console.error('Language switch failed', error);
-      }
+      e.preventDefault();
+      e.stopPropagation();
+      setLanguage(btn.getAttribute('data-toggle-lang') || 'en');
     });
   });
-  window.setAdminLanguage = applyPortalLanguage;
+  window.setAdminLanguage = setLanguage;
 
   // Status banner helpers
   var banner = document.getElementById('portal-status-banner');
@@ -1835,14 +1823,21 @@
       }
       var diff = drawTime.getTime() - Date.now();
       if (diff <= 0) {
-        el.textContent = 'Draw overdue';
+        el.textContent = i18nLookup(boot.lang || 'en', 'portal.drawOverdue');
         el.classList.add('text-red-600');
         el.classList.remove('text-slate-500');
         return;
       }
       var days = Math.floor(diff / 86400000);
       var hours = Math.floor((diff % 86400000) / 3600000);
-      el.textContent = days > 0 ? 'Draw in ' + days + (days === 1 ? ' day' : ' days') : 'Draw in ' + hours + (hours === 1 ? ' hour' : ' hours');
+      var prefix = i18nLookup(boot.lang || 'en', 'portal.drawIn');
+      if (days > 0) {
+        var dayLabel = i18nLookup(boot.lang || 'en', days === 1 ? 'portal.day' : 'portal.days');
+        el.textContent = prefix + ' ' + days + ' ' + dayLabel;
+      } else {
+        var hourLabel = i18nLookup(boot.lang || 'en', hours === 1 ? 'portal.hour' : 'portal.hours');
+        el.textContent = prefix + ' ' + hours + ' ' + hourLabel;
+      }
       el.classList.remove('text-red-600');
     });
   }
