@@ -705,6 +705,53 @@ def _require_operator(staff: dict[str, Any] | None) -> dict[str, Any]:
     return staff
 
 
+def _operator_uid_for_staff(db: dict[str, Any], staff: dict[str, Any]) -> str:
+    staff_uid = str(staff.get("uid") or "").strip()
+    if staff_uid:
+        return staff_uid
+    email = str(staff.get("email") or "").strip().lower()
+    operator = next(
+        (
+            item for item in db.get("operators", [])
+            if str(item.get("email") or "").strip().lower() == email
+        ),
+        None,
+    )
+    return str((operator or {}).get("uid") or "").strip()
+
+
+def _operator_owns_record(
+    db: dict[str, Any],
+    staff: dict[str, Any],
+    owner_email: Any,
+    owner_uid: Any,
+    operator_uid: str | None = None,
+) -> bool:
+    record_uid = str(owner_uid or "").strip()
+    if operator_uid is None:
+        operator_uid = _operator_uid_for_staff(db, staff)
+    if record_uid:
+        return bool(operator_uid and record_uid == operator_uid)
+    email = str(staff.get("email") or "").strip().lower()
+    return bool(email and str(owner_email or "").strip().lower() == email)
+
+
+def _operator_lottery_ids(db: dict[str, Any], staff: dict[str, Any]) -> set[str]:
+    operator_uid = _operator_uid_for_staff(db, staff)
+    return {
+        str(lottery.get("id") or "")
+        for lottery in db.get("lotteries", [])
+        if str(lottery.get("id") or "")
+        and _operator_owns_record(
+            db,
+            staff,
+            lottery.get("operatorEmail"),
+            lottery.get("operatorUid"),
+            operator_uid,
+        )
+    }
+
+
 def _require_admin(staff: dict[str, Any] | None) -> dict[str, Any]:
     if not staff or not staff["is_admin"]:
         raise HTTPException(status_code=403, detail="Admin access required.")
@@ -715,7 +762,7 @@ def _require_operator_lottery(db: dict[str, Any], staff: dict[str, Any], lottery
     lottery = next((l for l in db.get("lotteries", []) if l.get("id") == lottery_id), None)
     if not lottery:
         raise HTTPException(status_code=404, detail="Lottery not found.")
-    if lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+    if lottery_id not in _operator_lottery_ids(db, staff):
         raise HTTPException(status_code=403, detail="Forbidden for this lottery.")
     return lottery
 
@@ -1564,14 +1611,20 @@ def _filter_operator_notifications(db: dict[str, Any], staff: dict[str, Any]) ->
     return out
 
 
-def _build_notification_members(db: dict[str, Any]) -> list[dict[str, Any]]:
+def _build_notification_members(
+    db: dict[str, Any],
+    lottery_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
     rounds_by_phone: dict[str, set[str]] = {}
     lotteries_by_id = {str(l.get("id") or ""): l for l in db.get("lotteries", [])}
     for order in db.get("orders", []):
         if not is_paid_order(order):
             continue
+        lottery_id = str(order.get("lotteryId") or "")
+        if lottery_ids is not None and lottery_id not in lottery_ids:
+            continue
         phone_key = normalize_phone_key(order.get("phoneNumber"))
-        lottery = lotteries_by_id.get(str(order.get("lotteryId") or ""))
+        lottery = lotteries_by_id.get(lottery_id)
         round_name = str((lottery or {}).get("name") or order.get("carName") or "").strip()
         if phone_key and round_name:
             rounds_by_phone.setdefault(phone_key, set()).add(round_name)
@@ -1584,6 +1637,8 @@ def _build_notification_members(db: dict[str, Any]) -> list[dict[str, Any]]:
         phone_key = normalize_phone_key(participant.get("compactPhone") or phone)
         name = str(participant.get("participantName") or "").strip() or "Registered member"
         round_names = sorted(rounds_by_phone.get(phone_key, set()))
+        if lottery_ids is not None and not round_names:
+            continue
         search_terms = [name, phone, *round_names]
         if any("land cruiser" in value.lower() for value in round_names):
             search_terms.append("land cruser")
@@ -1643,6 +1698,118 @@ def _notification_metrics(db: dict[str, Any], notification_id: str) -> dict[str,
 
 def _notification_campaign_for_admin(db: dict[str, Any], campaign: dict[str, Any]) -> dict[str, Any]:
     return {**campaign, "metrics": _notification_metrics(db, str(campaign.get("id") or ""))}
+
+
+def _notification_campaign_summary(
+    campaigns: list[dict[str, Any]],
+    serialized: list[dict[str, Any]],
+) -> dict[str, int]:
+    return {
+        "campaigns": len(campaigns),
+        "sent": sum(1 for item in campaigns if item.get("status") == "SENT"),
+        "scheduled": sum(1 for item in campaigns if item.get("status") == "SCHEDULED"),
+        "failed": sum(1 for item in campaigns if item.get("status") == "FAILED"),
+        "targeted": sum(int(item["metrics"]["totalTargeted"]) for item in serialized),
+        "delivered": sum(int(item["metrics"]["delivered"]) for item in serialized),
+        "failedRecipients": sum(int(item["metrics"]["failed"]) for item in serialized),
+        "read": sum(int(item["metrics"]["read"]) for item in serialized),
+    }
+
+
+def _create_notification_campaign(
+    db: dict[str, Any],
+    staff: dict[str, Any],
+    payload: AdminNotificationCreatePayload,
+    members: list[dict[str, Any]],
+    all_target_description: str,
+    audit_action: str,
+    lottery_ids: set[str] | None = None,
+) -> tuple[str, dict[str, Any]]:
+    title = payload.title.strip()
+    body = payload.body.strip()
+    if not title or not body:
+        raise HTTPException(status_code=422, detail="Title and message body are required.")
+
+    scheduled_at = (
+        _parse_notification_schedule(payload.scheduledAt)
+        if payload.sendMode == "SCHEDULED"
+        else datetime.now(timezone.utc)
+    )
+    member_map = {str(member["id"]): member for member in members}
+    if payload.audienceType == "ALL":
+        targets = members
+    else:
+        requested_ids = list(
+            dict.fromkeys(
+                str(value).strip()
+                for value in payload.participantIds
+                if str(value).strip()
+            )
+        )
+        if not requested_ids:
+            raise HTTPException(status_code=422, detail="Select at least one registered member.")
+        if any(member_id not in member_map for member_id in requested_ids):
+            raise HTTPException(status_code=422, detail="One or more selected members are no longer active.")
+        targets = [member_map[member_id] for member_id in requested_ids]
+    if not targets:
+        raise HTTPException(status_code=409, detail="There are no active registered members to notify.")
+
+    now = datetime.now(timezone.utc).isoformat()
+    notification_id = f"NTF-{uuid.uuid4().hex[:16].upper()}"
+    campaign: dict[str, Any] = {
+        "id": notification_id,
+        "title": title,
+        "body": body,
+        "channel": payload.channel,
+        "audienceType": payload.audienceType,
+        "targetDescription": (
+            f"{all_target_description} ({len(targets)})"
+            if payload.audienceType == "ALL"
+            else f"{len(targets)} selected member{'s' if len(targets) != 1 else ''}"
+        ),
+        "targetCount": len(targets),
+        "status": "QUEUED" if payload.sendMode == "NOW" else "SCHEDULED",
+        "sendMode": payload.sendMode,
+        "scheduledAt": scheduled_at.isoformat(),
+        "createdAt": now,
+        "createdBy": staff["email"],
+    }
+    operator_uid = _operator_uid_for_staff(db, staff)
+    if operator_uid:
+        campaign["createdByUid"] = operator_uid
+    if lottery_ids is not None:
+        campaign["lotteryIds"] = sorted(lottery_ids)
+
+    in_app_status = "PENDING" if payload.channel in ("In-App", "Both") else "NONE"
+    sms_status = "PENDING" if payload.channel in ("SMS (+251)", "Both") else "NONE"
+    recipient_rows = [
+        {
+            "id": f"CNT-{uuid.uuid4().hex[:16].upper()}",
+            "notificationId": notification_id,
+            "recipientParticipantId": member["id"],
+            "recipientPhone": member["phoneNumber"],
+            "participantName": member["name"],
+            "title": title,
+            "body": body,
+            "channel": payload.channel,
+            "inAppStatus": in_app_status,
+            "smsStatus": sms_status,
+            "createdAt": now,
+            "read": False,
+        }
+        for member in targets
+    ]
+    db.setdefault("admin_notifications", []).insert(0, campaign)
+    db.setdefault("customer_notifications", []).extend(recipient_rows)
+    append_operator_audit_log(
+        db,
+        action=audit_action,
+        actor_email=staff["email"],
+        actor_role="admin" if staff["is_admin"] else "operator",
+        summary=f"Created notification {notification_id} for {campaign['targetDescription']} via {payload.channel}.",
+    )
+    store.save_all(db)
+    return notification_id, _notification_campaign_for_admin(db, campaign)
 
 
 def _parse_notification_schedule(raw: str | None) -> datetime:
@@ -2461,18 +2628,17 @@ def company_portal(
         }
         for l in db["lotteries"]
     ]
+    assigned_lottery_ids = _operator_lottery_ids(db, staff)
     assigned_lotteries = [
-        lottery
-        for lottery in all_lotteries
-        if lottery.get("operatorEmail", "").strip().lower() == staff["email"]
+        lottery for lottery in all_lotteries
+        if str(lottery.get("id") or "") in assigned_lottery_ids
     ]
     assigned_orders = [
         o
         for o in db["orders"]
-        if o.get("operatorEmail", "").strip().lower() == staff["email"]
+        if str(o.get("lotteryId") or "") in assigned_lottery_ids
     ]
 
-    assigned_lottery_ids = {l["id"] for l in assigned_lotteries}
     assigned_prizes = _sanitize_prizes(
         [p for p in db.get("prizes", []) if p.get("lotteryId") in assigned_lottery_ids]
     )
@@ -2488,6 +2654,8 @@ def company_portal(
 
     filtered_notifs = _filter_operator_notifications(db, staff)
     unread_notifs_count = sum(1 for n in filtered_notifs if not n.get("read"))
+    taken_ticket_numbers = _build_taken_ticket_numbers_map(db)
+    pending_ticket_numbers = _build_pending_ticket_numbers_map(db)
 
     response = templates.TemplateResponse(
         "company.html",
@@ -2499,15 +2667,30 @@ def company_portal(
             "lotteries": assigned_lotteries if not staff["is_admin"] else all_lotteries,
             "assigned_lotteries": assigned_lotteries,
             "orders": assigned_orders,
-            "notification_members": _build_notification_members(db),
+            "notification_members": _build_notification_members(
+                db,
+                lottery_ids=assigned_lottery_ids,
+            ),
             "prizes": assigned_prizes,
             "draw_results": assigned_draw_results,
-            "financial_summaries": build_financial_summaries(db, staff["email"]),
+            "financial_summaries": [
+                summary
+                for summary in build_financial_summaries(db)
+                if str(summary.get("lotteryId") or "") in assigned_lottery_ids
+            ],
             "audit_logs_ops": assigned_ops_logs,
             "notifications": filtered_notifs[:100],
             "unread_notifications_count": unread_notifs_count,
-            "taken_ticket_numbers_map": _build_taken_ticket_numbers_map(db),
-            "pending_ticket_numbers_map": _build_pending_ticket_numbers_map(db),
+            "taken_ticket_numbers_map": {
+                lottery_id: numbers
+                for lottery_id, numbers in taken_ticket_numbers.items()
+                if lottery_id in assigned_lottery_ids
+            },
+            "pending_ticket_numbers_map": {
+                lottery_id: numbers
+                for lottery_id, numbers in pending_ticket_numbers.items()
+                if lottery_id in assigned_lottery_ids
+            },
             "live_draw_showcase": _build_live_draw_showcase(db),
             "members_by_lottery": build_members_by_lottery(
                 db,
@@ -2978,11 +3161,8 @@ def get_members_by_lottery(request: Request, response: Response):
     staff = _current_staff_user(request, db)
     if staff:
         assigned_ids = {
-            str(lottery.get("id") or "")
-            for lottery in db.get("lotteries", [])
-            if staff["is_admin"]
-            or str(lottery.get("operatorEmail") or "").strip().lower() == staff["email"]
-        }
+            str(lottery.get("id") or "") for lottery in db.get("lotteries", [])
+        } if staff["is_admin"] else _operator_lottery_ids(db, staff)
         return {
             "rounds": build_members_by_lottery(
                 db,
@@ -3419,9 +3599,7 @@ async def mark_customer_messages_read(request: Request):
 @app.get("/api/admin/notifications")
 def list_admin_notifications(request: Request):
     db = store.get_all()
-    staff = _current_staff_user(request, db)
-    if not staff or not (staff["is_admin"] or staff["is_company"]):
-        raise HTTPException(status_code=403, detail="Admin or operator access required.")
+    _require_admin(_current_staff_user(request, db))
     campaigns = sorted(
         db.get("admin_notifications", []),
         key=lambda item: str(item.get("createdAt") or ""),
@@ -3431,19 +3609,9 @@ def list_admin_notifications(request: Request):
         _notification_campaign_for_admin(db, campaign)
         for campaign in campaigns
     ]
-    summary = {
-        "campaigns": len(campaigns),
-        "sent": sum(1 for item in campaigns if item.get("status") == "SENT"),
-        "scheduled": sum(1 for item in campaigns if item.get("status") == "SCHEDULED"),
-        "failed": sum(1 for item in campaigns if item.get("status") == "FAILED"),
-        "targeted": sum(int(item["metrics"]["totalTargeted"]) for item in serialized),
-        "delivered": sum(int(item["metrics"]["delivered"]) for item in serialized),
-        "failedRecipients": sum(int(item["metrics"]["failed"]) for item in serialized),
-        "read": sum(int(item["metrics"]["read"]) for item in serialized),
-    }
     return {
         "notifications": serialized,
-        "summary": summary,
+        "summary": _notification_campaign_summary(campaigns, serialized),
         "deliveryNote": "SMS delivery counts reflect gateway acceptance; carrier delivery receipts are not connected.",
     }
 
@@ -3457,88 +3625,17 @@ def create_admin_notification(
     if not _verify_same_origin_ajax(request):
         raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
 
-    title = payload.title.strip()
-    body = payload.body.strip()
-    if not title or not body:
-        raise HTTPException(status_code=422, detail="Title and message body are required.")
-
-    scheduled_at = (
-        _parse_notification_schedule(payload.scheduledAt)
-        if payload.sendMode == "SCHEDULED"
-        else datetime.now(timezone.utc)
-    )
-    scheduled_iso = scheduled_at.isoformat()
-
     with ORDER_TX_LOCK:
         db = store.get_all()
-        staff = _current_staff_user(request, db)
-        if not staff or not (staff["is_admin"] or staff["is_company"]):
-            raise HTTPException(status_code=403, detail="Admin or operator access required.")
-
-        members = _build_notification_members(db)
-        member_map = {str(member["id"]): member for member in members}
-        if payload.audienceType == "ALL":
-            targets = members
-        else:
-            requested_ids = list(dict.fromkeys(str(value).strip() for value in payload.participantIds if str(value).strip()))
-            if not requested_ids:
-                raise HTTPException(status_code=422, detail="Select at least one registered member.")
-            if any(member_id not in member_map for member_id in requested_ids):
-                raise HTTPException(status_code=422, detail="One or more selected members are no longer active.")
-            targets = [member_map[member_id] for member_id in requested_ids]
-        if not targets:
-            raise HTTPException(status_code=409, detail="There are no active registered members to notify.")
-
-        now = datetime.now(timezone.utc).isoformat()
-        notification_id = f"NTF-{uuid.uuid4().hex[:16].upper()}"
-        campaign = {
-            "id": notification_id,
-            "title": title,
-            "body": body,
-            "channel": payload.channel,
-            "audienceType": payload.audienceType,
-            "targetDescription": (
-                f"All active registered members ({len(targets)})"
-                if payload.audienceType == "ALL"
-                else f"{len(targets)} selected member{'s' if len(targets) != 1 else ''}"
-            ),
-            "targetCount": len(targets),
-            "status": "QUEUED" if payload.sendMode == "NOW" else "SCHEDULED",
-            "sendMode": payload.sendMode,
-            "scheduledAt": scheduled_iso,
-            "createdAt": now,
-            "createdBy": staff["email"],
-        }
-        in_app_status = "PENDING" if payload.channel in ("In-App", "Both") else "NONE"
-        sms_status = "PENDING" if payload.channel in ("SMS (+251)", "Both") else "NONE"
-        recipient_rows = [
-            {
-                "id": f"CNT-{uuid.uuid4().hex[:16].upper()}",
-                "notificationId": notification_id,
-                "recipientParticipantId": member["id"],
-                "recipientPhone": member["phoneNumber"],
-                "participantName": member["name"],
-                "title": title,
-                "body": body,
-                "channel": payload.channel,
-                "inAppStatus": in_app_status,
-                "smsStatus": sms_status,
-                "createdAt": now,
-                "read": False,
-            }
-            for member in targets
-        ]
-        db.setdefault("admin_notifications", []).insert(0, campaign)
-        db.setdefault("customer_notifications", []).extend(recipient_rows)
-        append_operator_audit_log(
+        staff = _require_admin(_current_staff_user(request, db))
+        notification_id, result = _create_notification_campaign(
             db,
-            action="ADMIN_NOTIFICATION_CREATED",
-            actor_email=staff["email"],
-            actor_role="admin" if staff["is_admin"] else "operator",
-            summary=f"Created notification {notification_id} for {campaign['targetDescription']} via {payload.channel}.",
+            staff,
+            payload,
+            _build_notification_members(db),
+            "All active registered members",
+            "ADMIN_NOTIFICATION_CREATED",
         )
-        store.save_all(db)
-        result = _notification_campaign_for_admin(db, campaign)
 
     if payload.sendMode == "NOW":
         background_tasks.add_task(_dispatch_admin_notification_campaign, notification_id)
@@ -3551,9 +3648,7 @@ def cancel_scheduled_admin_notification(notification_id: str, request: Request):
         raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
     with ORDER_TX_LOCK:
         db = store.get_all()
-        staff = _current_staff_user(request, db)
-        if not staff or not (staff["is_admin"] or staff["is_company"]):
-            raise HTTPException(status_code=403, detail="Admin or operator access required.")
+        staff = _require_admin(_current_staff_user(request, db))
         campaign = next(
             (item for item in db.get("admin_notifications", []) if item.get("id") == notification_id),
             None,
@@ -3590,23 +3685,155 @@ def get_operator_notifications(request: Request):
     }
 
 
+@app.get("/api/operator/members")
+def list_operator_members(request: Request):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    return {
+        "rounds": build_members_by_lottery(
+            db,
+            lottery_ids=_operator_lottery_ids(db, staff),
+            show_full_phone=True,
+        )
+    }
+
+
+@app.get("/api/operator/lotteries")
+def list_operator_lotteries(request: Request):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    owned_ids = _operator_lottery_ids(db, staff)
+    return {
+        "lotteries": [
+            {
+                "id": str(lottery.get("id") or ""),
+                "name": str(lottery.get("name") or ""),
+                "status": str(lottery.get("status") or ""),
+                "ticketsSold": int(lottery.get("ticketsSold", 0) or 0),
+                "totalTickets": int(lottery.get("totalTickets", 0) or 0),
+                "requireFullSoldBeforeDraw": bool(lottery.get("requireFullSoldBeforeDraw", False)),
+            }
+            for lottery in db.get("lotteries", [])
+            if str(lottery.get("id") or "") in owned_ids
+            and lottery.get("status") == "active"
+        ]
+    }
+
+
+@app.get("/api/operator/orders")
+def list_operator_orders(request: Request):
+    db = store.get_all()
+    if cleanup_expired_pending_orders(db):
+        store.save_all(db)
+    staff = _require_operator(_current_staff_user(request, db))
+    owned_ids = _operator_lottery_ids(db, staff)
+    return {
+        "orders": [
+            order
+            for order in db.get("orders", [])
+            if str(order.get("lotteryId") or "") in owned_ids
+        ]
+    }
+
+
 @app.get("/api/operator/broadcasts")
 def list_operator_broadcasts(request: Request):
     db = store.get_all()
-    staff = _current_staff_user(request, db)
-    if not staff or not (staff["is_admin"] or staff["is_company"]):
-        raise HTTPException(status_code=403, detail="Operator access required.")
+    staff = _require_operator(_current_staff_user(request, db))
     campaigns = sorted(
-        db.get("admin_notifications", []),
+        [
+            campaign
+            for campaign in db.get("admin_notifications", [])
+            if _operator_owns_record(
+                db,
+                staff,
+                campaign.get("createdBy"),
+                campaign.get("createdByUid"),
+            )
+        ],
         key=lambda item: str(item.get("createdAt") or ""),
         reverse=True,
     )
+    serialized = [
+        _notification_campaign_for_admin(db, campaign)
+        for campaign in campaigns[:100]
+    ]
     return {
-        "broadcasts": [
-            _notification_campaign_for_admin(db, campaign)
-            for campaign in campaigns[:100]
-        ]
+        "broadcasts": serialized,
+        "notifications": serialized,
+        "summary": _notification_campaign_summary(campaigns[:100], serialized),
     }
+
+
+@app.post("/api/operator/broadcasts")
+def create_operator_broadcast(
+    payload: AdminNotificationCreatePayload,
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        staff = _require_operator(_current_staff_user(request, db))
+        owned_ids = _operator_lottery_ids(db, staff)
+        notification_id, notification = _create_notification_campaign(
+            db,
+            staff,
+            payload,
+            _build_notification_members(db, lottery_ids=owned_ids),
+            "Members with tickets in your lotteries",
+            "OPERATOR_BROADCAST_CREATED",
+            lottery_ids=owned_ids,
+        )
+
+    if payload.sendMode == "NOW":
+        background_tasks.add_task(_dispatch_admin_notification_campaign, notification_id)
+    return JSONResponse(
+        status_code=201,
+        content={"ok": True, "notification": notification},
+    )
+
+
+@app.delete("/api/operator/broadcasts/{notification_id}")
+def cancel_operator_broadcast(notification_id: str, request: Request):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        staff = _require_operator(_current_staff_user(request, db))
+        campaign = next(
+            (
+                item
+                for item in db.get("admin_notifications", [])
+                if item.get("id") == notification_id
+            ),
+            None,
+        )
+        if not campaign:
+            raise HTTPException(status_code=404, detail="Notification campaign not found.")
+        is_owner = _operator_owns_record(
+            db,
+            staff,
+            campaign.get("createdBy"),
+            campaign.get("createdByUid"),
+        )
+        if not is_owner:
+            raise HTTPException(status_code=403, detail="Forbidden for this broadcast.")
+        if campaign.get("status") != "SCHEDULED":
+            raise HTTPException(status_code=409, detail="Only a scheduled notification can be cancelled before dispatch.")
+        campaign["status"] = "CANCELLED"
+        campaign["cancelledAt"] = datetime.now(timezone.utc).isoformat()
+        append_operator_audit_log(
+            db,
+            action="OPERATOR_BROADCAST_CANCELLED",
+            actor_email=staff["email"],
+            actor_role="operator",
+            summary=f"Cancelled scheduled notification {notification_id} before dispatch.",
+        )
+        store.save_all(db)
+        return {"ok": True, "notification": _notification_campaign_for_admin(db, campaign)}
 
 
 class OperatorInquiryReplyPayload(BaseModel):
@@ -3795,7 +4022,7 @@ def lock_draw_pool(request: Request, payload: DrawPoolLockPayload):
         lottery = next((l for l in db["lotteries"] if l["id"] == payload.lotteryId), None)
         if not lottery:
             raise HTTPException(status_code=404, detail="Lottery not found.")
-        if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+        if not staff["is_admin"] and lottery["id"] not in _operator_lottery_ids(db, staff):
             raise HTTPException(status_code=403, detail="Forbidden.")
         if lottery.get("status") == "drawn":
             raise HTTPException(status_code=409, detail="Draw already completed for this lottery.")
@@ -4236,7 +4463,7 @@ def approve_ticket_order(order_id: str, request: Request):
                 store.save_all(db)
             raise HTTPException(status_code=404, detail="Order not found.")
 
-        if not staff["is_admin"] and order.get("operatorEmail", "").strip().lower() != staff["email"]:
+        if not staff["is_admin"] and str(order.get("lotteryId") or "") not in _operator_lottery_ids(db, staff):
             if expired_cleaned:
                 store.save_all(db)
             raise HTTPException(status_code=403, detail="Forbidden for this order.")
@@ -4372,7 +4599,7 @@ async def reject_ticket_order(order_id: str, request: Request):
         if not order:
             raise HTTPException(status_code=404, detail="Order not found.")
 
-        if not staff["is_admin"] and order.get("operatorEmail", "").strip().lower() != staff["email"]:
+        if not staff["is_admin"] and str(order.get("lotteryId") or "") not in _operator_lottery_ids(db, staff):
             raise HTTPException(status_code=403, detail="Forbidden for this order.")
 
         if str(order.get("status") or "").upper() == "CANCELLED":
@@ -4518,7 +4745,7 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
         if not lottery or lottery.get("status", "active") != "active":
             raise HTTPException(status_code=404, detail="Active lottery not found.")
 
-        if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+        if not staff["is_admin"] and lottery["id"] not in _operator_lottery_ids(db, staff):
             raise HTTPException(status_code=403, detail="Forbidden for this lottery.")
 
         clean_name = payload.participantName.strip()[:120]
@@ -4653,17 +4880,9 @@ def list_operator_audit_logs(request: Request):
     db = store.get_all()
     if cleanup_expired_pending_orders(db):
         store.save_all(db)
-    staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-    if staff["is_admin"]:
-        raise HTTPException(status_code=403, detail="Operator access required.")
+    staff = _require_operator(_current_staff_user(request, db))
     all_logs = db.get("operator_audit_logs", [])
-    assigned_ids = {
-        l["id"]
-        for l in db.get("lotteries", [])
-        if str(l.get("operatorEmail") or "").strip().lower() == staff["email"]
-    }
+    assigned_ids = _operator_lottery_ids(db, staff)
     filtered = [
         log
         for log in all_logs
@@ -4678,16 +4897,22 @@ def list_operator_financials(request: Request):
     db = store.get_all()
     if cleanup_expired_pending_orders(db):
         store.save_all(db)
-    staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-    if staff["is_admin"]:
-        raise HTTPException(status_code=403, detail="Operator access required.")
+    staff = _require_operator(_current_staff_user(request, db))
+    assigned_ids = _operator_lottery_ids(db, staff)
+    logs = db.get("operator_audit_logs", [])
+    assigned_logs = [
+        log
+        for log in logs
+        if str(log.get("actorEmail") or "").strip().lower() == staff["email"]
+        or str(log.get("lotteryId") or "") in assigned_ids
+    ]
     return {
-        "summaries": build_financial_summaries(
-            db,
-            staff["email"],
-        )
+        "summaries": [
+            summary
+            for summary in build_financial_summaries(db)
+            if str(summary.get("lotteryId") or "") in assigned_ids
+        ],
+        "logs": assigned_logs[:200],
     }
 
 
@@ -4696,15 +4921,11 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
     db = store.get_all()
     if cleanup_expired_pending_orders(db):
         store.save_all(db)
-    staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
-    if staff["is_admin"]:
-        raise HTTPException(status_code=403, detail="Operator access required.")
+    staff = _require_operator(_current_staff_user(request, db))
     lottery = next((l for l in db["lotteries"] if l["id"] == lottery_id), None)
     if not lottery:
         raise HTTPException(status_code=404, detail="Lottery not found.")
-    if lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+    if lottery_id not in _operator_lottery_ids(db, staff):
         raise HTTPException(status_code=403, detail="Forbidden for this lottery.")
 
     header = [
@@ -5368,30 +5589,62 @@ def admin_archive_lottery(lottery_id: str, request: Request, payload: AdminLotte
 
 
 @app.get("/api/prizes")
-def list_prizes():
-    db = store.get_all()
-    return {"prizes": _sanitize_prizes(db.get("prizes", []))}
-
-
-@app.patch("/api/prizes/{prize_id}")
-def update_prize_claim_status(
-    prize_id: str,
-    request: Request,
-    payload: PrizeClaimStatusPayload,
-):
+def list_prizes(request: Request):
     db = store.get_all()
     staff = _current_staff_user(request, db)
-    if not staff:
-        raise HTTPException(status_code=401, detail="Unauthorized.")
+    prizes = db.get("prizes", [])
+    if staff and not staff["is_admin"]:
+        owned_ids = _operator_lottery_ids(db, staff)
+        prizes = [
+            prize
+            for prize in prizes
+            if str(prize.get("lotteryId") or "") in owned_ids
+        ]
+    return {"prizes": _sanitize_prizes(prizes)}
 
+
+@app.get("/api/operator/prizes")
+def list_operator_prizes(request: Request):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    owned_ids = _operator_lottery_ids(db, staff)
+    return {
+        "prizes": _sanitize_prizes(
+            [
+                prize
+                for prize in db.get("prizes", [])
+                if str(prize.get("lotteryId") or "") in owned_ids
+            ]
+        )
+    }
+
+
+@app.get("/api/operator/results")
+def list_operator_results(request: Request):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    owned_ids = _operator_lottery_ids(db, staff)
+    return {
+        "results": [
+            result
+            for result in db.get("draw_results", [])
+            if str(result.get("lotteryId") or "") in owned_ids
+        ]
+    }
+
+
+def _set_prize_claim_status(
+    db: dict[str, Any],
+    staff: dict[str, Any],
+    prize_id: str,
+    payload: PrizeClaimStatusPayload,
+) -> dict[str, Any]:
     prize = next((p for p in db.get("prizes", []) if p.get("prizeId") == prize_id), None)
     if not prize:
         raise HTTPException(status_code=404, detail="Prize record not found.")
 
-    if not staff["is_admin"]:
-        lottery = next((l for l in db["lotteries"] if l["id"] == prize.get("lotteryId")), None)
-        if not lottery or lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
-            raise HTTPException(status_code=403, detail="Forbidden for this prize.")
+    if not staff["is_admin"] and str(prize.get("lotteryId") or "") not in _operator_lottery_ids(db, staff):
+        raise HTTPException(status_code=403, detail="Forbidden for this prize.")
 
     updates = payload.model_dump(exclude_none=True)
     if not updates:
@@ -5414,10 +5667,46 @@ def update_prize_claim_status(
     return {"prize": _sanitize_prize(prize)}
 
 
+@app.patch("/api/prizes/{prize_id}")
+def update_prize_claim_status(
+    prize_id: str,
+    request: Request,
+    payload: PrizeClaimStatusPayload,
+):
+    db = store.get_all()
+    staff = _current_staff_user(request, db)
+    if not staff:
+        raise HTTPException(status_code=401, detail="Unauthorized.")
+    return _set_prize_claim_status(db, staff, prize_id, payload)
+
+
+@app.patch("/api/operator/prizes/{prize_id}")
+def update_operator_prize_claim_status(
+    prize_id: str,
+    request: Request,
+    payload: PrizeClaimStatusPayload,
+):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    return _set_prize_claim_status(db, staff, prize_id, payload)
+
+
 @app.get("/api/results")
-def list_draw_results(lotteryId: str | None = None, outcomeStatus: str | None = None):
+def list_draw_results(
+    request: Request,
+    lotteryId: str | None = None,
+    outcomeStatus: str | None = None,
+):
     db = store.get_all()
     results = db.get("draw_results", [])
+    staff = _current_staff_user(request, db)
+    if staff and not staff["is_admin"]:
+        owned_ids = _operator_lottery_ids(db, staff)
+        results = [
+            result
+            for result in results
+            if str(result.get("lotteryId") or "") in owned_ids
+        ]
     if lotteryId:
         results = [r for r in results if r.get("lotteryId") == lotteryId]
     if outcomeStatus:
@@ -5441,7 +5730,7 @@ def execute_draw(request: Request, payload: DrawExecutePayload):
             if expired_cleaned:
                 store.save_all(db)
             raise HTTPException(status_code=404, detail="Lottery not found.")
-        if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+        if not staff["is_admin"] and lottery["id"] not in _operator_lottery_ids(db, staff):
             if expired_cleaned:
                 store.save_all(db)
             raise HTTPException(status_code=403, detail="Forbidden.")
@@ -5539,7 +5828,7 @@ def draw_backup_winner(request: Request, payload: DrawBackupPayload):
         lottery = next((l for l in db["lotteries"] if l["id"] == payload.lotteryId), None)
         if not lottery:
             raise HTTPException(status_code=404, detail="Lottery not found.")
-        if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+        if not staff["is_admin"] and lottery["id"] not in _operator_lottery_ids(db, staff):
             raise HTTPException(status_code=403, detail="Forbidden.")
         draw_lock = db.get("draw_locks", {}).get(lottery["id"])
         if not draw_lock or draw_lock.get("lockId") != payload.lockId or draw_lock.get("status") != "completed":
@@ -5594,7 +5883,7 @@ def send_draw_winner_sms(request: Request, payload: DrawWinnerSmsPayload):
     lottery = next((l for l in db["lotteries"] if l["id"] == payload.lotteryId), None)
     if not lottery:
         raise HTTPException(status_code=404, detail="Lottery not found.")
-    if not staff["is_admin"] and lottery.get("operatorEmail", "").strip().lower() != staff["email"]:
+    if not staff["is_admin"] and lottery["id"] not in _operator_lottery_ids(db, staff):
         raise HTTPException(status_code=403, detail="Forbidden.")
     draw_lock = db.get("draw_locks", {}).get(lottery["id"])
     if not draw_lock or draw_lock.get("lockId") != payload.lockId:
