@@ -847,6 +847,68 @@ def _parse_string_array_field(raw: Any) -> list[str]:
     return []
 
 
+TOTAL_TICKETS = 2000
+
+
+_ETHIOPIC_MONTHS = (
+    "Meskerem", "Tikimt", "Hidar", "Tahsas", "Tir", "Yekatit",
+    "Megabit", "Miazia", "Ginbot", "Sene", "Hamle", "Nehasse", "Pagume",
+)
+_ETHIOPIC_MONTHS_AM = (
+    "መስከረም", "ጥቅምት", "ኅዳር", "ታኅሣሥ", "ጥር", "የካቲት",
+    "መጋቢት", "ሚያዝያ", "ግንቦት", "ሰኔ", "ሐምሌ", "ነሐሴ", "ጳጉሜ",
+)
+
+
+def _gregorian_jdn(year: int, month: int, day: int) -> int:
+    a = (14 - month) // 12
+    y = year + 4800 - a
+    m = month + 12 * a - 3
+    return day + (153 * m + 2) // 5 + 365 * y + y // 4 - y // 100 + y // 400 - 32045
+
+
+def format_ethiopian_draw_date(raw: Any, lang: Language) -> str:
+    try:
+        draw = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return ""
+    if draw.tzinfo is None:
+        draw = draw.replace(tzinfo=timezone.utc)
+    eth_year = draw.year - 7 if draw.month >= 9 else draw.year - 8
+    new_year_gregorian_year = eth_year + 7
+    following_is_leap = (
+        new_year_gregorian_year + 1
+    ) % 4 == 0 and (
+        (new_year_gregorian_year + 1) % 100 != 0 or (new_year_gregorian_year + 1) % 400 == 0
+    )
+    new_year_day = 12 if following_is_leap else 11
+    n = _gregorian_jdn(draw.year, draw.month, draw.day) - _gregorian_jdn(
+        new_year_gregorian_year, 9, new_year_day
+    )
+    if eth_year < 1:
+        return ""
+    if n < 0:
+        eth_year -= 1
+        new_year_gregorian_year = eth_year + 7
+        following_is_leap = (
+            new_year_gregorian_year + 1
+        ) % 4 == 0 and (
+            (new_year_gregorian_year + 1) % 100 != 0 or (new_year_gregorian_year + 1) % 400 == 0
+        )
+        new_year_day = 12 if following_is_leap else 11
+        n = _gregorian_jdn(draw.year, draw.month, draw.day) - _gregorian_jdn(
+            new_year_gregorian_year, 9, new_year_day
+        )
+    eth_month = n // 30 + 1
+    eth_day = n % 30 + 1
+    time = draw.strftime("%I:%M %p").lstrip("0")
+    if lang == "am":
+        return f"{_ETHIOPIC_MONTHS_AM[min(12, eth_month - 1)]} {eth_day} ቀን {eth_year} ዓ.ም. · {time}"
+    if lang == "om":
+        return f"{_ETHIOPIC_MONTHS[min(12, eth_month - 1)]} {eth_day}, Bara {eth_year} · {time}"
+    return f"{_ETHIOPIC_MONTHS[min(12, eth_month - 1)]} {eth_day}, {eth_year} EC · {time}"
+
+
 def _template_globals(lang: Language) -> dict[str, Any]:
     operator_supplement = {
         "en": {
@@ -983,6 +1045,8 @@ def _template_globals(lang: Language) -> dict[str, Any]:
         "lang": lang,
         "lang_options": LANG_OPTIONS,
         "t": TRANSLATIONS[lang],
+        "TOTAL_TICKETS": TOTAL_TICKETS,
+        "format_ethiopian_draw_date": format_ethiopian_draw_date,
         "operator_i18n": operator_i18n,
         "format_currency": lambda amt: format_currency(amt, lang),
         "display_combination": display_combination,
