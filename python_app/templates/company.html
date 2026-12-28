@@ -49,8 +49,76 @@
     </div>
   </aside>
 
+  <div id="company-mobile-overlay" class="company-mobile-overlay" aria-hidden="true"></div>
+  <aside id="company-mobile-drawer" class="company-mobile-drawer" aria-hidden="true" aria-label="Company navigation">
+    <div class="company-mobile-drawer-header">
+      <img src="/static/images/yoni-car-raffle-logo.png" alt="{{ t.brand }}" />
+      <button type="button" id="company-mobile-drawer-close" aria-label="Close navigation" class="company-mobile-drawer-close">
+        {{ icon('x', 'h-5 w-5') }}
+      </button>
+    </div>
+    <nav class="company-mobile-drawer-nav" aria-label="Company sections">
+      <button type="button" data-open-offline-booking class="company-mobile-drawer-offline">
+        {{ icon('ticket', 'h-5 w-5') }}
+        <span data-i18n="portal.bookOfflineCashBtn">{{ t.portal.bookOfflineCashBtn }}</span>
+      </button>
+      {% set nav_items = [
+        ('overview', t.portal.overview, 'layout-dashboard', 'portal.overview'),
+        ('lotteries', t.portal.lotteries, 'car', 'portal.lotteries'),
+        ('members', t.portal.membersTicketHistory, 'users', 'portal.membersTicketHistory'),
+        ('draw', t.portal.draw, 'dices', 'portal.draw'),
+        ('orders', t.portal.orders, 'ticket', 'portal.orders'),
+        ('notifications', t.portal.notificationBroadcastSection, 'send', 'portal.notificationBroadcastSection'),
+        ('financials', t.portal.financialSummaryTitle, 'file-spreadsheet', 'portal.financialSummaryTitle'),
+        ('prizes', t.portal.prizes, 'trophy', 'portal.prizes'),
+        ('results', t.portal.results, 'history', 'portal.results')
+      ] %}
+      {% for nid, nlabel, nicon, nkey in nav_items %}
+      <button type="button" data-portal-tab="{{ nid }}" class="portal-tab-btn company-mobile-drawer-item" aria-current="{{ 'page' if loop.first else 'false' }}">
+        {{ icon(nicon, 'h-5 w-5') }}
+        <span data-i18n="{{ nkey }}">{{ nlabel }}</span>
+      </button>
+      {% endfor %}
+    </nav>
+    <div class="company-mobile-drawer-account">
+      <p class="truncate">{{ staff.email }}</p>
+      <form method="post" action="/portal/logout?lang={{ lang }}">
+        <button type="submit">
+          {{ icon('log-out', 'h-4 w-4') }}
+          <span>{{ t.portal.signOut }}</span>
+        </button>
+      </form>
+    </div>
+  </aside>
+
   <div class="flex-1 flex flex-col min-w-0">
-    <header class="min-h-16 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0D1015] px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4">
+    <header id="company-mobile-topbar" class="company-mobile-topbar">
+      <button type="button" id="company-mobile-menu-btn" class="company-mobile-menu-btn" aria-label="Open navigation" aria-expanded="false" aria-controls="company-mobile-drawer">
+        {{ icon('menu', 'h-6 w-6') }}
+      </button>
+      <div id="company-mobile-page-title" class="company-mobile-page-title" aria-live="polite">{{ t.portal.overview }}</div>
+      <div class="company-mobile-topbar-actions">
+        <button type="button" id="company-mobile-notif-btn" class="company-mobile-notif-btn" aria-label="{{ t.portal.notificationsTitle }}">
+          {{ icon('bell', 'h-5 w-5') }}
+        </button>
+        <div class="company-mobile-language" role="group" aria-label="Language">
+          {% for opt in lang_options %}
+          <button type="button" data-toggle-lang="{{ opt.code }}" aria-pressed="{{ 'true' if opt.code == lang else 'false' }}">{{ opt.short }}</button>
+          {% endfor %}
+        </div>
+      </div>
+    </header>
+    <div id="company-mobile-actions" class="company-mobile-actions">
+      <button type="button" data-open-offline-booking>
+        {{ icon('ticket', 'h-4 w-4') }}
+        <span data-i18n="portal.bookOfflineCashBtn">{{ t.portal.bookOfflineCashBtn }}</span>
+      </button>
+      <button type="button" data-mobile-open-create>
+        {{ icon('plus', 'h-4 w-4') }}
+        <span data-i18n="portal.newLottery">{{ t.portal.newLottery }}</span>
+      </button>
+    </div>
+    <header id="company-desktop-header" class="min-h-16 border-b border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0D1015] px-4 sm:px-8 py-2 flex flex-wrap items-center justify-between gap-4">
       <div data-i18n="portal.companyTitle" class="text-sm font-semibold text-slate-900 dark:text-white">{{ t.portal.companyTitle }}</div>
 
       <div class="flex flex-wrap items-center gap-2.5">

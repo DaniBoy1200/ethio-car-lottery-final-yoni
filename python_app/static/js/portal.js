@@ -27,6 +27,21 @@
       var text = i18nLookup(lang, el.getAttribute('data-i18n-placeholder'));
       if (text) el.placeholder = text;
     });
+    var titleEl = document.getElementById('company-mobile-page-title');
+    var titleKeys = {
+      overview: 'portal.overview',
+      lotteries: 'portal.lotteries',
+      members: 'portal.membersTicketHistory',
+      draw: 'portal.draw',
+      orders: 'portal.orders',
+      notifications: 'portal.notificationBroadcastSection',
+      financials: 'portal.financialSummaryTitle',
+      prizes: 'portal.prizes',
+      results: 'portal.results'
+    };
+    var activeTab = 'overview';
+    try { activeTab = sessionStorage.getItem('ethio_portal_active_tab_' + window.location.pathname) || 'overview'; } catch (_) {}
+    if (titleEl) titleEl.textContent = i18nLookup(lang, titleKeys[activeTab] || titleKeys.overview) || titleEl.textContent;
   }
 
   if (boot.lang) {
@@ -113,6 +128,7 @@
         btn.classList.toggle('text-white', isMatch);
         btn.classList.toggle('text-slate-600', !isMatch);
         btn.classList.toggle('dark:text-zinc-400', !isMatch);
+        if (btn.closest('.company-mobile-drawer')) btn.setAttribute('aria-current', isMatch ? 'page' : 'false');
         if (isMatch && crumbEl) {
           crumbEl.textContent = btn.getAttribute('data-tab-label') || tabId;
         }
@@ -130,7 +146,106 @@
     try {
       sessionStorage.setItem(tabStorageKey, tabId);
     } catch (_) {}
+    var titleKeys = {
+      overview: 'portal.overview',
+      lotteries: 'portal.lotteries',
+      members: 'portal.membersTicketHistory',
+      draw: 'portal.draw',
+      orders: 'portal.orders',
+      notifications: 'portal.notificationBroadcastSection',
+      financials: 'portal.financialSummaryTitle',
+      prizes: 'portal.prizes',
+      results: 'portal.results'
+    };
+    var mobileTitle = document.getElementById('company-mobile-page-title');
+    if (mobileTitle) mobileTitle.textContent = i18nLookup(boot.lang || 'en', titleKeys[tabId] || titleKeys.overview);
   }
+
+  var drawer = document.getElementById('company-mobile-drawer');
+  var drawerOverlay = document.getElementById('company-mobile-overlay');
+  var drawerOpenBtn = document.getElementById('company-mobile-menu-btn');
+  var drawerCloseBtn = document.getElementById('company-mobile-drawer-close');
+  var drawerLastFocused = null;
+
+  function isMobilePortal() {
+    return window.matchMedia('(max-width: 767px)').matches;
+  }
+
+  function openCompanyDrawer() {
+    if (!drawer || !drawerOverlay) return;
+    drawerLastFocused = document.activeElement;
+    drawer.classList.add('is-open');
+    drawerOverlay.classList.add('is-open');
+    drawer.setAttribute('aria-hidden', 'false');
+    drawerOverlay.setAttribute('aria-hidden', 'false');
+    if (drawerOpenBtn) drawerOpenBtn.setAttribute('aria-expanded', 'true');
+    document.body.classList.add('company-mobile-drawer-open');
+    if (drawerCloseBtn) drawerCloseBtn.focus();
+  }
+
+  function closeCompanyDrawer() {
+    if (!drawer || !drawerOverlay) return;
+    drawer.classList.remove('is-open');
+    drawerOverlay.classList.remove('is-open');
+    drawer.setAttribute('aria-hidden', 'true');
+    drawerOverlay.setAttribute('aria-hidden', 'true');
+    if (drawerOpenBtn) drawerOpenBtn.setAttribute('aria-expanded', 'false');
+    document.body.classList.remove('company-mobile-drawer-open');
+    var target = drawerLastFocused && drawerLastFocused !== document.body ? drawerLastFocused : drawerOpenBtn;
+    if (target) target.focus();
+  }
+
+  if (drawerOpenBtn) drawerOpenBtn.addEventListener('click', openCompanyDrawer);
+  if (drawerCloseBtn) drawerCloseBtn.addEventListener('click', closeCompanyDrawer);
+  if (drawerOverlay) drawerOverlay.addEventListener('click', closeCompanyDrawer);
+  if (drawer) {
+    drawer.querySelectorAll('[data-portal-tab]').forEach(function (btn) {
+      btn.addEventListener('click', closeCompanyDrawer);
+    });
+  }
+
+  document.querySelectorAll('[data-open-offline-booking]').forEach(function (btn) {
+    if (btn.closest('.company-mobile-drawer')) {
+      btn.addEventListener('click', closeCompanyDrawer);
+    }
+  });
+  document.querySelectorAll('[data-mobile-open-create]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var desktopCreateBtn = document.getElementById('open-create-lottery-btn');
+      if (desktopCreateBtn) desktopCreateBtn.click();
+    });
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && drawer && drawer.classList.contains('is-open')) {
+      event.preventDefault();
+      closeCompanyDrawer();
+    }
+  });
+
+  var mobileNotifBtn = document.getElementById('company-mobile-notif-btn');
+  var desktopNotifBtn = document.getElementById('portal-notif-btn');
+  var mobileNotifDropdown = document.getElementById('portal-notif-dropdown');
+  var mobileNotifWrap = document.getElementById('portal-notif-wrap');
+  function placeMobileNotificationDropdown() {
+    if (!mobileNotifDropdown) return;
+    if (isMobilePortal()) {
+      if (mobileNotifDropdown.parentElement !== document.body) document.body.appendChild(mobileNotifDropdown);
+      mobileNotifDropdown.classList.add('company-mobile-notif-dropdown');
+    } else {
+      mobileNotifDropdown.classList.remove('company-mobile-notif-dropdown');
+      if (mobileNotifWrap && mobileNotifDropdown.parentElement !== mobileNotifWrap) mobileNotifWrap.appendChild(mobileNotifDropdown);
+    }
+  }
+  if (mobileNotifBtn) {
+    mobileNotifBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      placeMobileNotificationDropdown();
+      if (desktopNotifBtn) desktopNotifBtn.click();
+    });
+  }
+  placeMobileNotificationDropdown();
+  window.addEventListener('resize', placeMobileNotificationDropdown);
 
   tabButtons.forEach(function (btn) {
     btn.addEventListener('click', function () {
