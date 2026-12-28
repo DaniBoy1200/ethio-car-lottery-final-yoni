@@ -246,11 +246,11 @@
         <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div class="relative w-full sm:max-w-xs">
             {{ icon('search', 'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400') }}
-            <input id="company-lottery-search" type="text" placeholder="{{ t.portal.lotterySearchPlaceholder }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm" />
+            <input id="company-lottery-search" type="text" data-i18n-placeholder="portal.lotterySearchPlaceholder" placeholder="{{ t.portal.lotterySearchPlaceholder }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm" />
           </div>
           <div class="flex gap-1 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
-            {% for filter, label in [('all', t.portal.lotteryFilterAll), ('active', t.portal.lotteryFilterActive), ('paused', t.portal.lotteryFilterPaused), ('archived', t.portal.statusArchived if t.portal.statusArchived is defined else 'Archived')] %}
-            <button type="button" data-company-lottery-filter="{{ filter }}" aria-pressed="{{ 'true' if filter == 'all' else 'false' }}" class="rounded-lg px-3 py-1.5 text-xs font-semibold {{ 'bg-emerald-600 text-white' if filter == 'all' else 'text-slate-600 dark:text-zinc-400' }}">
+            {% for filter, label, i18n_key in [('all', t.portal.lotteryFilterAll, 'portal.lotteryFilterAll'), ('active', t.portal.lotteryFilterActive, 'portal.lotteryFilterActive'), ('paused', t.portal.lotteryFilterPaused, 'portal.lotteryFilterPaused'), ('archived', t.portal.statusArchived, 'portal.statusArchived')] %}
+            <button type="button" data-company-lottery-filter="{{ filter }}" data-i18n="{{ i18n_key }}" aria-pressed="{{ 'true' if filter == 'all' else 'false' }}" class="rounded-lg px-3 py-1.5 text-xs font-semibold {{ 'bg-emerald-600 text-white' if filter == 'all' else 'text-slate-600 dark:text-zinc-400' }}">
               {{ label }}
             </button>
             {% endfor %}
@@ -410,7 +410,7 @@
                 </td>
                 <td class="py-3.5 px-4">
                   <span data-i18n="{{ 'portal.statusArchived' if st == 'archived' else 'portal.statusPaused' if st == 'paused' else 'portal.statusDrawn' if st == 'drawn' else 'portal.statusActive' }}" class="inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold {{ 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' if st == 'paused' else 'border-slate-300 bg-slate-100 text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' if st in ['drawn', 'archived'] else 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }}">
-                    {{ 'Archived' if st == 'archived' else t.portal.statusPaused if st == 'paused' else t.portal.statusDrawn if st == 'drawn' else t.portal.statusActive }}
+                    {{ t.portal.statusArchived if st == 'archived' else t.portal.statusPaused if st == 'paused' else t.portal.statusDrawn if st == 'drawn' else t.portal.statusActive }}
                   </span>
                   <p class="mt-1 text-[10px] text-slate-500 dark:text-zinc-400">{{ car.drawDateDisplay or '—' }}</p>
                   <p data-lottery-countdown="{{ car.id }}" data-draw-iso="{{ car.drawDateIso }}" data-status="{{ st }}" class="mt-0.5 text-[10px] font-semibold"></p>

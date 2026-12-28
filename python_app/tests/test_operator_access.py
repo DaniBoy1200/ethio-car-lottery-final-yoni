@@ -100,6 +100,12 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertIn(f'data-company-lottery-row="{lottery_id}"', portal.text)
         self.assertIn("test edition", portal.text)
         self.assertIn('id="company-lottery-search"', portal.text)
+        self.assertIn(
+            'data-i18n-placeholder="portal.lotterySearchPlaceholder"',
+            portal.text,
+        )
+        self.assertIn('data-i18n="portal.lotteryFilterAll"', portal.text)
+        self.assertIn('data-i18n="portal.statusArchived"', portal.text)
         self.assertEqual(
             portal.text.count(f'data-company-lottery-row="{lottery_id}"'),
             2,
@@ -170,6 +176,19 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertEqual(toggled.status_code, 200)
         self.assertEqual(toggled.json()["status"], "paused")
         self.assertFalse(lottery["published"])
+
+    def test_archived_status_is_translated_in_all_languages(self):
+        expected = {
+            "en": "Archived",
+            "am": "በማህደር የተቀመጡ",
+            "om": "Kuufame",
+        }
+        for lang, archived_label in expected.items():
+            with self.subTest(lang=lang):
+                portal_i18n = main._template_globals(lang)["operator_i18n"][lang]
+                self.assertEqual(
+                    portal_i18n["portal"]["statusArchived"], archived_label
+                )
 
     def test_admin_console_has_no_car_lottery_management_section(self):
         self.db.clear()
