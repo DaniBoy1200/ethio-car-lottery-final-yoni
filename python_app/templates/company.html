@@ -302,6 +302,7 @@
               <button
                 type="button"
                 data-edit-lottery="{{ car.id }}"
+                data-image="{{ car.image or '' }}"
                 data-name="{{ car.name }}"
                 data-trim="{{ car.trim }}"
                 data-draw-input="{{ car.localDrawInput }}"
@@ -420,6 +421,7 @@
                   <button
                     type="button"
                     data-edit-lottery="{{ car.id }}"
+                    data-image="{{ car.image or '' }}"
                     data-name="{{ car.name }}"
                     data-trim="{{ car.trim }}"
                     data-draw-input="{{ car.localDrawInput }}"
@@ -1249,9 +1251,27 @@
           </div>
         </div>
         <div>
-          <label for="new-image" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.portal.vehicleImageLabel }}</label>
-          <input id="new-image" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white file:mr-3 file:rounded-md file:border-0 file:bg-emerald-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white" />
-          <p class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">{{ t.portal.vehicleImageHint }}</p>
+          <label for="new-image" data-i18n="portal.vehicleImageLabel" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1.5">{{ t.portal.vehicleImageLabel }}</label>
+          <input id="new-image" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="hidden" />
+          <div id="new-image-picker">
+            <button type="button" data-vehicle-image-pick="new" data-vehicle-image-i18n="choose" class="rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:border-emerald-500">
+              Choose image
+            </button>
+          </div>
+          <div id="new-image-preview" class="hidden flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 dark:border-zinc-700 p-2">
+            <img id="new-image-preview-img" data-vehicle-image-i18n-alt="previewAlt" alt="Vehicle image preview" class="max-h-32 max-w-48 rounded-md object-contain" />
+            <div class="flex items-center gap-2">
+              <button type="button" data-vehicle-image-pick="new" data-vehicle-image-i18n="replace" class="rounded-md border border-slate-300 dark:border-zinc-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-200">
+                Replace
+              </button>
+              <button type="button" data-vehicle-image-remove="new" data-vehicle-image-i18n="remove" class="rounded-md border border-red-500/40 px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-300">
+                Remove
+              </button>
+            </div>
+          </div>
+          <p id="new-image-error" data-vehicle-image-message class="hidden mt-1 text-xs font-semibold text-red-600 dark:text-red-300" role="alert" aria-live="polite"></p>
+          <p id="new-image-status" data-vehicle-image-message class="hidden mt-1 text-xs text-slate-600 dark:text-zinc-300" role="status" aria-live="polite"></p>
+          <p data-i18n="portal.vehicleImageHint" class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">{{ t.portal.vehicleImageHint }}</p>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
           <div>
@@ -1337,9 +1357,27 @@
           <input id="edit-trim" type="text" required minlength="2" maxlength="120" placeholder="{{ t.portal.trimEditionPlaceholder }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white focus:border-emerald-500 focus:outline-none" />
         </div>
         <div>
-          <label for="edit-image" class="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">{{ t.portal.vehicleImageLabel }}</label>
-          <input id="edit-image" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white file:mr-3 file:rounded-md file:border-0 file:bg-emerald-600 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white" />
-          <p class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">{{ t.portal.vehicleImageHint }}</p>
+          <label for="edit-image" data-i18n="portal.vehicleImageLabel" class="block text-xs font-medium text-slate-600 dark:text-zinc-300 mb-1">{{ t.portal.vehicleImageLabel }}</label>
+          <input id="edit-image" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="hidden" />
+          <div id="edit-image-picker">
+            <button type="button" data-vehicle-image-pick="edit" data-vehicle-image-i18n="choose" class="rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 hover:border-emerald-500">
+              Choose image
+            </button>
+          </div>
+          <div id="edit-image-preview" class="hidden flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 dark:border-zinc-700 p-2">
+            <img id="edit-image-preview-img" data-vehicle-image-i18n-alt="previewAlt" alt="Vehicle image preview" class="max-h-32 max-w-48 rounded-md object-contain" />
+            <div class="flex items-center gap-2">
+              <button type="button" data-vehicle-image-pick="edit" data-vehicle-image-i18n="replace" class="rounded-md border border-slate-300 dark:border-zinc-700 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-zinc-200">
+                Replace
+              </button>
+              <button type="button" data-vehicle-image-remove="edit" data-vehicle-image-i18n="remove" class="rounded-md border border-red-500/40 px-3 py-1.5 text-xs font-semibold text-red-600 dark:text-red-300">
+                Remove
+              </button>
+            </div>
+          </div>
+          <p id="edit-image-error" data-vehicle-image-message class="hidden mt-1 text-xs font-semibold text-red-600 dark:text-red-300" role="alert" aria-live="polite"></p>
+          <p id="edit-image-status" data-vehicle-image-message class="hidden mt-1 text-xs text-slate-600 dark:text-zinc-300" role="status" aria-live="polite"></p>
+          <p data-i18n="portal.vehicleImageHint" class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400">{{ t.portal.vehicleImageHint }}</p>
         </div>
 
         <div class="rounded-lg border border-purple-500/30 bg-purple-500/10 p-3 space-y-3">
@@ -1553,6 +1591,61 @@
   </div>
 </div>
 
+<script id="vehicle-image-i18n-data" type="application/json">
+{{ {
+  "en": {
+    "choose": "Choose image",
+    "replace": "Replace",
+    "remove": "Remove",
+    "previewAlt": "Vehicle image preview",
+    "wrongType": "Choose a PNG or JPG image.",
+    "tooLarge": "Vehicle image must be 10 MB or smaller.",
+    "uploadChooseError": "Choose a PNG or JPG image to upload.",
+    "invalidContent": "Vehicle image must be a valid PNG or JPG image.",
+    "removeFailed": "Could not remove the previous vehicle image.",
+    "storeFailed": "Could not store the vehicle image.",
+    "processing": "Preparing image...",
+    "uploading": "Uploading image...",
+    "saving": "Saving lottery...",
+    "removing": "Removing image...",
+    "processFailed": "Could not process this image. Choose another file."
+  },
+  "am": {
+    "choose": "ምስል ይምረጡ",
+    "replace": "ተካ",
+    "remove": "አስወግድ",
+    "previewAlt": "የመኪና ምስል ቅድመ እይታ",
+    "wrongType": "PNG ወይም JPG ምስል ይምረጡ።",
+    "tooLarge": "የመኪና ምስል 10 MB ወይም ከዚያ በታች መሆን አለበት።",
+    "uploadChooseError": "ለመጫን PNG ወይም JPG ምስል ይምረጡ።",
+    "invalidContent": "የመኪና ምስሉ ትክክለኛ PNG ወይም JPG መሆን አለበት።",
+    "removeFailed": "የቀድሞውን የመኪና ምስል ማስወገድ አልተቻለም።",
+    "storeFailed": "የመኪና ምስሉን ማስቀመጥ አልተቻለም።",
+    "processing": "ምስሉ በመዘጋጀት ላይ...",
+    "uploading": "ምስሉ በመጫን ላይ...",
+    "saving": "ዕጣው በማስቀመጥ ላይ...",
+    "removing": "ምስሉ በማስወገድ ላይ...",
+    "processFailed": "ምስሉን ማዘጋጀት አልተቻለም። ሌላ ምስል ይምረጡ።"
+  },
+  "om": {
+    "choose": "Suuraa filadhu",
+    "replace": "Jijjiiri",
+    "remove": "Haqu",
+    "previewAlt": "Duraagartii suuraa konkolaataa",
+    "wrongType": "Suuraa PNG ykn JPG filadhu.",
+    "tooLarge": "Suuraan konkolaataa 10 MB ykn isaa gadi ta'uu qaba.",
+    "uploadChooseError": "Suuraa PNG ykn JPG olkaa'uuf filadhu.",
+    "invalidContent": "Suuraan konkolaataa PNG ykn JPG sirrii ta'uu qaba.",
+    "removeFailed": "Suuraa konkolaataa duraanii haquun hin danda'amne.",
+    "storeFailed": "Suuraa konkolaataa olkaa'uun hin danda'amne.",
+    "processing": "Suuraa qopheessaa jira...",
+    "uploading": "Suuraa olkaa'aa jira...",
+    "saving": "Carraa olkaa'aa jira...",
+    "removing": "Suuraa haqaa jira...",
+    "processFailed": "Suuraa kana qopheessuun hin danda'amne. Suuraa biraa filadhu."
+  }
+}|tojson }}
+</script>
 <script id="operator-i18n-data" type="application/json">{{ operator_i18n|tojson }}</script>
 <script id="portal-boot-data" type="application/json">
 {{ {
@@ -1586,5 +1679,5 @@
 </div>
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
-<script src="/static/js/portal.js?v=20261228"></script>
+<script src="/static/js/portal.js?v=20261228-image-upload"></script>
 {% endblock %}

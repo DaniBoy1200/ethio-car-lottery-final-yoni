@@ -189,6 +189,42 @@ MAX_RECEIPT_SIZE_BYTES = 10 * 1024 * 1024
 RECEIPT_FILENAME_RE = re.compile(r"^receipt-[a-f0-9-]+\.(png|jpg|jpeg)$", re.IGNORECASE)
 CAR_IMAGES_DIR = (BASE_DIR / "uploads" / "cars").resolve()
 MAX_CAR_IMAGE_SIZE_BYTES = 10 * 1024 * 1024
+CAR_IMAGE_FILENAME_RE = re.compile(
+    r"^car-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(?:png|jpg)$"
+)
+NEUTRAL_CAR_IMAGE = "data:image/svg+xml," + urllib.parse.quote(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400">'
+    '<rect width="800" height="400" fill="#e5e7eb"/>'
+    '<path d="M170 250h460l-36-92a36 36 0 0 0-34-24H260a36 36 0 0 0-34 24z" fill="#9ca3af"/>'
+    '<path d="M145 250h510v58H145z" fill="#6b7280"/>'
+    '<circle cx="250" cy="310" r="38" fill="#4b5563"/>'
+    '<circle cx="550" cy="310" r="38" fill="#4b5563"/>'
+    '</svg>',
+    safe="",
+)
+CAR_IMAGE_MESSAGES: dict[Language, dict[str, str]] = {
+    "en": {
+        "choose": "Choose a PNG or JPG image to upload.",
+        "too_large": "Vehicle image must be 10 MB or smaller.",
+        "invalid": "Vehicle image must be a valid PNG or JPG image.",
+        "remove_failed": "Could not remove the previous vehicle image.",
+        "store_failed": "Could not store the vehicle image.",
+    },
+    "am": {
+        "choose": "ለመጫን PNG ወይም JPG ምስል ይምረጡ።",
+        "too_large": "የመኪና ምስል 10 MB ወይም ከዚያ በታች መሆን አለበት።",
+        "invalid": "የመኪና ምስሉ ትክክለኛ PNG ወይም JPG መሆን አለበት።",
+        "remove_failed": "የቀድሞውን የመኪና ምስል ማስወገድ አልተቻለም።",
+        "store_failed": "የመኪና ምስሉን ማስቀመጥ አልተቻለም።",
+    },
+    "om": {
+        "choose": "Suuraa PNG ykn JPG olkaa'uuf filadhu.",
+        "too_large": "Suuraan konkolaataa 10 MB ykn isaa gadi ta'uu qaba.",
+        "invalid": "Suuraan konkolaataa PNG ykn JPG sirrii ta'uu qaba.",
+        "remove_failed": "Suuraa konkolaataa duraanii haquun hin danda'amne.",
+        "store_failed": "Suuraa konkolaataa olkaa'uun hin danda'amne.",
+    },
+}
 
 ORDER_TX_LOCK = threading.Lock()
 NOTIFICATION_DISPATCH_LOCK = threading.Lock()
@@ -802,21 +838,58 @@ def _inspect_receipt_magic_bytes(data: bytes) -> tuple[str, str] | None:
     return None
 
 
-async def _store_car_image(upload: UploadFile) -> str:
+def _car_image_message(lang: Language, key: str) -> str:
+    return CAR_IMAGE_MESSAGES[lang][key]
+
+
+def _delete_stored_car_image(image_url: str | None, lang: Language) -> None:
+    parsed_image_url = urllib.parse.urlparse(str(image_url or ""))
+    if parsed_image_url.scheme or parsed_image_url.netloc:
+        return
+    image_path = parsed_image_url.path
+    prefix = "/uploads/cars/"
+    if not image_path.startswith(prefix):
+        return
+
+    filename = image_path[len(prefix):]
+    if not CAR_IMAGE_FILENAME_RE.fullmatch(filename):
+        return
+
+    destination = (CAR_IMAGES_DIR / filename).resolve()
+    if destination.parent != CAR_IMAGES_DIR:
+        return
+    try:
+        destination.unlink()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=_car_image_message(lang, "remove_failed"),
+        ) from exc
+
+
+async def _store_car_image(upload: UploadFile, lang: Language) -> str:
     image_data = await upload.read(MAX_CAR_IMAGE_SIZE_BYTES + 1)
     if len(image_data) > MAX_CAR_IMAGE_SIZE_BYTES:
-        raise HTTPException(status_code=400, detail="Vehicle image must be 10MB or smaller.")
+        raise HTTPException(status_code=400, detail=_car_image_message(lang, "too_large"))
 
     detected = _inspect_receipt_magic_bytes(image_data)
     if not detected:
-        raise HTTPException(status_code=400, detail="Vehicle image must be a valid PNG or JPG/JPEG file.")
+        raise HTTPException(status_code=400, detail=_car_image_message(lang, "invalid"))
 
     extension, _ = detected
     filename = f"car-{uuid.uuid4()}{extension}"
     destination = (CAR_IMAGES_DIR / filename).resolve()
     if destination.parent != CAR_IMAGES_DIR:
-        raise HTTPException(status_code=500, detail="Failed to store vehicle image safely.")
-    destination.write_bytes(image_data)
+        raise HTTPException(status_code=500, detail=_car_image_message(lang, "store_failed"))
+    try:
+        destination.write_bytes(image_data)
+    except OSError as exc:
+        raise HTTPException(
+            status_code=500,
+            detail=_car_image_message(lang, "store_failed"),
+        ) from exc
     return f"/uploads/cars/{filename}"
 
 
@@ -2756,7 +2829,7 @@ class LotteryCreatePayload(BaseModel):
     category: str = Field("", max_length=60)
     carModelYear: str = Field("", max_length=120)
     startingTicketNumber: str = Field("", max_length=20)
-    image: str = "/static/images/car_hyundai_tucson_2024_1795673880237.jpg"
+    image: str = NEUTRAL_CAR_IMAGE
     marketValueEtb: int | str
     marketValueDisplay: str = Field("", max_length=120)
     ticketPriceEtb: int = Field(..., gt=0)
@@ -4888,11 +4961,13 @@ async def create_lottery_with_image(request: Request):
     db = store.get_all()
     staff = _current_staff_user(request, db)
     staff = _require_operator(staff)
+    lang = _resolve_lang(request, request.cookies.get(LANG_COOKIE_NAME))
 
     form = await request.form()
-    image_upload = form.get("image")
+    image_values = form.getlist("image")
+    image_upload = image_values[0] if image_values else None
     if not isinstance(image_upload, UploadFile) or not image_upload.filename:
-        raise HTTPException(status_code=400, detail="Choose a vehicle image to upload.")
+        raise HTTPException(status_code=400, detail=_car_image_message(lang, "choose"))
 
     form_data = {key: value for key, value in form.items() if key != "image"}
     try:
@@ -4900,8 +4975,12 @@ async def create_lottery_with_image(request: Request):
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail=exc.errors()) from exc
 
-    payload.image = await _store_car_image(image_upload)
-    return _create_lottery_record(db, staff, payload)
+    payload.image = await _store_car_image(image_upload, lang)
+    try:
+        return _create_lottery_record(db, staff, payload)
+    except Exception:
+        _delete_stored_car_image(payload.image, lang)
+        raise
 
 
 @app.post("/api/lotteries/{lottery_id}/image")
@@ -4910,14 +4989,43 @@ async def update_lottery_image(lottery_id: str, request: Request):
     staff = _current_staff_user(request, db)
     staff = _require_operator(staff)
     lottery = _require_operator_lottery(db, staff, lottery_id)
+    lang = _resolve_lang(request, request.cookies.get(LANG_COOKIE_NAME))
     form = await request.form()
-    image_upload = form.get("image")
+    image_values = form.getlist("image")
+    image_upload = image_values[0] if image_values else None
     if not isinstance(image_upload, UploadFile) or not image_upload.filename:
-        raise HTTPException(status_code=400, detail="Choose a vehicle image to upload.")
+        raise HTTPException(status_code=400, detail=_car_image_message(lang, "choose"))
 
-    lottery["image"] = await _store_car_image(image_upload)
-    store.save_all(db)
+    old_image = lottery.get("image")
+    new_image = await _store_car_image(image_upload, lang)
+    lottery["image"] = new_image
+    try:
+        store.save_all(db)
+    except Exception:
+        lottery["image"] = old_image
+        _delete_stored_car_image(new_image, lang)
+        raise
+    _delete_stored_car_image(old_image, lang)
     return {"ok": True, "image": lottery["image"]}
+
+
+@app.delete("/api/lotteries/{lottery_id}/image")
+def remove_lottery_image(lottery_id: str, request: Request):
+    db = store.get_all()
+    staff = _current_staff_user(request, db)
+    staff = _require_operator(staff)
+    lottery = _require_operator_lottery(db, staff, lottery_id)
+    lang = _resolve_lang(request, request.cookies.get(LANG_COOKIE_NAME))
+
+    old_image = lottery.get("image")
+    lottery["image"] = NEUTRAL_CAR_IMAGE
+    try:
+        store.save_all(db)
+    except Exception:
+        lottery["image"] = old_image
+        raise
+    _delete_stored_car_image(old_image, lang)
+    return {"ok": True, "image": NEUTRAL_CAR_IMAGE}
 
 
 def _create_lottery_record(
@@ -4962,7 +5070,7 @@ def _create_lottery_record(
         "name": payload.name.strip(),
         "trim": payload.trim.strip(),
         "category": payload.category.strip(),
-        "image": (payload.image or "").strip() or "/static/images/car_hyundai_tucson_2024_1795673880237.jpg",
+        "image": (payload.image or "").strip() or NEUTRAL_CAR_IMAGE,
         "marketValueEtb": parsed_market_value,
         "ticketPriceEtb": payload.ticketPriceEtb,
         "serviceFeeEtb": (
@@ -5014,6 +5122,9 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
     staff = _current_staff_user(request, db)
     staff = _require_operator(staff)
     lottery = _require_operator_lottery(db, staff, lottery_id)
+    lang = _resolve_lang(request, request.cookies.get(LANG_COOKIE_NAME))
+    old_image_to_delete = None
+    updated_image = None
 
     sold = int(lottery.get("ticketsSold", 0))
     pending = sum(
@@ -5047,8 +5158,9 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
         )
         if image_url and not (is_local_image_path or is_remote_image_url):
             raise HTTPException(status_code=400, detail="Invalid vehicle image URL.")
-        if image_url:
-            lottery["image"] = image_url
+        if image_url != lottery.get("image"):
+            old_image_to_delete = lottery.get("image")
+            updated_image = image_url or NEUTRAL_CAR_IMAGE
 
     lottery["name"] = payload.name.strip()
     lottery["drawDateIso"] = f"{payload.drawDateLocal}:00+03:00"
@@ -5088,6 +5200,8 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
     lottery["totalTickets"] = payload.totalTickets
     lottery["status"] = payload.status
     lottery["published"] = payload.status == "active"
+    if updated_image is not None:
+        lottery["image"] = updated_image
 
     append_operator_audit_log(
         db,
@@ -5101,6 +5215,8 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
         ),
     )
     store.save_all(db)
+    if old_image_to_delete:
+        _delete_stored_car_image(old_image_to_delete, lang)
     return lottery
 
 
@@ -5164,6 +5280,8 @@ def delete_lottery(lottery_id: str, request: Request):
         for o in db.get("orders", [])
     ):
         raise HTTPException(status_code=409, detail="Cannot delete: pending orders exist.")
+    lang = _resolve_lang(request, request.cookies.get(LANG_COOKIE_NAME))
+    old_image = lottery.get("image")
 
     append_operator_audit_log(
         db,
@@ -5175,6 +5293,7 @@ def delete_lottery(lottery_id: str, request: Request):
     )
     db["lotteries"] = [l for l in db["lotteries"] if l["id"] != lottery_id]
     store.save_all(db)
+    _delete_stored_car_image(old_image, lang)
     return {"deleted": lottery_id}
 
 

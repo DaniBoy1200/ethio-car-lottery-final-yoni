@@ -4,6 +4,26 @@
   var LANG_STORAGE_KEY = 'ethio_car_lottery_lang';
   var i18nEl = document.getElementById('operator-i18n-data');
   var operatorI18n = i18nEl ? JSON.parse(i18nEl.textContent || '{}') : {};
+  var vehicleImageI18nEl = document.getElementById('vehicle-image-i18n-data');
+  var vehicleImageI18n = vehicleImageI18nEl ? JSON.parse(vehicleImageI18nEl.textContent || '{}') : {};
+
+  function vehicleImageText(lang, key) {
+    var strings = vehicleImageI18n[lang] || vehicleImageI18n.en || {};
+    return strings[key] || key;
+  }
+
+  function applyVehicleImageLanguage(lang) {
+    document.querySelectorAll('[data-vehicle-image-i18n]').forEach(function (el) {
+      el.textContent = vehicleImageText(lang, el.getAttribute('data-vehicle-image-i18n'));
+    });
+    document.querySelectorAll('[data-vehicle-image-i18n-alt]').forEach(function (el) {
+      el.setAttribute('alt', vehicleImageText(lang, el.getAttribute('data-vehicle-image-i18n-alt')));
+    });
+    document.querySelectorAll('[data-vehicle-image-message]').forEach(function (el) {
+      var key = el.getAttribute('data-vehicle-image-message-key');
+      if (key) el.textContent = vehicleImageText(lang, key);
+    });
+  }
 
   function i18nLookup(lang, key) {
     var parts = String(key || '').split('.');
@@ -64,6 +84,7 @@
       var text = i18nLookup(nextLang, el.getAttribute('data-i18n-aria'));
       if (text) el.setAttribute('aria-label', text);
     });
+    applyVehicleImageLanguage(nextLang);
 
     var titleEl = document.getElementById('company-mobile-page-title');
     if (titleEl) titleEl.textContent = i18nLookup(nextLang, titleKeys[activePortalTab()] || titleKeys.overview);
@@ -470,6 +491,7 @@
       }
       var createFormEl = document.getElementById('create-lottery-form');
       if (createFormEl) createFormEl.reset();
+      resetVehicleImageState(vehicleImageStates.new, '');
       var clonedIdEl = document.getElementById('new-cloned-from-id');
       if (clonedIdEl) clonedIdEl.value = '';
       var feeEl = document.getElementById('new-service-fee');
@@ -1318,6 +1340,227 @@
   var maxCap = Number(boot.maxParticipants || 100000);
   var createForm = document.getElementById('create-lottery-form');
   var createErrorBox = document.getElementById('create-lottery-error');
+  var vehicleImageMaxBytes = 10 * 1024 * 1024;
+  var vehicleImagePngLimitBytes = 2 * 1024 * 1024;
+  var vehicleImageMaxSide = 1600;
+
+  function createVehicleImageState(prefix, submitButtonId) {
+    return {
+      prefix: prefix,
+      input: document.getElementById(prefix === 'new' ? 'new-image' : 'edit-image'),
+      picker: document.getElementById(prefix + '-image-picker'),
+      preview: document.getElementById(prefix + '-image-preview'),
+      previewImage: document.getElementById(prefix + '-image-preview-img'),
+      error: document.getElementById(prefix + '-image-error'),
+      status: document.getElementById(prefix + '-image-status'),
+      submitButton: document.getElementById(submitButtonId),
+      file: null,
+      originalImage: '',
+      removeExisting: false,
+      previewUrl: '',
+      processing: false,
+      submitting: false,
+    };
+  }
+
+  var vehicleImageStates = {
+    new: createVehicleImageState('new', 'create-lottery-submit'),
+    edit: createVehicleImageState('edit', 'save-edit-lottery-btn'),
+  };
+
+  function setVehicleImageMessage(state, element, key) {
+    if (!element) return;
+    if (!key) {
+      element.textContent = '';
+      element.classList.add('hidden');
+      element.removeAttribute('data-vehicle-image-message-key');
+      return;
+    }
+    element.setAttribute('data-vehicle-image-message-key', key);
+    element.textContent = vehicleImageText(boot.lang || 'en', key);
+    element.classList.remove('hidden');
+  }
+
+  function showVehicleImageError(state, key) {
+    setVehicleImageMessage(state, state.error, key);
+  }
+
+  function showVehicleImageRawError(state, message) {
+    if (!state.error) return;
+    var matchingKey = null;
+    Object.keys(vehicleImageI18n).some(function (lang) {
+      return ['uploadChooseError', 'tooLarge', 'invalidContent', 'removeFailed', 'storeFailed'].some(function (key) {
+        if (vehicleImageText(lang, key) !== message) return false;
+        matchingKey = key;
+        return true;
+      });
+    });
+    if (matchingKey) {
+      setVehicleImageMessage(state, state.error, matchingKey);
+      return;
+    }
+    state.error.removeAttribute('data-vehicle-image-message-key');
+    state.error.textContent = message;
+    state.error.classList.remove('hidden');
+  }
+
+  function clearVehicleImageMessages(state) {
+    setVehicleImageMessage(state, state.error, '');
+    setVehicleImageMessage(state, state.status, '');
+  }
+
+  function updateVehicleImageControls(state) {
+    var busy = state.processing || state.submitting;
+    if (state.submitButton) state.submitButton.disabled = busy;
+    document.querySelectorAll(
+      '[data-vehicle-image-pick="' + state.prefix + '"], [data-vehicle-image-remove="' + state.prefix + '"]'
+    ).forEach(function (button) {
+      button.disabled = busy;
+    });
+  }
+
+  function showVehicleImagePreview(state, src, objectUrl) {
+    if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = objectUrl || '';
+    if (state.previewImage) state.previewImage.src = src;
+    if (state.preview) state.preview.classList.remove('hidden');
+    if (state.picker) state.picker.classList.add('hidden');
+  }
+
+  function showVehicleImagePicker(state) {
+    if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = '';
+    if (state.previewImage) state.previewImage.removeAttribute('src');
+    if (state.preview) state.preview.classList.add('hidden');
+    if (state.picker) state.picker.classList.remove('hidden');
+  }
+
+  function resetVehicleImageState(state, imageUrl) {
+    if (state.input) state.input.value = '';
+    state.file = null;
+    state.originalImage = imageUrl || '';
+    state.removeExisting = false;
+    state.processing = false;
+    state.submitting = false;
+    clearVehicleImageMessages(state);
+    if (state.originalImage) showVehicleImagePreview(state, state.originalImage, '');
+    else showVehicleImagePicker(state);
+    updateVehicleImageControls(state);
+  }
+
+  function vehicleImageError(key) {
+    var error = new Error(key);
+    error.vehicleImageMessageKey = key;
+    return error;
+  }
+
+  function loadVehicleImage(file) {
+    return new Promise(function (resolve, reject) {
+      var objectUrl = URL.createObjectURL(file);
+      var image = new Image();
+      image.onload = function () {
+        URL.revokeObjectURL(objectUrl);
+        resolve(image);
+      };
+      image.onerror = function () {
+        URL.revokeObjectURL(objectUrl);
+        reject(vehicleImageError('processFailed'));
+      };
+      image.src = objectUrl;
+    });
+  }
+
+  async function prepareVehicleImage(file) {
+    if (file.size > vehicleImageMaxBytes) throw vehicleImageError('tooLarge');
+    var header = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+    var isPng = header.length >= 8 &&
+      header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47 &&
+      header[4] === 0x0d && header[5] === 0x0a && header[6] === 0x1a && header[7] === 0x0a;
+    var isJpeg = header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+    if (!isPng && !isJpeg) throw vehicleImageError('wrongType');
+
+    var image = await loadVehicleImage(file);
+    var width = image.naturalWidth;
+    var height = image.naturalHeight;
+    if (!width || !height) throw vehicleImageError('processFailed');
+    var keepPng = isPng && file.size < vehicleImagePngLimitBytes;
+    var longestSide = Math.max(width, height);
+    if (keepPng && longestSide <= vehicleImageMaxSide) return file;
+
+    var scale = Math.min(1, vehicleImageMaxSide / longestSide);
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    var context = canvas.getContext('2d');
+    if (!context) throw vehicleImageError('processFailed');
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    var outputType = keepPng ? 'image/png' : 'image/jpeg';
+    var blob = await new Promise(function (resolve) {
+      canvas.toBlob(resolve, outputType, outputType === 'image/jpeg' ? 0.8 : undefined);
+    });
+    if (!blob) throw vehicleImageError('processFailed');
+    if (blob.size > vehicleImageMaxBytes) throw vehicleImageError('tooLarge');
+    var extension = keepPng ? '.png' : '.jpg';
+    return new File([blob], 'vehicle-image' + extension, {
+      type: outputType,
+      lastModified: Date.now(),
+    });
+  }
+
+  Object.keys(vehicleImageStates).forEach(function (key) {
+    var state = vehicleImageStates[key];
+    if (state.input) {
+      state.input.addEventListener('change', async function () {
+        var file = state.input.files && state.input.files[0];
+        state.input.value = '';
+        if (!file || state.processing || state.submitting) return;
+
+        state.file = null;
+        if (state.originalImage && !state.removeExisting) {
+          showVehicleImagePreview(state, state.originalImage, '');
+        } else {
+          showVehicleImagePicker(state);
+        }
+        clearVehicleImageMessages(state);
+        state.processing = true;
+        setVehicleImageMessage(state, state.status, 'processing');
+        updateVehicleImageControls(state);
+        try {
+          state.file = await prepareVehicleImage(file);
+          state.removeExisting = false;
+          var previewUrl = URL.createObjectURL(state.file);
+          showVehicleImagePreview(state, previewUrl, previewUrl);
+        } catch (error) {
+          showVehicleImageError(state, error.vehicleImageMessageKey || 'processFailed');
+        } finally {
+          state.processing = false;
+          setVehicleImageMessage(state, state.status, '');
+          updateVehicleImageControls(state);
+        }
+      });
+    }
+  });
+
+  document.querySelectorAll('[data-vehicle-image-pick]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var state = vehicleImageStates[button.getAttribute('data-vehicle-image-pick')];
+      if (state && state.input && !state.processing && !state.submitting) state.input.click();
+    });
+  });
+  document.querySelectorAll('[data-vehicle-image-remove]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var state = vehicleImageStates[button.getAttribute('data-vehicle-image-remove')];
+      if (!state || state.processing || state.submitting) return;
+      state.file = null;
+      state.removeExisting = state.prefix === 'edit' && Boolean(state.originalImage);
+      if (state.input) state.input.value = '';
+      showVehicleImagePicker(state);
+      clearVehicleImageMessages(state);
+    });
+  });
 
   function parseMarketValueText(raw) {
     var text = String(raw || '').trim();
@@ -1364,6 +1607,7 @@
       };
       setVal('new-cloned-from-id', btn.getAttribute('data-clone-lottery') || '');
       setVal('new-image', '');
+      resetVehicleImageState(vehicleImageStates.new, '');
       setVal('new-name', btn.getAttribute('data-name') || '');
       setVal('new-trim', btn.getAttribute('data-trim') || '');
       setVal('new-category', btn.getAttribute('data-category') || '');
@@ -1464,6 +1708,7 @@
 
     createForm.addEventListener('submit', async function (e) {
       e.preventDefault();
+      if (vehicleImageStates.new.processing || vehicleImageStates.new.submitting) return;
       if (createErrorBox) {
         createErrorBox.textContent = '';
         createErrorBox.classList.add('hidden');
@@ -1558,11 +1803,12 @@
       if (clonedFromVal) payload.clonedFromLotteryId = clonedFromVal;
       var companyEl = document.getElementById('new-company-name');
       if (companyEl) payload.companyName = companyEl.value.trim();
-      var createSubmit = document.getElementById('create-lottery-submit');
-      if (createSubmit) createSubmit.disabled = true;
+      var imageState = vehicleImageStates.new;
+      var imageFile = imageState.file;
+      imageState.submitting = true;
+      setVehicleImageMessage(imageState, imageState.status, imageFile ? 'uploading' : 'saving');
+      updateVehicleImageControls(imageState);
       try {
-        var imageInput = document.getElementById('new-image');
-        var imageFile = imageInput && imageInput.files ? imageInput.files[0] : null;
         if (imageFile) {
           var formData = new FormData();
           Object.keys(payload).forEach(function (key) {
@@ -1575,9 +1821,12 @@
         }
         reloadWithFlash('Created new vehicle lottery "' + payload.name + '".');
       } catch (err) {
-        showCreateError(err.message);
+        if (imageFile) showVehicleImageRawError(imageState, err.message);
+        else showCreateError(err.message);
       } finally {
-        if (createSubmit) createSubmit.disabled = false;
+        imageState.submitting = false;
+        setVehicleImageMessage(imageState, imageState.status, '');
+        updateVehicleImageControls(imageState);
       }
     });
   }
@@ -1625,6 +1874,7 @@
       if (editInspEl) editInspEl.value = inspectionLocation;
       var editImageEl = document.getElementById('edit-image');
       if (editImageEl) editImageEl.value = '';
+      resetVehicleImageState(vehicleImageStates.edit, btn.getAttribute('data-image') || '');
       var editLockEl = document.getElementById('edit-require-full-sold');
       if (editLockEl) editLockEl.checked = requireFullSold;
       var editTwitchChannelEl = document.getElementById('edit-twitch-channel');
@@ -1683,6 +1933,7 @@
     });
     editForm.addEventListener('submit', async function (e) {
       e.preventDefault();
+      if (vehicleImageStates.edit.processing || vehicleImageStates.edit.submitting) return;
       var id = document.getElementById('edit-lottery-id').value;
       var ticketsSold = Number(document.getElementById('edit-tickets-sold').value || '0');
       var cleanName = document.getElementById('edit-name').value.trim();
@@ -1752,13 +2003,12 @@
       }
 
       if (editErrorBox) editErrorBox.classList.add('hidden');
-      if (saveEditBtn) {
-        saveEditBtn.disabled = true;
-        saveEditBtn.textContent = boot.saving || 'Saving...';
-      }
-
-      var editImageInput = document.getElementById('edit-image');
-      var editImageFile = editImageInput && editImageInput.files ? editImageInput.files[0] : null;
+      var imageState = vehicleImageStates.edit;
+      var editImageFile = imageState.file;
+      var removeImage = imageState.removeExisting && !editImageFile;
+      imageState.submitting = true;
+      setVehicleImageMessage(imageState, imageState.status, 'saving');
+      updateVehicleImageControls(imageState);
       var vehicleDetailsSaved = false;
       try {
         var updatePayload = {
@@ -1780,17 +2030,25 @@
         await apiRequest('/api/lotteries/' + encodeURIComponent(id), 'PUT', updatePayload);
         vehicleDetailsSaved = true;
         if (editImageFile) {
+          setVehicleImageMessage(imageState, imageState.status, 'uploading');
           var imageFormData = new FormData();
           imageFormData.append('image', editImageFile);
           await apiRequest('/api/lotteries/' + encodeURIComponent(id) + '/image', 'POST', imageFormData);
+        } else if (removeImage) {
+          setVehicleImageMessage(imageState, imageState.status, 'removing');
+          await apiRequest('/api/lotteries/' + encodeURIComponent(id) + '/image', 'DELETE');
         }
         reloadWithFlash('Updated "' + cleanName + '".');
       } catch (err) {
-        showEditError((vehicleDetailsSaved ? 'Vehicle details saved, but image upload failed: ' : '') + err.message);
-        if (saveEditBtn) {
-          saveEditBtn.disabled = false;
-          saveEditBtn.textContent = boot.saveChanges || 'Save Changes';
+        if (vehicleDetailsSaved && (editImageFile || removeImage)) {
+          showVehicleImageRawError(imageState, err.message);
+        } else {
+          showEditError(err.message);
         }
+      } finally {
+        imageState.submitting = false;
+        setVehicleImageMessage(imageState, imageState.status, '');
+        updateVehicleImageControls(imageState);
       }
     });
   }
