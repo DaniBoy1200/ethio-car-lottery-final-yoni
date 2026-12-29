@@ -91,11 +91,78 @@
   var activeSection = isOperatorPortal && isPortalSection(locationSection)
     ? locationSection
     : (readStoredPortalSection() || 'overview');
-  if (isOperatorPortal) {
-    document.querySelectorAll('[data-portal-section]').forEach(function (section) {
-      section.classList.toggle('hidden', section.getAttribute('data-portal-section') !== activeSection);
+  var sections = document.querySelectorAll('[data-portal-section]');
+
+  function matchingVisibilityRule(element) {
+    var match = '';
+    function inspect(rules) {
+      Array.prototype.forEach.call(rules, function (rule) {
+        if (rule.cssRules) return inspect(rule.cssRules);
+        if (!rule.selectorText || !rule.style) return;
+        try {
+          if (!element.matches(rule.selectorText)) return;
+        } catch (_) { return; }
+        ['display', 'visibility', 'height', 'max-height', 'overflow', 'overflow-y', 'content-visibility'].some(function (property) {
+          var value = rule.style.getPropertyValue(property).trim();
+          var hides = property === 'display' && value === 'none' ||
+            property === 'visibility' && value === 'hidden' ||
+            (property === 'height' || property === 'max-height') && parseFloat(value) === 0 ||
+            property === 'content-visibility' && value === 'hidden' ||
+            (property === 'overflow' || property === 'overflow-y') && /(hidden|clip)/.test(value);
+          if (hides) {
+            match = rule.selectorText + ' {' + property + ': ' + value + '}';
+            return true;
+          }
+          return false;
+        });
+      });
+    }
+    Array.prototype.forEach.call(document.styleSheets, function (sheet) {
+      try { inspect(sheet.cssRules); } catch (_) {}
     });
+    return match || 'no matching visibility rule found';
   }
+
+  function portalSectionZeroHeightReason(section) {
+    for (var element = section; element && element.nodeType === 1; element = element.parentElement) {
+      var name = element.id ? '#' + element.id : element.tagName.toLowerCase();
+      var computed = window.getComputedStyle(element);
+      if (element.hidden) return name + ' has the hidden attribute';
+      if (element.getAttribute('aria-hidden') === 'true') return name + ' has aria-hidden="true"';
+      if (element.style.display === 'none') return name + ' has inline display:none';
+      if (computed.display === 'none' || computed.visibility === 'hidden' ||
+          computed.contentVisibility === 'hidden') {
+        return name + ' computes to ' + computed.display + '/' + computed.visibility +
+          '; ' + matchingVisibilityRule(element);
+      }
+      if (parseFloat(computed.height) === 0 || parseFloat(computed.maxHeight) === 0) {
+        return name + ' computes to height ' + computed.height + ', max-height ' +
+          computed.maxHeight + '; ' + matchingVisibilityRule(element);
+      }
+    }
+    var computedSection = window.getComputedStyle(section);
+    return 'no hiding ancestor found; computed display=' + computedSection.display +
+      ', height=' + computedSection.height + '; possible layout collapse';
+  }
+
+  function setVisiblePortalSection(name, verifyVisible) {
+    sections.forEach(function (section) {
+      section.classList.toggle('hidden', section.getAttribute('data-portal-section') !== name);
+    });
+    if (isOperatorPortal && verifyVisible !== false) {
+      window.requestAnimationFrame(function () {
+        var section = document.querySelector('[data-portal-section="' + name + '"]');
+        if (section && section.offsetHeight === 0) {
+          console.warn(
+            '[portal] Section "' + name + '" has offsetHeight 0 after activation: ' +
+            portalSectionZeroHeightReason(section)
+          );
+        }
+      });
+    }
+  }
+
+  if (isOperatorPortal) setVisiblePortalSection(activeSection, false);
 
   function activePortalTab() {
     return activeSection;
@@ -179,7 +246,6 @@
 
   // Keep the selected section synchronized with the URL and session restore state.
   var tabButtons = document.querySelectorAll('[data-portal-tab]');
-  var sections = document.querySelectorAll('[data-portal-section]');
   var crumbEl = document.getElementById('admin-active-crumb');
 
   function activateSection(tabId, historyMode) {
@@ -201,13 +267,11 @@
     } catch (error) {
       console.error('Portal tab buttons failed', error);
     }
-    sections.forEach(function (sec) {
-      try {
-        sec.classList.toggle('hidden', sec.getAttribute('data-portal-section') !== tabId);
-      } catch (error) {
-        console.error('Portal section failed', error);
-      }
-    });
+    try {
+      setVisiblePortalSection(tabId);
+    } catch (error) {
+      console.error('Portal section failed', error);
+    }
     try {
       sessionStorage.setItem(tabStorageKey, tabId);
     } catch (_) {}

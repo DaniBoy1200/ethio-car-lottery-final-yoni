@@ -11,6 +11,22 @@
   --text-secondary: #CBD5E1;
 }
 
+.portal-section:not(.hidden) {
+  display: block !important;
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  content-visibility: visible !important;
+}
+
+.portal-section.grid:not(.hidden) {
+  display: grid !important;
+}
+
+.portal-section.hidden {
+  display: none !important;
+}
+
 [class~="bg-emerald-600"],
 [class~="bg-emerald-500"],
 [class~="bg-emerald-700"] {
