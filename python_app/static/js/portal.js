@@ -69,9 +69,36 @@
     results: 'portal.results'
   };
 
+  var operatorSectionNames = ['overview', 'lotteries', 'members', 'draw', 'orders', 'notifications', 'financials', 'prizes', 'results'];
+  var availableSectionNames = Array.prototype.map.call(
+    document.querySelectorAll('[data-portal-section]'),
+    function (section) { return section.getAttribute('data-portal-section'); }
+  );
+  var tabStorageKey = 'ethio_portal_active_tab_' + window.location.pathname;
+  function isPortalSection(name) {
+    return availableSectionNames.indexOf(name) !== -1 &&
+      (!isOperatorPortal || operatorSectionNames.indexOf(name) !== -1);
+  }
+  function readStoredPortalSection() {
+    try {
+      var saved = sessionStorage.getItem(tabStorageKey);
+      return isPortalSection(saved) ? saved : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  var locationSection = window.location.hash.replace(/^#/, '');
+  var activeSection = isOperatorPortal && isPortalSection(locationSection)
+    ? locationSection
+    : (readStoredPortalSection() || 'overview');
+  if (isOperatorPortal) {
+    document.querySelectorAll('[data-portal-section]').forEach(function (section) {
+      section.classList.toggle('hidden', section.getAttribute('data-portal-section') !== activeSection);
+    });
+  }
+
   function activePortalTab() {
-    try { return sessionStorage.getItem('ethio_portal_active_tab_' + window.location.pathname) || 'overview'; }
-    catch (_) { return 'overview'; }
+    return activeSection;
   }
 
   function setLanguage(nextLang) {
@@ -150,13 +177,15 @@
     });
   }
 
-  // Restore last active portal tab after API reload
-  var tabStorageKey = 'ethio_portal_active_tab_' + window.location.pathname;
+  // Keep the selected section synchronized with the URL and session restore state.
   var tabButtons = document.querySelectorAll('[data-portal-tab]');
   var sections = document.querySelectorAll('[data-portal-section]');
   var crumbEl = document.getElementById('admin-active-crumb');
 
-  function setActiveTab(tabId) {
+  function activateSection(tabId, historyMode) {
+    if (!isPortalSection(tabId)) return false;
+    var changed = activeSection !== tabId;
+    activeSection = tabId;
     try {
       tabButtons.forEach(function (btn) {
         var isMatch = btn.getAttribute('data-portal-tab') === tabId;
@@ -182,20 +211,25 @@
     try {
       sessionStorage.setItem(tabStorageKey, tabId);
     } catch (_) {}
-    var titleKeys = {
-      overview: 'portal.overview',
-      lotteries: 'portal.lotteries',
-      members: 'portal.membersTicketHistory',
-      draw: 'portal.draw',
-      orders: 'portal.orders',
-      notifications: 'portal.notificationBroadcastSection',
-      financials: 'portal.financialSummaryTitle',
-      prizes: 'portal.prizes',
-      results: 'portal.results'
-    };
+    if (isOperatorPortal && historyMode && window.history && window.history[historyMode + 'State']) {
+      var sectionUrl = window.location.pathname + window.location.search + '#' + tabId;
+      window.history[historyMode + 'State']({ portalSection: tabId }, '', sectionUrl);
+    }
     var mobileTitle = document.getElementById('company-mobile-page-title');
     if (mobileTitle) mobileTitle.textContent = i18nLookup(boot.lang || 'en', titleKeys[tabId] || titleKeys.overview);
-    if (isOperatorPortal) loadOperatorPortalSection(tabId);
+    if (isOperatorPortal && (changed || historyMode === 'replace')) loadOperatorPortalSection(tabId);
+    return true;
+  }
+
+  function restoreSectionFromLocation() {
+    var sectionFromHash = window.location.hash.replace(/^#/, '');
+    if (isPortalSection(sectionFromHash)) {
+      activateSection(sectionFromHash);
+    }
+  }
+  if (isOperatorPortal) {
+    window.addEventListener('hashchange', restoreSectionFromLocation);
+    window.addEventListener('popstate', restoreSectionFromLocation);
   }
 
   var drawer = document.getElementById('company-mobile-drawer');
@@ -286,7 +320,7 @@
 
   tabButtons.forEach(function (btn) {
     btn.addEventListener('click', function () {
-      setActiveTab(btn.getAttribute('data-portal-tab'));
+      activateSection(btn.getAttribute('data-portal-tab'), 'push');
     });
   });
 
@@ -376,9 +410,9 @@
   });
 
   try {
-    var savedTab = sessionStorage.getItem(tabStorageKey);
-    if (savedTab && document.querySelector('[data-portal-tab="' + savedTab + '"]')) {
-      setActiveTab(savedTab);
+    if (!isOperatorPortal) {
+      var savedAdminTab = readStoredPortalSection();
+      if (savedAdminTab) activateSection(savedAdminTab);
     }
     var flashMsg = sessionStorage.getItem('ethio_portal_flash');
     if (flashMsg) {
@@ -516,7 +550,7 @@
   var openCreateBtn = document.getElementById('open-create-lottery-btn');
   if (openCreateBtn) {
     openCreateBtn.addEventListener('click', function () {
-      setActiveTab('lotteries');
+      if (!isOperatorPortal) activateSection('lotteries');
       var createErr = document.getElementById('create-lottery-error');
       if (createErr) {
         createErr.textContent = '';
@@ -1049,7 +1083,8 @@
     if (!orderId) return;
     if (notifDropdown) notifDropdown.classList.add('hidden');
     if (notifBtn) notifBtn.setAttribute('aria-expanded', 'false');
-    setActiveTab('orders');
+    if (isOperatorPortal) window.location.hash = 'orders';
+    else activateSection('orders');
     setPortalOrderTab('all');
     if (orderSearchInput) orderSearchInput.value = orderId;
     applyPortalOrderFilter();
@@ -1249,7 +1284,7 @@
     var pendingJumpId = sessionStorage.getItem('ethio_portal_jump_order');
     if (pendingJumpId) {
       sessionStorage.removeItem('ethio_portal_jump_order');
-      setActiveTab('orders');
+      if (!isOperatorPortal) activateSection('orders');
       setPortalOrderTab('all');
       if (orderSearchInput) orderSearchInput.value = pendingJumpId;
       applyPortalOrderFilter();
@@ -1715,7 +1750,7 @@
 
   document.querySelectorAll('[data-clone-lottery]').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      setActiveTab('lotteries');
+      if (!isOperatorPortal) activateSection('lotteries');
       if (createErrorBox) {
         createErrorBox.textContent = '';
         createErrorBox.classList.add('hidden');
@@ -3191,21 +3226,21 @@
       collection: 'summaries',
       loadingKey: 'loadingFinancials',
       emptyKey: 'emptyFinancials',
-      actionKey: 'openLotteries',
+      actionKey: 'createLottery',
     },
     prizes: {
       url: '/api/operator/prizes',
       collection: 'prizes',
       loadingKey: 'loadingPrizes',
       emptyKey: 'emptyPrizes',
-      actionKey: 'runDraw',
+      actionKey: 'createLottery',
     },
     results: {
       url: '/api/operator/results',
       collection: 'results',
       loadingKey: 'loadingResults',
       emptyKey: 'emptyResults',
-      actionKey: 'runDraw',
+      actionKey: 'createLottery',
     },
   };
 
@@ -3344,14 +3379,12 @@
     });
     document.querySelectorAll('[data-operator-section-action]').forEach(function (button) {
       button.addEventListener('click', function () {
-        var sectionName = button.getAttribute('data-operator-section-action');
+        var section = button.closest('[data-portal-section]');
+        var sectionName = section ? section.getAttribute('data-portal-section') : '';
         if (sectionName === 'members' || sectionName === 'draw') {
           var createLotteryButton = document.getElementById('open-create-lottery-btn');
           if (createLotteryButton) createLotteryButton.click();
-          else {
-            setActiveTab('lotteries');
-            openModal('create-lottery-modal');
-          }
+          else openModal('create-lottery-modal');
         } else if (sectionName === 'orders') {
           var offlineBookingButton = document.getElementById('open-offline-booking-btn');
           if (offlineBookingButton) offlineBookingButton.click();
@@ -3362,16 +3395,13 @@
           var title = document.getElementById('notification-title');
           if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
           if (title) title.focus();
-        } else if (sectionName === 'financials') {
-          setActiveTab('lotteries');
-        } else if (sectionName === 'prizes' || sectionName === 'results') {
-          setActiveTab('draw');
+        } else if (sectionName === 'financials' || sectionName === 'prizes' || sectionName === 'results') {
+          var createButton = document.getElementById('open-create-lottery-btn');
+          if (createButton) createButton.click();
+          else openModal('create-lottery-modal');
         }
       });
     });
-    var visiblePortalSection = document.querySelector('[data-portal-section]:not(.hidden)');
-    if (visiblePortalSection) {
-      loadOperatorPortalSection(visiblePortalSection.getAttribute('data-portal-section'));
-    }
+    activateSection(activeSection, 'replace');
   }
 })();
