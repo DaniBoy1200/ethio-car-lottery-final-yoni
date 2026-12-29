@@ -5092,13 +5092,64 @@ def list_operator_financials(request: Request):
         or str(log.get("lotteryId") or "") in assigned_ids
     ]
     return {
-        "summaries": [
-            summary
-            for summary in build_financial_summaries(db)
-            if str(summary.get("lotteryId") or "") in assigned_ids
-        ],
+        "summaries": _operator_financial_summaries(db, staff),
         "logs": assigned_logs[:200],
     }
+
+
+def _operator_financial_summaries(
+    db: dict[str, Any],
+    staff: dict[str, Any],
+) -> list[dict[str, Any]]:
+    owned_ids = _operator_lottery_ids(db, staff)
+    return [
+        summary
+        for summary in build_financial_summaries(db)
+        if str(summary.get("lotteryId") or "") in owned_ids
+    ]
+
+
+@app.get("/api/operator/financials/export.csv")
+def export_operator_financials_csv(request: Request):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    if cleanup_expired_pending_orders(db):
+        store.save_all(db)
+    summaries = _operator_financial_summaries(db, staff)
+    header = [
+        "Lottery ID",
+        "Vehicle",
+        "Tickets Sold",
+        "Telebirr Approved (ETB)",
+        "CBE Approved (ETB)",
+        "Cash Approved (ETB)",
+        "Service Fees Collected (ETB)",
+        "Grand Total Revenue (ETB)",
+    ]
+    lines = [",".join(escape_csv_cell(value) for value in header)]
+    for summary in summaries:
+        lines.append(
+            ",".join(
+                escape_csv_cell(value)
+                for value in (
+                    summary.get("lotteryId", ""),
+                    summary.get("vehicleName", ""),
+                    summary.get("ticketsSold", 0),
+                    summary.get("telebirrApprovedEtb", 0),
+                    summary.get("cbeApprovedEtb", 0),
+                    summary.get("cashApprovedEtb", 0),
+                    summary.get("serviceFeesCollectedEtb", 0),
+                    summary.get("grandTotalRevenueEtb", 0),
+                )
+            )
+        )
+    return Response(
+        content=("\ufeff" + "\r\n".join(lines)).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="operator-financial-summary.csv"',
+        },
+    )
 
 
 @app.get("/api/operator/lotteries/{lottery_id}/export.csv")

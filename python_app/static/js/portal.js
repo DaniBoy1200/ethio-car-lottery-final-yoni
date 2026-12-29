@@ -3185,6 +3185,40 @@
     });
   });
 
+  document.querySelectorAll('[data-export-financial-summary]').forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try {
+        var res = await fetch('/api/operator/financials/export.csv', {
+          credentials: 'same-origin',
+        });
+        if (!res.ok) {
+          var errText = operatorSectionText(boot.lang || 'en', 'financialExportFailed') ||
+            'Financial summary export failed.';
+          try {
+            var errJson = await res.json();
+            if (errJson && errJson.detail) errText = String(errJson.detail);
+          } catch (_) {}
+          throw new Error(errText);
+        }
+        var blob = await res.blob();
+        var objUrl = URL.createObjectURL(blob);
+        var anchor = document.createElement('a');
+        anchor.href = objUrl;
+        anchor.download = 'operator-financial-summary.csv';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(objUrl);
+      } catch (err) {
+        showBanner(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
   operatorSectionConfigs = {
     members: {
       url: '/api/operator/members',
@@ -3261,16 +3295,6 @@
       stateBox.classList.toggle('border-red-500/40', state === 'error');
       stateBox.classList.toggle('border-slate-200', state !== 'error');
       stateBox.classList.add('flex', 'flex-wrap', 'items-start', 'gap-x-2', 'gap-y-1');
-      Array.prototype.forEach.call(container.children, function (child) {
-        if (child === stateBox || child.hasAttribute('data-operator-summary')) return;
-        if (!child.hasAttribute('data-operator-base-hidden')) {
-          child.setAttribute('data-operator-base-hidden', child.classList.contains('hidden') ? 'true' : 'false');
-        }
-        child.classList.toggle(
-          'hidden',
-          state !== 'ready' || child.getAttribute('data-operator-base-hidden') === 'true'
-        );
-      });
 
       var messageKey = state === 'loading'
         ? options.loadingKey
@@ -3321,6 +3345,17 @@
     if (!drawLotterySelect || lockedDrawPool) return;
     var selectedId = drawLotterySelect.value;
     drawLotterySelect.textContent = '';
+    if (!lotteries.length) {
+      var emptyOption = document.createElement('option');
+      emptyOption.value = '';
+      emptyOption.disabled = true;
+      emptyOption.selected = true;
+      emptyOption.textContent = operatorSectionText(boot.lang || 'en', 'emptyDraw');
+      drawLotterySelect.appendChild(emptyOption);
+      drawLotterySelect.disabled = true;
+      if (lockPoolBtn) lockPoolBtn.disabled = true;
+      return;
+    }
     lotteries.forEach(function (lottery) {
       var option = document.createElement('option');
       option.value = String(lottery.id || '');
@@ -3331,9 +3366,10 @@
     });
     if (lotteries.some(function (lottery) { return String(lottery.id || '') === selectedId; })) {
       drawLotterySelect.value = selectedId;
-    } else if (lotteries.length) {
+    } else {
       drawLotterySelect.selectedIndex = 0;
     }
+    drawLotterySelect.disabled = false;
     if (lockPoolBtn) lockPoolBtn.disabled = lotteries.length === 0;
     if (typeof syncDrawLockToggle === 'function') syncDrawLockToggle();
   }

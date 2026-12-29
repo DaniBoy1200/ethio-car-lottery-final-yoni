@@ -133,6 +133,7 @@ class OperatorAccessTests(unittest.TestCase):
         notifications = self.client.get("/api/operator/notifications")
         broadcasts = self.client.get("/api/operator/broadcasts")
         financials = self.client.get("/api/operator/financials")
+        financial_export = self.client.get("/api/operator/financials/export.csv")
         prizes = self.client.get("/api/operator/prizes")
         results = self.client.get("/api/operator/results")
 
@@ -154,6 +155,9 @@ class OperatorAccessTests(unittest.TestCase):
             [item["lotteryId"] for item in financials.json()["summaries"]],
             [owned_lottery_id],
         )
+        self.assertEqual(financial_export.status_code, 200, financial_export.text)
+        self.assertIn(owned_lottery_id, financial_export.text)
+        self.assertNotIn(conflicting_lottery_id, financial_export.text)
         self.assertEqual(prizes.status_code, 200, prizes.text)
         self.assertEqual(
             [item["prizeId"] for item in prizes.json()["prizes"]],
@@ -177,6 +181,10 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/operator/orders").status_code, 403)
         self.assertEqual(self.client.get("/api/operator/broadcasts").status_code, 403)
         self.assertEqual(self.client.get("/api/operator/financials").status_code, 403)
+        self.assertEqual(
+            self.client.get("/api/operator/financials/export.csv").status_code,
+            403,
+        )
         self.assertEqual(self.client.get("/api/operator/prizes").status_code, 403)
         self.assertEqual(self.client.get("/api/operator/results").status_code, 403)
         self.assertEqual(self.client.get("/api/admin/notifications").status_code, 403)
@@ -288,6 +296,51 @@ class OperatorAccessTests(unittest.TestCase):
             "operatorEmail",
             self.db["admin_notifications"][1],
         )
+
+    def test_operator_zero_data_sections_keep_admin_control_skeletons(self):
+        self.db.clear()
+        self.db.update(default_seed_data())
+        self.db["operators"] = [
+            {
+                "uid": "op-empty",
+                "email": "operator@yonicarekub.com",
+                "name": "Company Operator",
+                "status": "approved",
+            }
+        ]
+        self.client.cookies.set(
+            main.SESSION_COOKIE_NAME,
+            main._sign_session(
+                {"email": "operator@yonicarekub.com", "exp": 4_102_444_800}
+            ),
+        )
+
+        response = self.client.get("/operator", follow_redirects=True)
+
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertIn('data-portal-section="draw"', html)
+        self.assertIn('id="execute-draw-form"', html)
+        self.assertIn('id="draw-lock-pool-btn" disabled', html)
+        for status_tab in ("all", "pending", "confirmed", "declined", "cancelled"):
+            self.assertIn(f'data-portal-order-tab="{status_tab}"', html)
+        self.assertIn('placeholder="Search order ID, ref, agent, phone..."', html)
+        self.assertIn('data-open-offline-booking', html)
+        for column in (
+            "Order Reference",
+            "Vehicle",
+            "Tickets",
+            "Receipt",
+            "Actions",
+        ):
+            self.assertIn(column, html)
+        self.assertIn('id="portal-offline-modal"', html)
+        self.assertIn('id="admin-notification-form"', html)
+        self.assertIn('id="notification-history-body"', html)
+        self.assertIn('data-export-financial-summary disabled', html)
+        self.assertIn('data-portal-section="prizes"', html)
+        self.assertIn('data-portal-section="results"', html)
+        self.assertIn('data-portal-result-filter="all"', html)
 
     def test_company_portal_shows_all_lotteries_and_allows_management(self):
         self.db.clear()

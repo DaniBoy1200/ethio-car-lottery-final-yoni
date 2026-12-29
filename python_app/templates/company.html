@@ -680,6 +680,9 @@
             <div>
               <label for="draw-lottery-id" class="block text-xs font-medium mb-1.5">{{ t.rules.colVehicle }}</label>
               <select id="draw-lottery-id" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3.5 py-2.5 text-sm">
+                {% if not active_assigned %}
+                <option value="" selected disabled>{{ t.portal.emptyDraw }}</option>
+                {% endif %}
                 {% for car in active_assigned %}
                 <option value="{{ car.id }}">{{ car.name }} ({{ "{:,}".format(car.ticketsSold) }} / {{ "{:,}".format(car.totalTickets) }})</option>
                 {% endfor %}
@@ -730,6 +733,7 @@
         {% set cnt_pending = orders | selectattr('status', 'equalto', 'PENDING') | list | length %}
         {% set cnt_confirmed = orders | selectattr('status', 'in', ['PAID', 'CONFIRMED_PAID']) | list | length %}
         {% set cnt_declined = orders | selectattr('status', 'equalto', 'FAILED') | list | length %}
+        {% set cnt_cancelled = orders | selectattr('status', 'equalto', 'CANCELLED') | list | length %}
         <div data-operator-summary class="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1.5 w-fit">
           <button type="button" data-portal-order-tab="all" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer bg-emerald-600 text-white">
             {{ t.portal.ordersTabAll }} ({{ orders|length }})
@@ -742,6 +746,9 @@
           </button>
           <button type="button" data-portal-order-tab="declined" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white">
             {{ t.portal.ordersTabDeclined }} ({{ cnt_declined }})
+          </button>
+          <button type="button" data-portal-order-tab="cancelled" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white">
+            {{ t.portal.ordersTabCancelled }} ({{ cnt_cancelled }})
           </button>
         </div>
         <div data-operator-load-state="orders" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
@@ -757,7 +764,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="relative flex-1 max-w-sm">
             {{ icon('search', 'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400') }}
-            <input id="portal-order-search" type="text" placeholder="Search orders, ref, agent..." class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm" />
+            <input id="portal-order-search" type="text" placeholder="Search order ID, ref, agent, phone..." class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm" />
           </div>
           <button type="button" data-open-offline-booking class="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-500 md:w-auto">
             {{ icon('plus', 'h-3.5 w-3.5') }}
@@ -1054,7 +1061,13 @@
           </div>
         </div>
         <div class="space-y-4">
-          <h2 class="font-display text-lg font-bold">{{ t.portal.financialSummaryTitle }}</h2>
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 class="font-display text-lg font-bold">{{ t.portal.financialSummaryTitle }}</h2>
+            <button type="button" data-export-financial-summary {% if financial_summaries|length == 0 %}disabled aria-disabled="true"{% endif %} class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-1.5 text-xs font-semibold {{ 'text-slate-400 dark:text-zinc-500 cursor-not-allowed' if financial_summaries|length == 0 else 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10' }}">
+              {{ icon('download', 'h-3.5 w-3.5') }}
+              <span>{{ t.portal.exportCsvBtn }}</span>
+            </button>
+          </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             {% for fs in financial_summaries %}
             <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 space-y-3">
@@ -1727,6 +1740,7 @@
     "emptyOrders": "No orders yet. Orders appear here when customers buy tickets.",
     "emptyNotifications": "No broadcasts yet. Send your first message to your customers.",
     "emptyFinancials": "No sales yet.",
+    "financialExportFailed": "Financial summary export failed.",
     "emptyPrizes": "No prizes yet.",
     "emptyResults": "No draws have been run yet.",
     "createLottery": "New Car Lottery",
@@ -1750,6 +1764,7 @@
     "emptyOrders": "እስካሁን ትዕዛዝ የለም። ደንበኞች ቲኬት ሲገዙ ትዕዛዞች እዚህ ይታያሉ።",
     "emptyNotifications": "እስካሁን ማስታወቂያ የለም። ለደንበኞችዎ የመጀመሪያ መልዕክትዎን ይላኩ።",
     "emptyFinancials": "እስካሁን ሽያጭ የለም።",
+    "financialExportFailed": "የገንዘብ ማጠቃለያውን ወደ ፋይል ማውጣት አልተሳካም።",
     "emptyPrizes": "እስካሁን ሽልማት የለም።",
     "emptyResults": "እስካሁን ዕጣ አልተካሄደም።",
     "createLottery": "አዲስ የመኪና ዕጣ",
@@ -1773,6 +1788,7 @@
     "emptyOrders": "Ammaaf ajajni hin jiru. Maamiltoonni tikeetii yeroo bitan ajajni asitti mul'ata.",
     "emptyNotifications": "Ammaaf beeksisni hin jiru. Ergaa jalqabaa maamiltoota keessaniif ergaa.",
     "emptyFinancials": "Ammaaf gurgurtaan hin jiru.",
+    "financialExportFailed": "Cuunfaa maallaqaa gara faayiliitti baasuun hin milkoofne.",
     "emptyPrizes": "Ammaaf badhaasni hin jiru.",
     "emptyResults": "Ammaaf tirannaan hin gaggeeffamne.",
     "createLottery": "Lootoo Konkolaataa Haaraa",
@@ -1815,5 +1831,5 @@
 </div>
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
-<script src="/static/js/portal.js?v=20261229-section-fix"></script>
+<script src="/static/js/portal.js?v=20261229-portal-controls"></script>
 {% endblock %}
