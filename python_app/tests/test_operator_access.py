@@ -93,6 +93,21 @@ class OperatorAccessTests(unittest.TestCase):
                         "createdAt": "2026-12-02T00:00:00+00:00",
                     },
                 ],
+                "operator_notifications": [
+                    {
+                        "id": "owned-notification",
+                        "type": "RECEIPT_SUBMITTED",
+                        "operatorEmail": f" {operator_email.upper()} ",
+                        "operatorUid": "removed-operator",
+                    },
+                    {
+                        "id": "conflicting-notification",
+                        "type": "RECEIPT_SUBMITTED",
+                        "operatorEmail": operator_email,
+                        "operatorUid": "op-other",
+                    },
+                    {"id": "unassigned-notification", "type": "CUSTOMER_REGISTERED"},
+                ],
                 "customer_notifications": [],
                 "operator_audit_logs": [],
                 "prizes": [
@@ -115,6 +130,7 @@ class OperatorAccessTests(unittest.TestCase):
 
         draw = self.client.get("/api/operator/lotteries")
         orders = self.client.get("/api/operator/orders")
+        notifications = self.client.get("/api/operator/notifications")
         broadcasts = self.client.get("/api/operator/broadcasts")
         financials = self.client.get("/api/operator/financials")
         prizes = self.client.get("/api/operator/prizes")
@@ -124,6 +140,10 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in draw.json()["lotteries"]], [owned_lottery_id])
         self.assertEqual(orders.status_code, 200, orders.text)
         self.assertEqual([item["id"] for item in orders.json()["orders"]], ["owned-order"])
+        self.assertEqual(
+            [item["id"] for item in notifications.json()["notifications"]],
+            ["owned-notification"],
+        )
         self.assertEqual(broadcasts.status_code, 200, broadcasts.text)
         self.assertEqual(
             [item["id"] for item in broadcasts.json()["broadcasts"]],
@@ -160,6 +180,114 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/operator/prizes").status_code, 403)
         self.assertEqual(self.client.get("/api/operator/results").status_code, 403)
         self.assertEqual(self.client.get("/api/admin/notifications").status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                "/api/admin/operators/assign-unassigned",
+                headers={"x-requested-with": "XMLHttpRequest"},
+            ).status_code,
+            403,
+        )
+
+    def test_admin_assignment_migrates_only_unassigned_records(self):
+        target_email = "operator@yonicarekub.com"
+        self.db.update(
+            {
+                "operators": [
+                    {"uid": "op-target", "email": target_email},
+                    {"uid": "op-other", "email": "other@example.com"},
+                ],
+                "lotteries": [
+                    {"id": "unassigned-lottery", "name": "Unassigned"},
+                    {"id": "unknown-owner-lottery", "operatorUid": "deleted-operator"},
+                    {
+                        "id": "other-lottery",
+                        "operatorEmail": "other@example.com",
+                        "operatorUid": "op-other",
+                    },
+                ],
+                "orders": [
+                    {"id": "unassigned-order", "lotteryId": "unassigned-lottery"},
+                    {"id": "other-order", "lotteryId": "other-lottery"},
+                ],
+                "admin_notifications": [
+                    {"id": "unassigned-broadcast", "createdBy": ""},
+                    {
+                        "id": "unknown-owner-broadcast",
+                        "createdByUid": "deleted-operator",
+                    },
+                    {
+                        "id": "other-broadcast",
+                        "operatorEmail": "other@example.com",
+                        "createdBy": "other@example.com",
+                        "createdByUid": "op-other",
+                    },
+                ],
+                "operator_notifications": [
+                    {
+                        "id": "unassigned-notification",
+                        "type": "RECEIPT_SUBMITTED",
+                        "lotteryId": "unassigned-lottery",
+                    },
+                    {
+                        "id": "other-notification",
+                        "type": "RECEIPT_SUBMITTED",
+                        "lotteryId": "other-lottery",
+                    },
+                ],
+                "prizes": [
+                    {"prizeId": "unassigned-prize", "lotteryId": "unassigned-lottery"},
+                    {"prizeId": "other-prize", "lotteryId": "other-lottery"},
+                ],
+                "draw_results": [
+                    {"drawId": "unassigned-result", "lotteryId": "unassigned-lottery"},
+                    {"drawId": "other-result", "lotteryId": "other-lottery"},
+                ],
+            }
+        )
+        self._authorize_admin()
+
+        response = self.client.post(
+            "/api/admin/operators/assign-unassigned",
+            headers={
+                "x-requested-with": "XMLHttpRequest",
+                "origin": "http://testserver",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["operatorEmail"], target_email)
+        self.assertEqual(
+            response.json()["assigned"],
+            {
+                "lotteries": 1,
+                "orders": 1,
+                "broadcasts": 1,
+                "notifications": 1,
+                "prizes": 1,
+                "results": 1,
+            },
+        )
+        self.assertEqual(
+            self.db["lotteries"][0]["operatorEmail"],
+            target_email,
+        )
+        self.assertNotIn("operatorEmail", self.db["lotteries"][1])
+        self.assertEqual(
+            self.db["orders"][0]["operatorUid"],
+            "op-target",
+        )
+        self.assertEqual(
+            self.db["operator_notifications"][1].get("operatorEmail"),
+            None,
+        )
+        self.assertEqual(
+            self.db["prizes"][1].get("operatorEmail"),
+            None,
+        )
+        self.assertNotIn(
+            "operatorEmail",
+            self.db["admin_notifications"][1],
+        )
 
     def test_company_portal_shows_all_lotteries_and_allows_management(self):
         self.db.clear()

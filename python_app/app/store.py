@@ -30,6 +30,29 @@ DEFAULT_LOTTERY_TERMS = (
 )
 PRIMARY_ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "danielaklilu35@gmail.com").strip().lower()
 
+OPERATOR_EMAIL_COLLECTIONS = (
+    "lotteries",
+    "orders",
+    "admin_notifications",
+    "operator_notifications",
+    "prizes",
+    "draw_results",
+)
+
+
+def normalize_operator_email(value: Any) -> str:
+    return str(value or "").strip().lower()
+
+
+def _normalize_operator_email_fields(data: dict[str, Any]) -> None:
+    for collection in OPERATOR_EMAIL_COLLECTIONS:
+        for record in data.get(collection, []):
+            if isinstance(record, dict):
+                record["operatorEmail"] = normalize_operator_email(
+                    record.get("operatorEmail")
+                )
+
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DATA_DIR = BASE_DIR / "data"
 LEGACY_DB_FILE = DEFAULT_DATA_DIR / "db.json"
@@ -301,6 +324,7 @@ def append_operator_notification(
     transaction_ref: str = "",
     payment_channel: str = "",
     operator_email: str = "",
+    operator_uid: str = "",
 ) -> dict[str, Any]:
     notifications = db.setdefault("operator_notifications", [])
     now = datetime.now(timezone.utc)
@@ -312,11 +336,13 @@ def append_operator_notification(
         "participantName": participant_name,
         "phoneNumber": phone_number,
         "maskedPhone": masked_phone,
-        "operatorEmail": operator_email,
+        "operatorEmail": normalize_operator_email(operator_email),
         "createdAt": now.isoformat(),
         "read": False,
         "resolved": False,
     }
+    if operator_uid:
+        entry["operatorUid"] = str(operator_uid).strip()
     if lottery_id:
         entry["lotteryId"] = lottery_id
     if car_name:
@@ -586,9 +612,9 @@ def build_financial_summaries(
     filter_operator_email: str | None = None,
 ) -> list[dict[str, Any]]:
     summaries: list[dict[str, Any]] = []
-    norm_op = (filter_operator_email or "").strip().lower()
+    norm_op = normalize_operator_email(filter_operator_email)
     for lot in db.get("lotteries", []):
-        if norm_op and str(lot.get("operatorEmail") or "").strip().lower() != norm_op:
+        if norm_op and normalize_operator_email(lot.get("operatorEmail")) != norm_op:
             continue
         lid = str(lot.get("id") or "")
         cap = min(max(1, int(lot.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY))), MAX_PARTICIPANTS_PER_LOTTERY)
@@ -967,6 +993,7 @@ class DataStore:
                 data[key] = [item for item in data[key] if isinstance(item, dict)]
         if not isinstance(data.get("draw_locks"), dict):
             data["draw_locks"] = {}
+        _normalize_operator_email_fields(data)
         for lottery in data.get("lotteries", []):
             if not isinstance(lottery, dict):
                 continue
@@ -1006,6 +1033,7 @@ class DataStore:
         return data
 
     def _write(self, data: dict[str, Any]) -> None:
+        _normalize_operator_email_fields(data)
         with self._lock:
             with self.db_path.open("w", encoding="utf-8") as fh:
                 json.dump(data, fh, indent=2, ensure_ascii=False)

@@ -268,6 +268,7 @@ def record_one_spin_winner(
     *,
     locked_count: int,
     actor_email: str,
+    operator_email: str | None = None,
     observer_name: str,
     winner_city: str,
     backup: bool = False,
@@ -286,6 +287,9 @@ def record_one_spin_winner(
     city = winner_city.strip() or str(matched_entry.get("location") or "Location pending confirmation")
     verification_hash = f"0x{secrets.token_hex(16)}"
     initials = "".join(part[0].upper() for part in participant_name.split() if part)[:2] or "EW"
+    owner_email = str(
+        operator_email or target_lottery.get("operatorEmail") or ""
+    ).strip().lower()
 
     winner_record = {
         "id": f"win-{int(now.timestamp() * 1000)}",
@@ -328,6 +332,8 @@ def record_one_spin_winner(
         "awardedAt": timestamp_display,
         "claimStatus": "Assigned",
     }
+    if owner_email:
+        prize_record["operatorEmail"] = owner_email
     round_result = {
         "id": f"{draw_id}-R1",
         "drawId": draw_id,
@@ -347,6 +353,8 @@ def record_one_spin_winner(
         "actorEmail": actor_email,
         "backupWinner": backup,
     }
+    if owner_email:
+        round_result["operatorEmail"] = owner_email
     latest_draw = {
         "drawType": "ONE_SPIN",
         "drawId": draw_id,
@@ -370,6 +378,8 @@ def record_one_spin_winner(
         "winnerCity": city,
         "winnerImage": target_lottery.get("image", ""),
     }
+    if owner_email:
+        latest_draw["operatorEmail"] = owner_email
     if not backup:
         target_lottery["status"] = "drawn"
     db.setdefault("audit_logs", []).insert(0, audit_record)
@@ -408,6 +418,7 @@ def record_digit_by_digit_draw(
     *,
     locked_count: int,
     actor_email: str,
+    operator_email: str | None = None,
     observer_name: str,
     winner_city: str,
 ) -> dict[str, Any]:
@@ -425,6 +436,9 @@ def record_digit_by_digit_draw(
     prize_records: list[dict[str, Any]] = []
     audit_records: list[dict[str, Any]] = []
     prize_winners: list[dict[str, Any]] = []
+    owner_email = str(
+        operator_email or target_lottery.get("operatorEmail") or ""
+    ).strip().lower()
 
     for winner in winners:
         entry = winner["entry"]
@@ -494,6 +508,8 @@ def record_digit_by_digit_draw(
             "awardedAt": timestamp_display,
             "claimStatus": "Assigned",
         }
+        if owner_email:
+            prize_record["operatorEmail"] = owner_email
         winner_records.append(winner_record)
         audit_records.append(audit_record)
         prize_records.append(prize_record)
@@ -542,6 +558,9 @@ def record_digit_by_digit_draw(
         }
         for attempt in attempts
     ]
+    if owner_email:
+        for result_record in round_results:
+            result_record["operatorEmail"] = owner_email
 
     first_winner = prize_winners[0]
     latest_draw = {
@@ -569,6 +588,8 @@ def record_digit_by_digit_draw(
         "prizeWinners": prize_winners,
         "drawAttempts": attempts,
     }
+    if owner_email:
+        latest_draw["operatorEmail"] = owner_email
 
     target_lottery["status"] = "drawn"
     db.setdefault("audit_logs", [])[0:0] = audit_records

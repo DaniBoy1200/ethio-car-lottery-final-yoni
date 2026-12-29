@@ -46,6 +46,42 @@ class TicketRangeTests(unittest.TestCase):
 
         self.assertTrue(loaded["lotteries"][0]["published"])
 
+    def test_operator_emails_are_normalized_when_read_and_written(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = Path(temp_dir) / "db.json"
+            db_path.write_text(
+                json.dumps(
+                    {
+                        "lotteries": [
+                            {"id": "owned", "operatorEmail": " Operator@Example.com "}
+                        ],
+                        "orders": [
+                            {"id": "order", "operatorEmail": " OPERATOR@EXAMPLE.COM "}
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            data_store = DataStore(db_path)
+            loaded = data_store.get_all()
+            self.assertEqual(
+                loaded["lotteries"][0]["operatorEmail"],
+                "operator@example.com",
+            )
+            self.assertEqual(
+                loaded["orders"][0]["operatorEmail"],
+                "operator@example.com",
+            )
+
+            loaded["orders"][0]["operatorEmail"] = " Another@Example.com "
+            data_store.save_all(loaded)
+            saved = json.loads(db_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(
+            saved["orders"][0]["operatorEmail"],
+            "another@example.com",
+        )
+
     def test_ticket_numbers_are_four_digits_and_bounded(self):
         self.assertEqual(MAX_TICKETS, 100000)
         self.assertEqual(TICKET_GRID_MAX, 100000)
@@ -129,6 +165,9 @@ class TicketRangeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_store = DataStore(Path(temp_dir) / "db.json")
             db = temp_store.get_all()
+            db["operators"] = [
+                {"uid": "operator-created-record", "email": "operator@example.com"}
+            ]
             payload = main.LotteryCreatePayload(
                 name="Example Vehicle",
                 trim="Standard Edition",
@@ -143,7 +182,7 @@ class TicketRangeTests(unittest.TestCase):
             with patch.object(main, "store", temp_store):
                 response = main._create_lottery_record(
                     db,
-                    {"email": "operator@example.com", "is_admin": False},
+                    {"email": " OPERATOR@EXAMPLE.COM ", "is_admin": False},
                     payload,
                 )
 
@@ -155,6 +194,8 @@ class TicketRangeTests(unittest.TestCase):
         self.assertEqual(created["specs"], "")
         self.assertEqual(created["category"], "")
         self.assertEqual(created["status"], "active")
+        self.assertEqual(created["operatorEmail"], "operator@example.com")
+        self.assertEqual(created["operatorUid"], "operator-created-record")
         self.assertTrue(main._is_customer_visible_lottery(created))
 
 

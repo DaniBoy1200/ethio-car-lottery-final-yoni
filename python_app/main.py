@@ -80,6 +80,7 @@ from app.store import (
     is_pending_order,
     mask_phone_number,
     normalize_ethio_phone,
+    normalize_operator_email,
     normalize_phone_key,
     normalize_transaction_ref,
     parse_ticket_number_001_to_2000,
@@ -410,7 +411,7 @@ def _hash_operator_password(password: str) -> str:
 
 
 def _normalize_operator_email(value: Any) -> str:
-    return str(value or "").strip().lower()
+    return normalize_operator_email(value)
 
 
 def _normalize_operator_login_id(value: Any) -> str:
@@ -709,11 +710,11 @@ def _operator_uid_for_staff(db: dict[str, Any], staff: dict[str, Any]) -> str:
     staff_uid = str(staff.get("uid") or "").strip()
     if staff_uid:
         return staff_uid
-    email = str(staff.get("email") or "").strip().lower()
+    email = _normalize_operator_email(staff.get("email"))
     operator = next(
         (
             item for item in db.get("operators", [])
-            if str(item.get("email") or "").strip().lower() == email
+            if _normalize_operator_email(item.get("email")) == email
         ),
         None,
     )
@@ -766,6 +767,142 @@ def _operator_lottery_ids(db: dict[str, Any], staff: dict[str, Any]) -> set[str]
             operator_uid,
         )
     }
+
+
+def _assign_unassigned_records_to_operator(
+    db: dict[str, Any],
+    operator: dict[str, Any],
+) -> dict[str, int]:
+    operator_email = _normalize_operator_email(operator.get("email"))
+    operator_uid = str(operator.get("uid") or "").strip()
+    staff = {
+        "email": operator_email,
+        "uid": operator_uid,
+        "is_admin": False,
+        "is_company": True,
+    }
+
+    def owner_for_uid(uid: Any) -> dict[str, Any] | None:
+        normalized_uid = str(uid or "").strip()
+        if not normalized_uid:
+            return None
+        return next(
+            (
+                item for item in db.get("operators", [])
+                if str(item.get("uid") or "").strip() == normalized_uid
+            ),
+            None,
+        )
+
+    def known_other_owner(uid: Any) -> bool:
+        owner = owner_for_uid(uid)
+        return bool(
+            owner
+            and _normalize_operator_email(owner.get("email")) != operator_email
+        )
+
+    def set_owner(record: dict[str, Any], uid_field: str) -> bool:
+        before = (
+            _normalize_operator_email(record.get("operatorEmail")),
+            str(record.get(uid_field) or "").strip(),
+        )
+        record["operatorEmail"] = operator_email
+        record[uid_field] = operator_uid
+        return before != (operator_email, operator_uid)
+
+    counts = {
+        "lotteries": 0,
+        "orders": 0,
+        "broadcasts": 0,
+        "notifications": 0,
+        "prizes": 0,
+        "results": 0,
+    }
+
+    for lottery in db.get("lotteries", []):
+        lottery_uid = str(lottery.get("operatorUid") or "").strip()
+        lottery_uid_owner = owner_for_uid(lottery_uid)
+        if (
+            not _normalize_operator_email(lottery.get("operatorEmail"))
+            and (
+                not lottery_uid
+                or lottery_uid == operator_uid
+                or (
+                    lottery_uid_owner
+                    and _normalize_operator_email(lottery_uid_owner.get("email"))
+                    == operator_email
+                )
+            )
+            and not known_other_owner(lottery.get("operatorUid"))
+            and set_owner(lottery, "operatorUid")
+        ):
+            counts["lotteries"] += 1
+
+    owned_lottery_ids = _operator_lottery_ids(db, staff)
+    for order in db.get("orders", []):
+        if (
+            not _normalize_operator_email(order.get("operatorEmail"))
+            and str(order.get("lotteryId") or "") in owned_lottery_ids
+            and not known_other_owner(order.get("operatorUid"))
+            and set_owner(order, "operatorUid")
+        ):
+            counts["orders"] += 1
+
+    for campaign in db.get("admin_notifications", []):
+        if _normalize_operator_email(campaign.get("operatorEmail")):
+            continue
+        creator_email = _normalize_operator_email(campaign.get("createdBy"))
+        creator_uid = str(campaign.get("createdByUid") or "").strip()
+        if creator_email and creator_email != operator_email:
+            continue
+        if creator_uid and not creator_email:
+            creator = owner_for_uid(creator_uid)
+            if not creator or _normalize_operator_email(creator.get("email")) != operator_email:
+                continue
+        if known_other_owner(creator_uid):
+            continue
+        before = (
+            _normalize_operator_email(campaign.get("operatorEmail")),
+            creator_uid,
+        )
+        campaign["operatorEmail"] = operator_email
+        campaign["createdByUid"] = operator_uid
+        if before != (operator_email, operator_uid):
+            counts["broadcasts"] += 1
+
+    orders_by_id = {
+        str(order.get("id") or ""): order
+        for order in db.get("orders", [])
+    }
+    for notification in db.get("operator_notifications", []):
+        if (
+            notification.get("type") == "CUSTOMER_REGISTERED"
+            or _normalize_operator_email(notification.get("operatorEmail"))
+            or known_other_owner(notification.get("operatorUid"))
+        ):
+            continue
+        related_order = orders_by_id.get(str(notification.get("orderId") or ""))
+        related_lottery_id = str(
+            notification.get("lotteryId")
+            or (related_order or {}).get("lotteryId")
+            or ""
+        )
+        if related_lottery_id not in owned_lottery_ids:
+            continue
+        if set_owner(notification, "operatorUid"):
+            counts["notifications"] += 1
+
+    for collection, count_key in (("prizes", "prizes"), ("draw_results", "results")):
+        for record in db.get(collection, []):
+            if (
+                not _normalize_operator_email(record.get("operatorEmail"))
+                and str(record.get("lotteryId") or "") in owned_lottery_ids
+                and not known_other_owner(record.get("operatorUid"))
+                and set_owner(record, "operatorUid")
+            ):
+                counts[count_key] += 1
+
+    return counts
 
 
 def _require_admin(staff: dict[str, Any] | None) -> dict[str, Any]:
@@ -1615,16 +1752,15 @@ def _filter_operator_notifications(db: dict[str, Any], staff: dict[str, Any]) ->
     raw = db.get("operator_notifications", [])
     if staff.get("is_admin"):
         return list(raw)
-    email = str(staff.get("email") or "").strip().lower()
-    out: list[dict[str, Any]] = []
-    for item in raw:
-        if item.get("type") == "CUSTOMER_REGISTERED":
-            out.append(item)
-            continue
-        op_email = str(item.get("operatorEmail") or "").strip().lower()
-        if not op_email or op_email == email:
-            out.append(item)
-    return out
+    return [
+        item for item in raw
+        if _operator_owns_record(
+            db,
+            staff,
+            item.get("operatorEmail"),
+            item.get("operatorUid"),
+        )
+    ]
 
 
 def _build_notification_members(
@@ -1788,8 +1924,10 @@ def _create_notification_campaign(
         "sendMode": payload.sendMode,
         "scheduledAt": scheduled_at.isoformat(),
         "createdAt": now,
-        "createdBy": staff["email"],
+        "createdBy": _normalize_operator_email(staff["email"]),
     }
+    if not staff["is_admin"]:
+        campaign["operatorEmail"] = _normalize_operator_email(staff["email"])
     operator_uid = _operator_uid_for_staff(db, staff)
     if operator_uid:
         campaign["createdByUid"] = operator_uid
@@ -3632,6 +3770,34 @@ def list_admin_notifications(request: Request):
     }
 
 
+@app.post("/api/admin/operators/assign-unassigned")
+def assign_unassigned_operator_records(request: Request):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        _require_admin(_current_staff_user(request, db))
+        operator = next(
+            (
+                item for item in db.get("operators", [])
+                if _normalize_operator_email(item.get("email"))
+                == "operator@yonicarekub.com"
+            ),
+            None,
+        )
+        if not operator:
+            raise HTTPException(status_code=404, detail="Target operator was not found.")
+        counts = _assign_unassigned_records_to_operator(db, operator)
+        if any(counts.values()):
+            store.save_all(db)
+    return {
+        "ok": True,
+        "operatorEmail": _normalize_operator_email(operator.get("email")),
+        "assigned": counts,
+    }
+
+
 @app.post("/api/admin/notifications")
 def create_admin_notification(
     payload: AdminNotificationCreatePayload,
@@ -4403,7 +4569,8 @@ async def create_ticket_order(
         record: dict[str, Any] = {
             "id": order_id,
             "lotteryId": lottery["id"],
-            "operatorEmail": lottery.get("operatorEmail", PRIMARY_ADMIN_EMAIL),
+            "operatorEmail": _normalize_operator_email(lottery.get("operatorEmail")),
+            "operatorUid": str(lottery.get("operatorUid") or "").strip(),
             "participantName": clean_participant_name,
             "carName": lottery["name"],
             "drawDateDisplay": lottery["drawDateDisplay"],
@@ -4454,7 +4621,8 @@ async def create_ticket_order(
             total_paid_etb=total_paid,
             transaction_ref=normalized_tx_ref,
             payment_channel=payment_channel,
-            operator_email=lottery.get("operatorEmail", PRIMARY_ADMIN_EMAIL),
+            operator_email=_normalize_operator_email(lottery.get("operatorEmail")),
+            operator_uid=str(lottery.get("operatorUid") or "").strip(),
         )
         store.save_all(db)
         return JSONResponse(status_code=201, content=record)
@@ -4839,7 +5007,8 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
         record: dict[str, Any] = {
             "id": order_id,
             "lotteryId": lottery["id"],
-            "operatorEmail": lottery.get("operatorEmail") or staff["email"],
+            "operatorEmail": _normalize_operator_email(staff["email"]),
+            "operatorUid": _operator_uid_for_staff(db, staff),
             "participantName": clean_name,
             "carName": lottery["name"],
             "drawDateDisplay": lottery["drawDateDisplay"],
@@ -5296,10 +5465,8 @@ def _create_lottery_record(
     )
     slug_base = re.sub(r"[^a-z0-9]+", "-", payload.name.strip().lower()).strip("-") or "vehicle"
     slug = f"{slug_base}-{str(int(time.time() * 1000))[-4:]}"
-    operator_email = (
-        (payload.operatorEmail or staff["email"]).strip().lower()
-        if staff["is_admin"]
-        else staff["email"]
+    operator_email = _normalize_operator_email(
+        payload.operatorEmail if staff["is_admin"] else staff["email"]
     )
 
     new_item: dict[str, Any] = {
@@ -5330,6 +5497,15 @@ def _create_lottery_record(
         "status": "active",
         "published": True,
     }
+    operator = next(
+        (
+            item for item in db.get("operators", [])
+            if _normalize_operator_email(item.get("email")) == operator_email
+        ),
+        None,
+    )
+    if operator:
+        new_item["operatorUid"] = str(operator.get("uid") or "").strip()
     if payload.carModelYear.strip():
         new_item["carModelYear"] = payload.carModelYear.strip()
     new_item["startingTicketNumber"] = format_ticket_number(1, payload.totalTickets)
@@ -5376,7 +5552,7 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
             detail=f"Total ticket limit cannot be lower than sold + pending tickets ({minimum_total:,}) for this lottery.",
         )
 
-    operator_email = (payload.operatorEmail or "").strip().lower()
+    operator_email = _normalize_operator_email(payload.operatorEmail)
     if staff["is_admin"] and "@" not in operator_email:
         raise HTTPException(status_code=400, detail="Invalid operator email.")
 
@@ -5404,6 +5580,20 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
     lottery["drawDateDisplay"] = format_eat_draw_display(payload.drawDateLocal)
     if staff["is_admin"]:
         lottery["operatorEmail"] = operator_email
+        operator = next(
+            (
+                item for item in db.get("operators", [])
+                if _normalize_operator_email(item.get("email")) == operator_email
+            ),
+            None,
+        )
+        if operator:
+            lottery["operatorUid"] = str(operator.get("uid") or "").strip()
+        else:
+            lottery.pop("operatorUid", None)
+    else:
+        lottery["operatorEmail"] = _normalize_operator_email(staff["email"])
+        lottery["operatorUid"] = _operator_uid_for_staff(db, staff)
     lottery["ticketPriceEtb"] = payload.ticketPriceEtb
     if payload.marketValueEtb is not None:
         parsed_market_value = _parse_market_value_input(payload.marketValueEtb)
@@ -5569,7 +5759,8 @@ def admin_lottery_override(lottery_id: str, request: Request, payload: AdminLott
         operator = next((o for o in db.get("operators", []) if o.get("uid") == payload.operatorUid), None)
         if not operator:
             raise HTTPException(status_code=404, detail="Operator not found.")
-        lottery["operatorEmail"] = str(operator.get("email") or "").strip().lower()
+        lottery["operatorEmail"] = _normalize_operator_email(operator.get("email"))
+        lottery["operatorUid"] = str(operator.get("uid") or "").strip()
     append_operator_audit_log(
         db,
         action="ADMIN_LOTTERY_OVERRIDE",
@@ -5799,6 +5990,9 @@ def execute_draw(request: Request, payload: DrawExecutePayload):
             draw,
             locked_count=len(locked_entries),
             actor_email=staff["email"],
+            operator_email=_normalize_operator_email(
+                staff["email"] if not staff["is_admin"] else lottery.get("operatorEmail")
+            ),
             observer_name=clean_observer,
             winner_city=clean_city,
         )
@@ -5864,6 +6058,9 @@ def draw_backup_winner(request: Request, payload: DrawBackupPayload):
             selected,
             locked_count=len(draw_lock.get("entries", [])),
             actor_email=staff["email"],
+            operator_email=_normalize_operator_email(
+                staff["email"] if not staff["is_admin"] else lottery.get("operatorEmail")
+            ),
             observer_name=str(latest.get("observer") or "Addis Notary & Audit LLP"),
             winner_city=str(selected.get("location") or latest.get("winnerCity") or "Location pending confirmation"),
             backup=True,
