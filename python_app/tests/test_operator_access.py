@@ -40,6 +40,127 @@ class OperatorAccessTests(unittest.TestCase):
         )
         self.client.cookies.set(main.SESSION_COOKIE_NAME, token)
 
+    def test_operator_sections_include_normalized_email_owned_records_with_legacy_uids(self):
+        operator_email = "operator@yonicarekub.com"
+        operator_uid = "op-current"
+        owned_lottery_id = "owned-active-lottery"
+        conflicting_lottery_id = "conflicting-owner-lottery"
+        self.db.update(
+            {
+                "operators": [
+                    {"uid": operator_uid, "email": f" {operator_email.upper()} "},
+                    {"uid": "op-other", "email": "other@example.com"},
+                ],
+                "lotteries": [
+                    {
+                        "id": owned_lottery_id,
+                        "name": "Owned Active Lottery",
+                        "operatorEmail": f" {operator_email.upper()} ",
+                        "operatorUid": "removed-operator",
+                        "status": "active",
+                        "totalTickets": 100,
+                        "ticketsSold": 4,
+                        "ticketPriceEtb": 250,
+                    },
+                    {
+                        "id": conflicting_lottery_id,
+                        "name": "Conflicting Lottery",
+                        "operatorEmail": operator_email,
+                        "operatorUid": "op-other",
+                        "status": "active",
+                        "totalTickets": 100,
+                        "ticketsSold": 2,
+                        "ticketPriceEtb": 250,
+                    },
+                ],
+                "orders": [
+                    {"id": "owned-order", "lotteryId": owned_lottery_id, "status": "PAID"},
+                    {"id": "conflicting-order", "lotteryId": conflicting_lottery_id, "status": "PAID"},
+                ],
+                "admin_notifications": [
+                    {
+                        "id": "owned-broadcast",
+                        "createdBy": f" {operator_email.upper()} ",
+                        "createdByUid": "removed-operator",
+                        "status": "SENT",
+                        "createdAt": "2026-12-01T00:00:00+00:00",
+                    },
+                    {
+                        "id": "conflicting-broadcast",
+                        "createdBy": operator_email,
+                        "createdByUid": "op-other",
+                        "status": "SENT",
+                        "createdAt": "2026-12-02T00:00:00+00:00",
+                    },
+                ],
+                "customer_notifications": [],
+                "operator_audit_logs": [],
+                "prizes": [
+                    {"prizeId": "owned-prize", "lotteryId": owned_lottery_id},
+                    {"prizeId": "conflicting-prize", "lotteryId": conflicting_lottery_id},
+                ],
+                "draw_results": [
+                    {"drawId": "owned-result", "lotteryId": owned_lottery_id},
+                    {"drawId": "conflicting-result", "lotteryId": conflicting_lottery_id},
+                ],
+                "draw_locks": {},
+            }
+        )
+        self.client.cookies.set(
+            main.SESSION_COOKIE_NAME,
+            main._sign_session(
+                {"email": operator_email, "exp": 4_102_444_800}
+            ),
+        )
+
+        draw = self.client.get("/api/operator/lotteries")
+        orders = self.client.get("/api/operator/orders")
+        broadcasts = self.client.get("/api/operator/broadcasts")
+        financials = self.client.get("/api/operator/financials")
+        prizes = self.client.get("/api/operator/prizes")
+        results = self.client.get("/api/operator/results")
+
+        self.assertEqual(draw.status_code, 200, draw.text)
+        self.assertEqual([item["id"] for item in draw.json()["lotteries"]], [owned_lottery_id])
+        self.assertEqual(orders.status_code, 200, orders.text)
+        self.assertEqual([item["id"] for item in orders.json()["orders"]], ["owned-order"])
+        self.assertEqual(broadcasts.status_code, 200, broadcasts.text)
+        self.assertEqual(
+            [item["id"] for item in broadcasts.json()["broadcasts"]],
+            ["owned-broadcast"],
+        )
+        self.assertEqual(financials.status_code, 200, financials.text)
+        self.assertEqual(
+            [item["lotteryId"] for item in financials.json()["summaries"]],
+            [owned_lottery_id],
+        )
+        self.assertEqual(prizes.status_code, 200, prizes.text)
+        self.assertEqual(
+            [item["prizeId"] for item in prizes.json()["prizes"]],
+            ["owned-prize"],
+        )
+        self.assertEqual(results.status_code, 200, results.text)
+        self.assertEqual(
+            [item["drawId"] for item in results.json()["results"]],
+            ["owned-result"],
+        )
+        self.assertEqual(self.client.get("/api/admin/notifications").status_code, 403)
+
+    def test_customer_cannot_access_operator_or_admin_section_apis(self):
+        self.client.cookies.set(
+            main.SESSION_COOKIE_NAME,
+            main._sign_session(
+                {"email": "customer@example.com", "exp": 4_102_444_800}
+            ),
+        )
+        self.assertEqual(self.client.get("/api/operator/lotteries").status_code, 403)
+        self.assertEqual(self.client.get("/api/operator/orders").status_code, 403)
+        self.assertEqual(self.client.get("/api/operator/broadcasts").status_code, 403)
+        self.assertEqual(self.client.get("/api/operator/financials").status_code, 403)
+        self.assertEqual(self.client.get("/api/operator/prizes").status_code, 403)
+        self.assertEqual(self.client.get("/api/operator/results").status_code, 403)
+        self.assertEqual(self.client.get("/api/admin/notifications").status_code, 403)
+
     def test_company_portal_shows_all_lotteries_and_allows_management(self):
         self.db.clear()
         self.db.update(default_seed_data())
@@ -73,7 +194,7 @@ class OperatorAccessTests(unittest.TestCase):
             }
         ]
         lottery = next(item for item in self.db["lotteries"] if item["id"] == lottery_id)
-        assigned_email = "danielaklilu35@gmail.com"
+        assigned_email = "operator@yonicarekub.com"
         operator_email = "operator@yonicarekub.com"
         lottery["operatorEmail"] = assigned_email
         lottery["status"] = "paused"

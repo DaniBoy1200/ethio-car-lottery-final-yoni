@@ -731,9 +731,25 @@ def _operator_owns_record(
     if operator_uid is None:
         operator_uid = _operator_uid_for_staff(db, staff)
     if record_uid:
-        return bool(operator_uid and record_uid == operator_uid)
-    email = str(staff.get("email") or "").strip().lower()
-    return bool(email and str(owner_email or "").strip().lower() == email)
+        if operator_uid and record_uid == operator_uid:
+            return True
+        record_operator = next(
+            (
+                item for item in db.get("operators", [])
+                if str(item.get("uid") or "").strip() == record_uid
+            ),
+            None,
+        )
+        if record_operator:
+            return (
+                _normalize_operator_email(record_operator.get("email"))
+                == _normalize_operator_email(staff.get("email"))
+            )
+    normalized_email = _normalize_operator_email(staff.get("email"))
+    return bool(
+        normalized_email
+        and _normalize_operator_email(owner_email) == normalized_email
+    )
 
 
 def _operator_lottery_ids(db: dict[str, Any], staff: dict[str, Any]) -> set[str]:
