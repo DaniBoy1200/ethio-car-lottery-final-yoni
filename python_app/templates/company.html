@@ -505,11 +505,12 @@
       {# Member Ticket History Section #}
       <div data-portal-section="members" class="portal-section hidden space-y-5">
         <div data-operator-load-state="members" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
+          <span data-operator-state-icon class="mr-2 inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-middle animate-spin" aria-hidden="true"></span>
           <p data-operator-state-message></p>
           <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" data-operator-section-retry="members" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
-            <button type="button" data-portal-tab="lotteries" data-operator-section-action="members" data-operator-section-i18n="openLotteries" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
+            <button type="button" data-operator-section-action="members" data-operator-section-i18n="createLottery" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
           </div>
         </div>
         <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -664,11 +665,12 @@
       {# Execute Draw Section #}
       <div data-portal-section="draw" class="portal-section hidden space-y-6">
         <div data-operator-load-state="draw" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
+          <span data-operator-state-icon class="mr-2 inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-middle animate-spin" aria-hidden="true"></span>
           <p data-operator-state-message></p>
           <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" data-operator-section-retry="draw" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
-            <button type="button" data-portal-tab="lotteries" data-operator-section-action="draw" data-operator-section-i18n="openLotteries" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
+            <button type="button" data-operator-section-action="draw" data-operator-section-i18n="createLottery" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
           </div>
         </div>
         <div class="max-w-2xl rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-6 space-y-5">
@@ -725,18 +727,10 @@
 
       {# Orders Section #}
       <div data-portal-section="orders" class="portal-section hidden space-y-4">
-        <div data-operator-load-state="orders" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
-          <p data-operator-state-message></p>
-          <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <button type="button" data-operator-section-retry="orders" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
-            <button type="button" data-portal-tab="lotteries" data-operator-section-action="orders" data-operator-section-i18n="openLotteries" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
-          </div>
-        </div>
         {% set cnt_pending = orders | selectattr('status', 'equalto', 'PENDING') | list | length %}
         {% set cnt_confirmed = orders | selectattr('status', 'in', ['PAID', 'CONFIRMED_PAID']) | list | length %}
         {% set cnt_declined = orders | selectattr('status', 'equalto', 'FAILED') | list | length %}
-        <div class="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1.5 w-fit">
+        <div data-operator-summary class="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1.5 w-fit">
           <button type="button" data-portal-order-tab="all" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer bg-emerald-600 text-white">
             {{ t.portal.ordersTabAll }} ({{ orders|length }})
           </button>
@@ -749,6 +743,15 @@
           <button type="button" data-portal-order-tab="declined" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white">
             {{ t.portal.ordersTabDeclined }} ({{ cnt_declined }})
           </button>
+        </div>
+        <div data-operator-load-state="orders" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
+          <span data-operator-state-icon class="mr-2 inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-middle animate-spin" aria-hidden="true"></span>
+          <p data-operator-state-message></p>
+          <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" data-operator-section-retry="orders" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
+            <button type="button" data-operator-section-action="orders" data-operator-section-i18n="bookOffline" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
@@ -884,20 +887,12 @@
 
       {# Broadcast Notifications #}
       <div data-portal-section="notifications" class="portal-section hidden space-y-6">
-        <div data-operator-load-state="notifications" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
-          <p data-operator-state-message></p>
-          <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <button type="button" data-operator-section-retry="notifications" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
-            <button type="button" data-operator-compose-broadcast data-operator-section-action="notifications" data-operator-section-i18n="composeBroadcast" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
-          </div>
-        </div>
-        <div>
+        <div data-operator-summary>
           <h2 class="font-display text-xl font-bold">{{ t.portal.notificationBroadcastSection }}</h2>
           <p class="mt-1 text-sm text-slate-500 dark:text-zinc-400">{{ t.portal.notificationBroadcastSubtitle }}</p>
         </div>
 
-        <div class="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-3">
+        <div data-operator-summary class="grid grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-3">
           {% for item in [
             ('campaigns', t.portal.notificationKpiCampaigns),
             ('scheduled', t.portal.notificationKpiScheduled),
@@ -911,6 +906,15 @@
             <p id="notification-kpi-{{ item[0] }}" class="mt-1 font-mono-tabular text-2xl font-bold">0</p>
           </div>
           {% endfor %}
+        </div>
+        <div data-operator-load-state="notifications" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
+          <span data-operator-state-icon class="mr-2 inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-middle animate-spin" aria-hidden="true"></span>
+          <p data-operator-state-message></p>
+          <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" data-operator-section-retry="notifications" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
+            <button type="button" data-operator-section-action="notifications" data-operator-section-i18n="newBroadcast" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
+          </div>
         </div>
         <div id="notification-load-error" class="hidden rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300" role="alert">
           <span id="notification-load-error-text"></span>
@@ -1041,11 +1045,12 @@
       {# Financial Summary, CSV Export & Audit Log #}
       <div data-portal-section="financials" class="portal-section hidden space-y-6">
         <div data-operator-load-state="financials" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
+          <span data-operator-state-icon class="mr-2 inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-middle animate-spin" aria-hidden="true"></span>
           <p data-operator-state-message></p>
           <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" data-operator-section-retry="financials" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
-            <button type="button" data-portal-tab="lotteries" data-operator-section-action="financials" data-operator-section-i18n="openLotteries" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
+            <button type="button" data-operator-section-action="financials" data-operator-section-i18n="openLotteries" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
           </div>
         </div>
         <div class="space-y-4">
@@ -1125,11 +1130,12 @@
       {# Prize Management & Repeat-Win Prevention #}
       <div data-portal-section="prizes" class="portal-section hidden space-y-5">
         <div data-operator-load-state="prizes" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
+          <span data-operator-state-icon class="mr-2 inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-middle animate-spin" aria-hidden="true"></span>
           <p data-operator-state-message></p>
           <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
           <div class="mt-3 flex flex-wrap gap-2">
             <button type="button" data-operator-section-retry="prizes" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
-            <button type="button" data-portal-tab="draw" data-operator-section-action="prizes" data-operator-section-i18n="openDraw" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
+            <button type="button" data-operator-section-action="prizes" data-operator-section-i18n="runDraw" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
           </div>
         </div>
         <div class="rounded-xl border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/25 px-5 py-4 flex items-start gap-3">
@@ -1187,15 +1193,7 @@
 
       {# Results History Section #}
       <div data-portal-section="results" class="portal-section hidden space-y-5">
-        <div data-operator-load-state="results" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
-          <p data-operator-state-message></p>
-          <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <button type="button" data-operator-section-retry="results" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
-            <button type="button" data-portal-tab="draw" data-operator-section-action="results" data-operator-section-i18n="openDraw" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-3">
+        <div data-operator-summary class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-display text-lg font-bold">
             {{ t.winners.resultsTitle }} (<span id="portal-results-count">{{ draw_results|length }}</span>)
           </h2>
@@ -1214,6 +1212,15 @@
               {{ rlabel }}
             </button>
             {% endfor %}
+          </div>
+        </div>
+        <div data-operator-load-state="results" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
+          <span data-operator-state-icon class="mr-2 inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-middle animate-spin" aria-hidden="true"></span>
+          <p data-operator-state-message></p>
+          <p data-operator-state-error-detail class="hidden mt-1 text-xs text-red-600 dark:text-red-300" role="alert"></p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <button type="button" data-operator-section-retry="results" data-operator-section-i18n="retry" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold"></button>
+            <button type="button" data-operator-section-action="results" data-operator-section-i18n="runDraw" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
           </div>
         </div>
 
@@ -1707,66 +1714,72 @@
 {{ {
   "en": {
     "loadingMembers": "Loading members and ticket history...",
-    "loadingDraw": "Loading your active lotteries...",
-    "loadingOrders": "Loading your ticket orders...",
-    "loadingNotifications": "Loading your broadcasts...",
-    "loadingFinancials": "Loading your financial summary...",
-    "loadingPrizes": "Loading your prizes...",
-    "loadingResults": "Loading your draw results...",
-    "loadError": "Could not load this section. Server message:",
+    "loadingDraw": "Loading lotteries ready for a draw...",
+    "loadingOrders": "Loading ticket orders...",
+    "loadingNotifications": "Loading broadcasts...",
+    "loadingFinancials": "Loading financial summary...",
+    "loadingPrizes": "Loading prizes...",
+    "loadingResults": "Loading draw results...",
+    "loadError": "Could not load this section.",
     "retry": "Retry",
-    "emptyMembers": "No members with confirmed tickets are linked to your lotteries yet.",
-    "emptyDraw": "No active lotteries are available for a draw yet.",
-    "emptyOrders": "No ticket orders for your lotteries yet.",
-    "emptyNotifications": "No broadcast notifications have been sent yet.",
-    "emptyFinancials": "No financial activity for your lotteries yet.",
-    "emptyPrizes": "No prizes have been awarded for your lotteries yet.",
-    "emptyResults": "No draw results for your lotteries yet.",
-    "openLotteries": "Open Car Lotteries",
-    "composeBroadcast": "Create a Broadcast",
-    "openDraw": "Open Execute Draw"
+    "emptyMembers": "No members yet.",
+    "emptyDraw": "No lotteries ready for a draw yet.",
+    "emptyOrders": "No orders yet. Orders appear here when customers buy tickets.",
+    "emptyNotifications": "No broadcasts yet. Send your first message to your customers.",
+    "emptyFinancials": "No sales yet.",
+    "emptyPrizes": "No prizes yet.",
+    "emptyResults": "No draws have been run yet.",
+    "createLottery": "New Car Lottery",
+    "bookOffline": "Book Offline / Cash Ticket",
+    "newBroadcast": "New broadcast",
+    "openLotteries": "View Car Lotteries",
+    "runDraw": "Run a draw"
   },
   "am": {
     "loadingMembers": "የአባላትና የቲኬት ታሪክ በመጫን ላይ...",
-    "loadingDraw": "የእርስዎ ንቁ የመኪና ዕጣዎች በመጫን ላይ...",
-    "loadingOrders": "የእርስዎ የቲኬት ትዕዛዞች በመጫን ላይ...",
-    "loadingNotifications": "የእርስዎ ማስታወቂያዎች በመጫን ላይ...",
-    "loadingFinancials": "የእርስዎ የገንዘብ ማጠቃለያ በመጫን ላይ...",
-    "loadingPrizes": "የእርስዎ ሽልማቶች በመጫን ላይ...",
-    "loadingResults": "የእርስዎ የዕጣ ውጤቶች በመጫን ላይ...",
-    "loadError": "ይህን ክፍል መጫን አልተቻለም። የአገልጋዩ መልእክት:",
+    "loadingDraw": "ለዕጣ ስራ ዝግጁ የሆኑ ዕጣዎችን በመጫን ላይ...",
+    "loadingOrders": "የቲኬት ትዕዛዞችን በመጫን ላይ...",
+    "loadingNotifications": "ማስታወቂያዎችን በመጫን ላይ...",
+    "loadingFinancials": "የገንዘብ ማጠቃለያን በመጫን ላይ...",
+    "loadingPrizes": "ሽልማቶችን በመጫን ላይ...",
+    "loadingResults": "የዕጣ ውጤቶችን በመጫን ላይ...",
+    "loadError": "ይህን ክፍል መጫን አልተቻለም።",
     "retry": "እንደገና ሞክር",
-    "emptyMembers": "ከዕጣዎችዎ ጋር የተያያዙ የተረጋገጡ ቲኬቶች ያላቸው አባላት የሉም።",
-    "emptyDraw": "ለዕጣ ስራ የሚገኝ ንቁ የመኪና ዕጣ የለም።",
-    "emptyOrders": "ለዕጣዎችዎ የቲኬት ትዕዛዞች የሉም።",
-    "emptyNotifications": "እስካሁን ማስታወቂያ አልተላከም።",
-    "emptyFinancials": "ለዕጣዎችዎ እስካሁን የገንዘብ እንቅስቃሴ የለም።",
-    "emptyPrizes": "ለዕጣዎችዎ እስካሁን ሽልማት አልተሰጠም።",
-    "emptyResults": "ለዕጣዎችዎ የዕጣ ውጤቶች የሉም።",
-    "openLotteries": "የመኪና ዕጣዎችን ክፈት",
-    "composeBroadcast": "ማስታወቂያ ፍጠር",
-    "openDraw": "ዕጣ አስኬድን ክፈት"
+    "emptyMembers": "እስካሁን አባላት የሉም።",
+    "emptyDraw": "ለዕጣ ስራ ዝግጁ የሆኑ ዕጣዎች የሉም።",
+    "emptyOrders": "እስካሁን ትዕዛዝ የለም። ደንበኞች ቲኬት ሲገዙ ትዕዛዞች እዚህ ይታያሉ።",
+    "emptyNotifications": "እስካሁን ማስታወቂያ የለም። ለደንበኞችዎ የመጀመሪያ መልዕክትዎን ይላኩ።",
+    "emptyFinancials": "እስካሁን ሽያጭ የለም።",
+    "emptyPrizes": "እስካሁን ሽልማት የለም።",
+    "emptyResults": "እስካሁን ዕጣ አልተካሄደም።",
+    "createLottery": "አዲስ የመኪና ዕጣ",
+    "bookOffline": "በአካል / በጥሬ ገንዘብ ቲኬት ይመዝግቡ",
+    "newBroadcast": "አዲስ ማስታወቂያ",
+    "openLotteries": "የመኪና ዕጣዎችን ይመልከቱ",
+    "runDraw": "ዕጣ ያካሂዱ"
   },
   "om": {
     "loadingMembers": "Miseensotaa fi seenaa tikeetii fe'aa jira...",
-    "loadingDraw": "Lootoo konkolaataa hojii irra jiran fe'aa jira...",
-    "loadingOrders": "Ajaja tikeetii keessanii fe'aa jira...",
-    "loadingNotifications": "Beeksisa keessan fe'aa jira...",
-    "loadingFinancials": "Cuunfaa maallaqaa keessanii fe'aa jira...",
-    "loadingPrizes": "Badhaasa keessan fe'aa jira...",
-    "loadingResults": "Bu'aa lootoo keessanii fe'aa jira...",
-    "loadError": "Kutaa kana fe'uun hin danda'amne. Ergaa sarvarii:",
+    "loadingDraw": "Lootoowwan tirannaaaf qophaa'an fe'aa jira...",
+    "loadingOrders": "Ajaja tikeetii fe'aa jira...",
+    "loadingNotifications": "Beeksisawwan fe'aa jira...",
+    "loadingFinancials": "Cuunfaa maallaqaa fe'aa jira...",
+    "loadingPrizes": "Badhaasawwan fe'aa jira...",
+    "loadingResults": "Bu'aa tirannaa fe'aa jira...",
+    "loadError": "Kutaa kana fe'uun hin danda'amne.",
     "retry": "Irra deebi'ii yaali",
-    "emptyMembers": "Miseensonni tikeetii mirkanaa'aa qaban lootoo keessan waliin walqabatan hin jiran.",
-    "emptyDraw": "Ammaaf lootoon konkolaataa hojii irra jiru hin jiru.",
-    "emptyOrders": "Ajajni tikeetii lootoo keessaniif hin jiru.",
-    "emptyNotifications": "Ammaaf beeksisni hin ergamne.",
-    "emptyFinancials": "Ammaaf sochiin maallaqaa lootoo keessaniif hin jiru.",
-    "emptyPrizes": "Ammaaf lootoo keessaniif badhaasni hin kennamne.",
-    "emptyResults": "Bu'aan lootoo lootoo keessaniif hin jiru.",
-    "openLotteries": "Lootoo Konkolaataa Bani",
-    "composeBroadcast": "Beeksisa Uumi",
-    "openDraw": "Raawwi Lootoo Bani"
+    "emptyMembers": "Ammaaf miseensonni hin jiran.",
+    "emptyDraw": "Ammaaf lootoowwan tirannaaaf qophaa'an hin jiran.",
+    "emptyOrders": "Ammaaf ajajni hin jiru. Maamiltoonni tikeetii yeroo bitan ajajni asitti mul'ata.",
+    "emptyNotifications": "Ammaaf beeksisni hin jiru. Ergaa jalqabaa maamiltoota keessaniif ergaa.",
+    "emptyFinancials": "Ammaaf gurgurtaan hin jiru.",
+    "emptyPrizes": "Ammaaf badhaasni hin jiru.",
+    "emptyResults": "Ammaaf tirannaan hin gaggeeffamne.",
+    "createLottery": "Lootoo Konkolaataa Haaraa",
+    "bookOffline": "Tikeetii Maallaqa / Offline Galmeessi",
+    "newBroadcast": "Beeksisa haaraa",
+    "openLotteries": "Lootoo Konkolaataa Ilaali",
+    "runDraw": "Tirannaa gaggeessi"
   }
 }|tojson }}
 </script>
@@ -1802,5 +1815,5 @@
 </div>
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
-<script src="/static/js/portal.js?v=20261228-operator-sections"></script>
+<script src="/static/js/portal.js?v=20261229-empty-states"></script>
 {% endblock %}

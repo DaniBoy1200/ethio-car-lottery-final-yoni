@@ -759,9 +759,10 @@
 
   function renderAdminNotificationHistory(data) {
     if (!notificationHistoryBody) return;
+    data = data && typeof data === 'object' ? data : {};
     if (notificationLoadError) notificationLoadError.classList.add('hidden');
     notificationCampaigns = Array.isArray(data.notifications) ? data.notifications : [];
-    var summary = data.summary || {};
+    var summary = data.summary && typeof data.summary === 'object' ? data.summary : {};
     [
       ['campaigns', summary.campaigns],
       ['scheduled', summary.scheduled],
@@ -771,7 +772,8 @@
       ['read', summary.read],
     ].forEach(function (entry) {
       var el = document.getElementById('notification-kpi-' + entry[0]);
-      if (el) el.textContent = Number(entry[1] || 0).toLocaleString();
+      var value = Number(entry[1] || 0);
+      if (el) el.textContent = (Number.isFinite(value) ? value : 0).toLocaleString();
     });
 
     while (notificationHistoryBody.firstChild) notificationHistoryBody.removeChild(notificationHistoryBody.firstChild);
@@ -846,14 +848,14 @@
   }
 
   async function loadAdminNotificationHistory() {
-    if (!notificationHistoryBody) return;
+    if (!notificationHistoryBody) return false;
     if (isOperatorPortal) {
-      await loadOperatorPortalSection('notifications');
-      return;
+      return await loadOperatorPortalSection('notifications');
     }
     try {
       var result = await apiRequest(notificationCampaignApiBase, 'GET');
       renderAdminNotificationHistory(result);
+      return true;
     } catch (err) {
       if (notificationLoadErrorText) {
         var isConnectionError = err instanceof TypeError && /fetch|network/i.test(err.message || '');
@@ -862,6 +864,7 @@
           : (portalLabels.notificationLoadError || 'Could not load notification history.') + ' ' + getNotificationErrorMessage(err);
       }
       if (notificationLoadError) notificationLoadError.classList.remove('hidden');
+      return false;
     }
   }
 
@@ -869,11 +872,48 @@
   if (notificationRetryLoad) notificationRetryLoad.addEventListener('click', loadAdminNotificationHistory);
   if (notificationHistorySearch) notificationHistorySearch.addEventListener('input', applyNotificationHistoryFilter);
   if (notificationHistoryStatus) notificationHistoryStatus.addEventListener('change', applyNotificationHistoryFilter);
+  var notificationHistoryPollTimer = null;
+  var notificationHistoryPollFailures = 0;
+  var notificationHistoryPollInFlight = false;
+
+  function scheduleNotificationHistoryPoll(delay) {
+    if (notificationHistoryPollTimer) window.clearTimeout(notificationHistoryPollTimer);
+    notificationHistoryPollTimer = window.setTimeout(pollNotificationHistory, delay);
+  }
+
+  async function pollNotificationHistory() {
+    notificationHistoryPollTimer = null;
+    if (document.visibilityState !== 'visible') return;
+    if (isOperatorPortal && activePortalTab() !== 'notifications') {
+      scheduleNotificationHistoryPoll(15000);
+      return;
+    }
+    if (notificationHistoryPollInFlight) return;
+    notificationHistoryPollInFlight = true;
+    var succeeded = await loadAdminNotificationHistory();
+    notificationHistoryPollInFlight = false;
+    notificationHistoryPollFailures = succeeded
+      ? 0
+      : Math.min(notificationHistoryPollFailures + 1, 5);
+    scheduleNotificationHistoryPoll(Math.min(15000 * Math.pow(2, notificationHistoryPollFailures), 300000));
+  }
+
   if (notificationHistoryBody) {
-    loadAdminNotificationHistory();
-    window.setInterval(function () {
-      if (!document.hidden) loadAdminNotificationHistory();
-    }, 15000);
+    if (isOperatorPortal) {
+      scheduleNotificationHistoryPoll(15000);
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') scheduleNotificationHistoryPoll(0);
+        else if (notificationHistoryPollTimer) {
+          window.clearTimeout(notificationHistoryPollTimer);
+          notificationHistoryPollTimer = null;
+        }
+      });
+    } else {
+      loadAdminNotificationHistory();
+      window.setInterval(function () {
+        if (!document.hidden) loadAdminNotificationHistory();
+      }, 15000);
+    }
   }
 
   if (notificationForm) {
@@ -1131,18 +1171,45 @@
   }
 
   async function refreshOperatorNotifications() {
-    if (!notifWrap) return;
+    if (!notifWrap || (isOperatorPortal && document.visibilityState !== 'visible')) return false;
     try {
       var res = await fetch('/api/operator/notifications', { credentials: 'same-origin' });
-      if (!res.ok) return;
+      if (!res.ok) return false;
       var data = await res.json().catch(function () { return null; });
-      if (!data) return;
+      if (!data || typeof data !== 'object') return false;
       portalNotifications = Array.isArray(data.notifications) ? data.notifications : [];
       portalUnreadNotifs = typeof data.unreadCount === 'number'
         ? data.unreadCount
         : portalNotifications.filter(function (n) { return !n.read; }).length;
       renderOperatorNotifications();
+      return true;
     } catch (_) {}
+    return false;
+  }
+
+  var operatorNotificationPollTimer = null;
+  var operatorNotificationPollFailures = 0;
+  var operatorNotificationPollInFlight = false;
+
+  function scheduleOperatorNotificationPoll(delay) {
+    if (operatorNotificationPollTimer) window.clearTimeout(operatorNotificationPollTimer);
+    operatorNotificationPollTimer = window.setTimeout(pollOperatorNotifications, delay);
+  }
+
+  async function pollOperatorNotifications() {
+    operatorNotificationPollTimer = null;
+    if (document.visibilityState !== 'visible') return;
+    if (operatorNotificationPollInFlight) {
+      scheduleOperatorNotificationPoll(12000);
+      return;
+    }
+    operatorNotificationPollInFlight = true;
+    var succeeded = await refreshOperatorNotifications();
+    operatorNotificationPollInFlight = false;
+    operatorNotificationPollFailures = succeeded
+      ? 0
+      : Math.min(operatorNotificationPollFailures + 1, 5);
+    scheduleOperatorNotificationPoll(Math.min(12000 * Math.pow(2, operatorNotificationPollFailures), 300000));
   }
 
   if (notifBtn && notifDropdown) {
@@ -1159,7 +1226,18 @@
         notifBtn.setAttribute('aria-expanded', 'false');
       }
     });
-    setInterval(refreshOperatorNotifications, 12000);
+    if (isOperatorPortal) {
+      scheduleOperatorNotificationPoll(12000);
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'visible') scheduleOperatorNotificationPoll(0);
+        else if (operatorNotificationPollTimer) {
+          window.clearTimeout(operatorNotificationPollTimer);
+          operatorNotificationPollTimer = null;
+        }
+      });
+    } else {
+      setInterval(refreshOperatorNotifications, 12000);
+    }
   }
   if (notifMarkAllBtn) {
     notifMarkAllBtn.addEventListener('click', function () {
@@ -3078,7 +3156,7 @@
       collection: 'rounds',
       loadingKey: 'loadingMembers',
       emptyKey: 'emptyMembers',
-      actionKey: 'openLotteries',
+      actionKey: 'createLottery',
       isEmpty: function (rounds) {
         return !rounds.some(function (round) { return Number(round.memberCount || 0) > 0; });
       },
@@ -3088,7 +3166,7 @@
       collection: 'lotteries',
       loadingKey: 'loadingDraw',
       emptyKey: 'emptyDraw',
-      actionKey: 'openLotteries',
+      actionKey: 'createLottery',
       onLoad: renderOperatorDrawLotteries,
     },
     orders: {
@@ -3096,13 +3174,14 @@
       collection: 'orders',
       loadingKey: 'loadingOrders',
       emptyKey: 'emptyOrders',
+      actionKey: 'bookOffline',
     },
     notifications: {
       url: '/api/operator/broadcasts',
       collection: 'notifications',
       loadingKey: 'loadingNotifications',
       emptyKey: 'emptyNotifications',
-      actionKey: 'composeBroadcast',
+      actionKey: 'newBroadcast',
       onLoad: function (data) {
         renderAdminNotificationHistory(data);
       },
@@ -3119,50 +3198,88 @@
       collection: 'prizes',
       loadingKey: 'loadingPrizes',
       emptyKey: 'emptyPrizes',
-      actionKey: 'openDraw',
+      actionKey: 'runDraw',
     },
     results: {
       url: '/api/operator/results',
       collection: 'results',
       loadingKey: 'loadingResults',
       emptyKey: 'emptyResults',
-      actionKey: 'openDraw',
+      actionKey: 'runDraw',
     },
   };
 
-  function setOperatorSectionState(sectionName, phase, detail) {
-    var section = document.querySelector('[data-portal-section="' + sectionName + '"]');
-    var stateBox = section && section.querySelector('[data-operator-load-state]');
-    if (!stateBox) return;
-    var message = stateBox.querySelector('[data-operator-state-message]');
-    var errorDetail = stateBox.querySelector('[data-operator-state-error-detail]');
-    var retry = stateBox.querySelector('[data-operator-section-retry]');
-    var action = stateBox.querySelector('[data-operator-section-action]');
-    var config = operatorSectionConfigs && operatorSectionConfigs[sectionName];
+  function renderState(container, state, options) {
+    if (!container) return;
+    try {
+      var stateBox = container.querySelector('[data-operator-load-state]');
+      if (!stateBox) return;
+      options = options || {};
+      var message = stateBox.querySelector('[data-operator-state-message]');
+      var errorDetail = stateBox.querySelector('[data-operator-state-error-detail]');
+      var icon = stateBox.querySelector('[data-operator-state-icon]');
+      var retry = stateBox.querySelector('[data-operator-section-retry]');
+      var action = stateBox.querySelector('[data-operator-section-action]');
+      var isReady = state === 'ready';
 
-    stateBox.classList.toggle('hidden', phase === 'ready');
-    if (message) {
-      var messageKey = phase === 'loading'
-        ? config.loadingKey
-        : phase === 'empty'
-          ? config.emptyKey
+      stateBox.classList.toggle('hidden', isReady);
+      stateBox.classList.toggle('border-red-500/40', state === 'error');
+      stateBox.classList.toggle('border-slate-200', state !== 'error');
+      stateBox.classList.add('flex', 'flex-wrap', 'items-start', 'gap-x-2', 'gap-y-1');
+      Array.prototype.forEach.call(container.children, function (child) {
+        if (child === stateBox || child.hasAttribute('data-operator-summary')) return;
+        if (!child.hasAttribute('data-operator-base-hidden')) {
+          child.setAttribute('data-operator-base-hidden', child.classList.contains('hidden') ? 'true' : 'false');
+        }
+        child.classList.toggle(
+          'hidden',
+          state !== 'ready' || child.getAttribute('data-operator-base-hidden') === 'true'
+        );
+      });
+
+      var messageKey = state === 'loading'
+        ? options.loadingKey
+        : state === 'empty'
+          ? options.emptyKey
           : 'loadError';
-      message.setAttribute('data-operator-state-key', messageKey);
-      message.textContent = operatorSectionText(boot.lang || 'en', messageKey);
-    }
-    if (errorDetail) {
-      errorDetail.textContent = detail || '';
-      errorDetail.classList.toggle('hidden', phase !== 'error');
-    }
-    if (retry) retry.classList.toggle('hidden', phase !== 'error');
-    if (action) {
-      var showAction = phase === 'empty' && Boolean(config.actionKey);
-      action.classList.toggle('hidden', !showAction);
-      if (showAction) {
-        action.setAttribute('data-operator-section-i18n', config.actionKey);
-        action.textContent = operatorSectionText(boot.lang || 'en', config.actionKey);
+      if (message) {
+        message.setAttribute('data-operator-state-key', messageKey || '');
+        message.textContent = operatorSectionText(boot.lang || 'en', messageKey || '');
+        message.classList.add('flex-1', 'min-w-0');
       }
+      if (icon) {
+        icon.textContent = state === 'empty' ? '□' : state === 'error' ? '!' : '';
+        icon.className = state === 'loading'
+          ? 'mt-0.5 inline-block h-4 w-4 shrink-0 rounded-full border-2 border-current border-r-transparent animate-spin'
+          : 'mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-xs font-bold ' +
+            (state === 'error'
+              ? 'border-red-500 text-red-600 dark:text-red-300'
+              : 'border-emerald-500 text-emerald-600 dark:text-emerald-300');
+      }
+      if (errorDetail) {
+        errorDetail.textContent = options.errorText || '';
+        errorDetail.classList.toggle('hidden', state !== 'error');
+        errorDetail.classList.add('w-full');
+      }
+      if (retry) retry.classList.toggle('hidden', state !== 'error');
+      if (action) {
+        var showAction = state === 'empty' && Boolean(options.actionKey);
+        action.classList.toggle('hidden', !showAction);
+        if (showAction) {
+          action.setAttribute('data-operator-section-i18n', options.actionKey);
+          action.textContent = operatorSectionText(boot.lang || 'en', options.actionKey);
+          action.classList.add('w-full', 'sm:w-auto');
+        }
+      }
+    } catch (error) {
+      console.error('Operator section state rendering failed', error);
     }
+  }
+
+  function isEmptyResponseValue(value) {
+    if (value == null) return true;
+    if (Array.isArray(value)) return value.length === 0;
+    return typeof value === 'object' && Object.keys(value).length === 0;
   }
 
   function renderOperatorDrawLotteries(lotteries) {
@@ -3187,26 +3304,33 @@
   }
 
   async function loadOperatorPortalSection(sectionName) {
-    if (!isOperatorPortal || !operatorSectionConfigs) return;
+    if (!isOperatorPortal || !operatorSectionConfigs) return false;
     var config = operatorSectionConfigs[sectionName];
-    if (!config || operatorSectionLoads[sectionName]) return;
+    var section = document.querySelector('[data-portal-section="' + sectionName + '"]');
+    if (!section || !config || operatorSectionLoads[sectionName]) return false;
     operatorSectionLoads[sectionName] = true;
-    setOperatorSectionState(sectionName, 'loading');
+    renderState(section, 'loading', config);
     try {
       var data = await apiRequest(config.url, 'GET');
-      var items = data && data[config.collection];
+      var rawItems = data && typeof data === 'object' ? data[config.collection] : null;
+      var items = isEmptyResponseValue(rawItems) ? [] : rawItems;
       if (!Array.isArray(items)) {
         throw new Error('The server returned an invalid ' + config.collection + ' list.');
       }
       if (config.onLoad) config.onLoad(data, items);
-      var empty = config.isEmpty ? config.isEmpty(items) : items.length === 0;
-      setOperatorSectionState(sectionName, empty ? 'empty' : 'ready');
+      var empty = isEmptyResponseValue(items) || (config.isEmpty && config.isEmpty(items));
+      renderState(section, empty ? 'empty' : 'ready', config);
+      if (sectionName === 'financials') {
+        section.querySelectorAll('[data-export-csv]').forEach(function (button) {
+          button.disabled = Boolean(empty);
+        });
+      }
+      return true;
     } catch (error) {
-      setOperatorSectionState(
-        sectionName,
-        'error',
-        error && error.message ? error.message : String(error)
-      );
+      renderState(section, 'error', Object.assign({}, config, {
+        errorText: error && error.message ? error.message : String(error),
+      }));
+      return false;
     } finally {
       operatorSectionLoads[sectionName] = false;
     }
@@ -3218,12 +3342,31 @@
         loadOperatorPortalSection(button.getAttribute('data-operator-section-retry'));
       });
     });
-    document.querySelectorAll('[data-operator-compose-broadcast]').forEach(function (button) {
+    document.querySelectorAll('[data-operator-section-action]').forEach(function (button) {
       button.addEventListener('click', function () {
-        var form = document.getElementById('admin-notification-form');
-        var title = document.getElementById('notification-title');
-        if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        if (title) title.focus();
+        var sectionName = button.getAttribute('data-operator-section-action');
+        if (sectionName === 'members' || sectionName === 'draw') {
+          var createLotteryButton = document.getElementById('open-create-lottery-btn');
+          if (createLotteryButton) createLotteryButton.click();
+          else {
+            setActiveTab('lotteries');
+            openModal('create-lottery-modal');
+          }
+        } else if (sectionName === 'orders') {
+          var offlineBookingButton = document.getElementById('open-offline-booking-btn');
+          if (offlineBookingButton) offlineBookingButton.click();
+        } else if (sectionName === 'notifications') {
+          var notificationSection = document.querySelector('[data-portal-section="notifications"]');
+          renderState(notificationSection, 'ready', operatorSectionConfigs.notifications);
+          var form = document.getElementById('admin-notification-form');
+          var title = document.getElementById('notification-title');
+          if (form) form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (title) title.focus();
+        } else if (sectionName === 'financials') {
+          setActiveTab('lotteries');
+        } else if (sectionName === 'prizes' || sectionName === 'results') {
+          setActiveTab('draw');
+        }
       });
     });
     var visiblePortalSection = document.querySelector('[data-portal-section]:not(.hidden)');
