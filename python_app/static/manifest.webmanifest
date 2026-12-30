@@ -1,0 +1,17 @@
+{
+  "name": "Yoni Car Ekub",
+  "short_name": "Yoni Car Ekub",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090B0E",
+  "theme_color": "#0D1015",
+  "icons": [
+    {
+      "src": "/static/images/yoni-car-raffle-logo.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

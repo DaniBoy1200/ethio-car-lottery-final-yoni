@@ -4,6 +4,87 @@
   var lang = (boot.lang === 'am' || boot.lang === 'om') ? boot.lang : 'en';
   var serverRenderedLang = lang;
   var LANG_STORAGE_KEY = 'ethio_car_lottery_lang';
+  var customerPushI18n = {
+    en: {
+      title: 'Free notifications',
+      banner: 'Get free draw and ticket alerts on this device.',
+      allow: 'Allow notifications',
+      notNow: 'Not now',
+      turnOff: 'Turn notifications off',
+      on: 'Notifications are on for this device.',
+      off: 'Notifications are off for this device.',
+      denied: 'Notifications are blocked by your browser.',
+      deniedHint: 'To re-enable them, allow notifications for this site in your browser or device settings.',
+      iphoneHint: 'On iPhone: tap Share, then Add to Home Screen, then open the app and allow notifications.',
+      unsupported: 'This browser does not support Web Push notifications.',
+      subscribing: 'Enabling notifications...',
+      subscribeError: 'Could not enable notifications. Please try again.',
+      unsubscribeError: 'Could not turn notifications off. Please try again.',
+      maxDevices: 'A customer can enable notifications on up to 5 devices.',
+      rateLimited: 'Too many requests. Please try again later.',
+      notConfigured: 'Push notifications are not configured.',
+    },
+    am: {
+      title: 'ነፃ ማሳወቂያዎች',
+      banner: 'የዕጣ እና የቲኬት ማሳወቂያዎችን በዚህ መሣሪያ በነፃ ይቀበሉ።',
+      allow: 'ማሳወቂያዎችን ፍቀድ',
+      notNow: 'አሁን አይደለም',
+      turnOff: 'ማሳወቂያዎችን አጥፋ',
+      on: 'በዚህ መሣሪያ ላይ ማሳወቂያዎች በርተዋል።',
+      off: 'በዚህ መሣሪያ ላይ ማሳወቂያዎች ጠፍተዋል።',
+      denied: 'በአሳሽዎ ውስጥ ማሳወቂያዎች ታግደዋል።',
+      deniedHint: 'እንደገና ለማንቃት በአሳሽ ወይም በመሣሪያ ቅንብሮች ውስጥ ለዚህ ድረ-ገጽ ማሳወቂያዎችን ይፍቀዱ።',
+      iphoneHint: 'በiPhone ላይ፦ Share ንካ፣ Add to Home Screen ምረጥ፣ ከዚያ መተግበሪያውን ከፍተህ ማሳወቂያዎችን ፍቀድ።',
+      unsupported: 'ይህ አሳሽ የድር ፑሽ ማሳወቂያዎችን አይደግፍም።',
+      subscribing: 'ማሳወቂያዎችን በማንቃት ላይ...',
+      subscribeError: 'ማሳወቂያዎችን ማንቃት አልተቻለም። እንደገና ይሞክሩ።',
+      unsubscribeError: 'ማሳወቂያዎችን ማጥፋት አልተቻለም። እንደገና ይሞክሩ።',
+      maxDevices: 'አንድ ደንበኛ እስከ 5 መሣሪያዎች ላይ ማሳወቂያ ማንቃት ይችላል።',
+      rateLimited: 'ብዙ ጥያቄዎች ተልከዋል። ቆይተው እንደገና ይሞክሩ።',
+      notConfigured: 'የፑሽ ማሳወቂያዎች አልተዋቀሩም።',
+    },
+    om: {
+      title: 'Beeksisa bilisaa',
+      banner: 'Beeksisa carraa fi tikeetii bilisaan meeshaa kana irratti argadhaa.',
+      allow: 'Beeksisa hayyami',
+      notNow: 'Amma miti',
+      turnOff: 'Beeksisa cufi',
+      on: 'Beeksisni meeshaa kana irratti banameera.',
+      off: 'Beeksisni meeshaa kana irratti cufameera.',
+      denied: 'Beeksisni biraawzari keessan keessatti dhoorkameera.',
+      deniedHint: 'Irra deebi’anii hayyamuuf, qindaa’ina biraawzarii ykn meeshaa keessan keessatti marsariitii kanaaf beeksisa hayyamaa.',
+      iphoneHint: 'iPhone irratti: Share tuqaa, Add to Home Screen filadhaa, appii banaatii beeksisa hayyamaa.',
+      unsupported: 'Biraawzari kun beeksisa Web Push hin deeggaru.',
+      subscribing: 'Beeksisa banuu irratti...',
+      subscribeError: 'Beeksisa banuun hin danda’amne. Maaloo irra deebi’aa yaalaa.',
+      unsubscribeError: 'Beeksisa cufuun hin danda’amne. Maaloo irra deebi’aa yaalaa.',
+      maxDevices: 'Maamiltoonni meeshaalee 5 irratti hanga beeksisa banuu danda’u.',
+      rateLimited: 'Gaaffii baay’een ergame. Maaloo booda irra deebi’aa yaalaa.',
+      notConfigured: 'Beeksisni Push hin qindaa’in.',
+    },
+  };
+
+  function customerPushText(key, selectedLang) {
+    var dictionary = customerPushI18n[selectedLang || lang] || customerPushI18n.en;
+    return dictionary[key] || customerPushI18n.en[key] || key;
+  }
+
+  function applyCustomerPushLanguage(selectedLang) {
+    document.querySelectorAll('[data-customer-push-i18n]').forEach(function (element) {
+      element.textContent = customerPushText(
+        element.getAttribute('data-customer-push-i18n'),
+        selectedLang
+      );
+    });
+    document.querySelectorAll('[data-customer-push-key]').forEach(function (element) {
+      element.textContent = customerPushText(
+        element.getAttribute('data-customer-push-key'),
+        selectedLang
+      );
+    });
+  }
+
+  applyCustomerPushLanguage(lang);
   var isHomeHero = Boolean(document.querySelector('[data-home-hero]'));
   if (isHomeHero) {
     try {
@@ -149,6 +230,7 @@
     var strings = homeHeroTranslations[selectedLang];
     lang = selectedLang;
     document.documentElement.lang = selectedLang;
+    applyCustomerPushLanguage(selectedLang);
     var homeHero = document.querySelector('[data-home-hero]');
     if (homeHero) homeHero.setAttribute('data-home-language', selectedLang);
     var languageLabel = document.querySelector('[data-home-language-label]');
@@ -302,6 +384,7 @@
       }
       var u = new URL(window.location.href);
       u.searchParams.set('lang', e.newValue);
+      applyCustomerPushLanguage(e.newValue);
       window.location.href = u.toString();
     }
   });
@@ -318,6 +401,7 @@
         localStorage.setItem(LANG_STORAGE_KEY, nextLang);
         document.cookie = LANG_STORAGE_KEY + '=' + nextLang + '; path=/; max-age=31536000; SameSite=Lax';
       } catch (_) {}
+      applyCustomerPushLanguage(nextLang);
       var u = new URL(window.location.href);
       u.searchParams.set('lang', nextLang);
       window.location.href = u.toString();
@@ -3292,9 +3376,285 @@
     });
   }
 
+  var customerPushCard = document.getElementById('customer-push-card');
+  var customerPushHint = document.getElementById('customer-push-hint');
+  var customerPushStatus = document.getElementById('customer-push-status');
+  var customerPushEnableButton = document.getElementById('customer-push-enable');
+  var customerPushDisableButton = document.getElementById('customer-push-disable');
+  var customerPushNotNowButton = document.getElementById('customer-push-not-now');
+  var customerPushState = {
+    participantId: '',
+    config: null,
+    registration: null,
+    subscription: null,
+    initialized: false,
+    loading: false,
+    errorKey: '',
+  };
+
+  function setCustomerPushHint(key) {
+    if (!customerPushHint) return;
+    customerPushHint.setAttribute('data-customer-push-key', key || '');
+    customerPushHint.textContent = key ? customerPushText(key) : '';
+    customerPushHint.classList.toggle('hidden', !key);
+  }
+
+  function setCustomerPushStatus(key) {
+    if (!customerPushStatus) return;
+    customerPushStatus.setAttribute('data-customer-push-key', key || '');
+    customerPushStatus.textContent = key ? customerPushText(key) : '';
+    customerPushStatus.classList.toggle('hidden', !key);
+  }
+
+  function isIosWithoutInstalledApp() {
+    var userAgent = navigator.userAgent || '';
+    var isIos = /iPhone|iPad|iPod/i.test(userAgent) ||
+      (navigator.platform === 'MacIntel' && Number(navigator.maxTouchPoints || 0) > 1);
+    var standalone = Boolean(
+      navigator.standalone ||
+      (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches)
+    );
+    return isIos && !standalone;
+  }
+
+  function customerPushErrorKey(error) {
+    var message = error && error.message ? error.message.toLowerCase() : '';
+    if (message.indexOf('maximum of 5 devices') >= 0) return 'maxDevices';
+    if (message.indexOf('too many push') >= 0) return 'rateLimited';
+    if (message.indexOf('not configured') >= 0) return 'notConfigured';
+    return 'subscribeError';
+  }
+
+  async function customerPushRequest(path, payload) {
+    var options = {
+      method: payload ? 'POST' : 'GET',
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    };
+    if (payload) {
+      options.headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(payload);
+    }
+    var response = await fetch(path, options);
+    var data = await response.json().catch(function () { return {}; });
+    if (!response.ok) {
+      throw new Error(data.detail || 'Push notification request failed.');
+    }
+    return data;
+  }
+
+  function urlBase64ToUint8Array(value) {
+    var padded = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (padded.length % 4) padded += '=';
+    var raw = window.atob(padded);
+    var output = new Uint8Array(raw.length);
+    for (var index = 0; index < raw.length; index += 1) {
+      output[index] = raw.charCodeAt(index);
+    }
+    return output;
+  }
+
+  function renderCustomerPushControls() {
+    if (!customerPushCard) return;
+    var supported = 'serviceWorker' in navigator &&
+      'PushManager' in window &&
+      'Notification' in window;
+    var subscribed = Boolean(customerPushState.subscription);
+    var denied = supported && Notification.permission === 'denied';
+    var iosHint = isIosWithoutInstalledApp();
+    var dismissKey = 'yoni_push_dismissed_until_' + customerPushState.participantId;
+    var dismissedUntil = 0;
+    try {
+      dismissedUntil = Number(localStorage.getItem(dismissKey) || 0);
+    } catch (error) {
+      dismissedUntil = 0;
+    }
+    var snoozed = !subscribed && !denied && dismissedUntil > Date.now();
+    var enabled = Boolean(customerPushState.config && customerPushState.config.enabled);
+    customerPushCard.classList.toggle('hidden', !enabled || snoozed);
+    if (!enabled || snoozed) return;
+
+    if (customerPushState.errorKey) {
+      if (customerPushEnableButton) customerPushEnableButton.classList.add('hidden');
+      if (customerPushDisableButton) customerPushDisableButton.classList.add('hidden');
+      if (customerPushNotNowButton) customerPushNotNowButton.classList.remove('hidden');
+      setCustomerPushHint('');
+      setCustomerPushStatus(customerPushState.errorKey);
+      return;
+    }
+
+    if (customerPushEnableButton) {
+      customerPushEnableButton.classList.toggle(
+        'hidden',
+        subscribed || denied || iosHint || !supported
+      );
+    }
+    if (customerPushDisableButton) customerPushDisableButton.classList.toggle('hidden', !subscribed);
+    if (customerPushNotNowButton) {
+      customerPushNotNowButton.classList.toggle('hidden', subscribed);
+    }
+
+    if (!supported) {
+      setCustomerPushHint('unsupported');
+      setCustomerPushStatus('');
+    } else if (denied) {
+      setCustomerPushHint('deniedHint');
+      setCustomerPushStatus('denied');
+    } else if (iosHint) {
+      setCustomerPushHint('iphoneHint');
+      setCustomerPushStatus('');
+    } else {
+      setCustomerPushHint('');
+      setCustomerPushStatus(subscribed ? 'on' : 'off');
+    }
+  }
+
+  async function initializeCustomerPushControls(customer) {
+    if (!customerPushCard) return;
+    var participantId = String(customer && customer.id || '');
+    if (!participantId) {
+      customerPushCard.classList.add('hidden');
+      customerPushState.participantId = '';
+      customerPushState.initialized = false;
+      return;
+    }
+    if (customerPushState.participantId === participantId && customerPushState.initialized) {
+      renderCustomerPushControls();
+      return;
+    }
+    if (customerPushState.loading) return;
+    customerPushState.loading = true;
+    customerPushState.participantId = participantId;
+    customerPushState.config = null;
+    customerPushState.errorKey = '';
+    customerPushState.registration = null;
+    customerPushState.subscription = null;
+    try {
+      var config = await customerPushRequest('/api/customer/push/public-key');
+      customerPushState.config = config;
+      if (!config.enabled) {
+        customerPushState.initialized = true;
+        customerPushCard.classList.add('hidden');
+        return;
+      }
+      if ('serviceWorker' in navigator && 'PushManager' in window) {
+        customerPushState.registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        customerPushState.subscription =
+          await customerPushState.registration.pushManager.getSubscription();
+        if (customerPushState.subscription) {
+          try {
+            await customerPushRequest('/api/customer/push/subscribe', {
+              endpoint: customerPushState.subscription.endpoint,
+              keys: customerPushState.subscription.toJSON().keys,
+              userAgent: navigator.userAgent || '',
+            });
+          } catch (error) {
+            console.warn('Could not sync this device push subscription.', error);
+          }
+        }
+      }
+      customerPushState.initialized = true;
+      renderCustomerPushControls();
+    } catch (error) {
+      customerPushState.config = { enabled: true };
+      customerPushState.errorKey = customerPushErrorKey(error);
+      customerPushState.initialized = true;
+      renderCustomerPushControls();
+    } finally {
+      customerPushState.loading = false;
+    }
+  }
+
+  if (customerPushEnableButton) {
+    customerPushEnableButton.addEventListener('click', async function () {
+      if (!customerPushState.config || !customerPushState.config.enabled) return;
+      if (isIosWithoutInstalledApp()) {
+        setCustomerPushHint('iphoneHint');
+        return;
+      }
+      customerPushEnableButton.disabled = true;
+      setCustomerPushHint('');
+      setCustomerPushStatus('subscribing');
+      try {
+        var permissionPromise = Notification.permission === 'default'
+          ? Notification.requestPermission()
+          : Promise.resolve(Notification.permission);
+        var permission = await permissionPromise;
+        if (permission !== 'granted') {
+          renderCustomerPushControls();
+          return;
+        }
+        var registration = customerPushState.registration ||
+          await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        var subscription = await registration.pushManager.getSubscription();
+        if (!subscription) {
+          subscription = await registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlBase64ToUint8Array(customerPushState.config.publicKey),
+          });
+        }
+        await customerPushRequest('/api/customer/push/subscribe', {
+          endpoint: subscription.endpoint,
+          keys: subscription.toJSON().keys,
+          userAgent: navigator.userAgent || '',
+        });
+        customerPushState.registration = registration;
+        customerPushState.subscription = subscription;
+        customerPushState.initialized = true;
+        renderCustomerPushControls();
+      } catch (error) {
+        setCustomerPushHint('');
+        setCustomerPushStatus(customerPushErrorKey(error));
+      } finally {
+        customerPushEnableButton.disabled = false;
+      }
+    });
+  }
+
+  if (customerPushDisableButton) {
+    customerPushDisableButton.addEventListener('click', async function () {
+      var subscription = customerPushState.subscription;
+      if (!subscription) return;
+      customerPushDisableButton.disabled = true;
+      try {
+        await customerPushRequest('/api/customer/push/unsubscribe', {
+          endpoint: subscription.endpoint,
+        });
+        await subscription.unsubscribe();
+        customerPushState.subscription = null;
+        renderCustomerPushControls();
+      } catch (error) {
+        setCustomerPushHint('');
+        setCustomerPushStatus('unsubscribeError');
+      } finally {
+        customerPushDisableButton.disabled = false;
+      }
+    });
+  }
+
+  if (customerPushNotNowButton) {
+    customerPushNotNowButton.addEventListener('click', function () {
+      var dismissKey = 'yoni_push_dismissed_until_' + customerPushState.participantId;
+      try {
+        localStorage.setItem(dismissKey, String(Date.now() + 14 * 24 * 60 * 60 * 1000));
+      } catch (error) {
+        console.warn('Could not save the push notification reminder preference.', error);
+      }
+      customerPushCard.classList.add('hidden');
+    });
+  }
+
   function syncCustomerAuthUI() {
     var authed = Boolean(customerSessionState && customerSessionState.authenticated && customerSessionState.customer);
     var cust = authed ? customerSessionState.customer : null;
+    if (authed) {
+      initializeCustomerPushControls(cust);
+    } else if (customerPushCard) {
+      customerPushCard.classList.add('hidden');
+      customerPushState.participantId = '';
+      customerPushState.initialized = false;
+      customerPushState.subscription = null;
+    }
     var msgs = Array.isArray(customerSessionState.messages) ? customerSessionState.messages : [];
     var unreadCount = typeof customerSessionState.unreadMessageCount === 'number'
       ? customerSessionState.unreadMessageCount

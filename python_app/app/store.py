@@ -947,6 +947,7 @@ def default_seed_data() -> dict[str, Any]:
         "customer_messages": [],
         "admin_notifications": [],
         "customer_notifications": [],
+        "push_subscriptions": [],
         "operator_applications": [],
         "draw_locks": {},
     }

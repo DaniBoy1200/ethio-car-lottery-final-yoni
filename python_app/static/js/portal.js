@@ -172,6 +172,41 @@
   var operatorSectionLoads = {};
   var manualWinnerData = null;
   var manualWinnerErrorKey = null;
+  var broadcastPushI18n = {
+    en: {
+      pushFree: 'Push (free)',
+      inAppPush: 'In-App + Push',
+      notReachableByPush: 'not reachable by push',
+      pushNotConfigured: 'Web Push notifications are not configured.',
+    },
+    am: {
+      pushFree: 'የፑሽ ማሳወቂያ (ነፃ)',
+      inAppPush: 'በመተግበሪያ + ፑሽ',
+      notReachableByPush: 'በፑሽ ማሳወቂያ ሊደርስ አልቻለም',
+      pushNotConfigured: 'የድር ፑሽ ማሳወቂያዎች አልተዋቀሩም።',
+    },
+    om: {
+      pushFree: 'Beeksisa Push (bilisaa)',
+      inAppPush: 'App keessaa + Push',
+      notReachableByPush: 'Beeksisa Push dhaqqabsiisuun hin danda’amne',
+      pushNotConfigured: 'Beeksisni Push weebii hin qindaa’in.',
+    },
+  };
+
+  function broadcastPushText(lang, key) {
+    var dictionary = broadcastPushI18n[lang] || broadcastPushI18n.en;
+    return dictionary[key] || broadcastPushI18n.en[key] || key;
+  }
+
+  function applyBroadcastPushLanguage(lang) {
+    document.querySelectorAll('[data-broadcast-push-i18n]').forEach(function (element) {
+      element.textContent = broadcastPushText(
+        lang,
+        element.getAttribute('data-broadcast-push-i18n')
+      );
+    });
+  }
+  applyBroadcastPushLanguage(boot.lang || 'en');
 
   function vehicleImageText(lang, key) {
     var strings = vehicleImageI18n[lang] || vehicleImageI18n.en || {};
@@ -408,6 +443,7 @@
     applyOperatorSectionLanguage(nextLang);
     applyOfflineCountryLanguage(nextLang);
     applyManualWinnerLanguage(nextLang);
+    applyBroadcastPushLanguage(nextLang);
     if (operatorI18n[nextLang] && operatorI18n[nextLang].portal) {
       portalLabels = operatorI18n[nextLang].portal;
     }
@@ -969,6 +1005,9 @@
   }
 
   function getNotificationErrorMessage(err) {
+    if (err && /Web Push notifications are not configured/i.test(err.message || '')) {
+      return broadcastPushText(boot.lang || 'en', 'pushNotConfigured');
+    }
     if (err instanceof TypeError && /fetch|network/i.test(err.message || '')) {
       return portalLabels.notificationConnectionError || 'Could not reach the application server. Check your connection and try again.';
     }
@@ -1106,7 +1145,10 @@
         titleCell.appendChild(failure);
       }
       appendNotificationCell(row, campaign.targetDescription || '—');
-      appendNotificationCell(row, campaign.channel || '—');
+      var channelLabel = campaign.channel || '—';
+      if (campaign.channel === 'Push (free)') channelLabel = broadcastPushText(boot.lang || 'en', 'pushFree');
+      if (campaign.channel === 'In-App + Push') channelLabel = broadcastPushText(boot.lang || 'en', 'inAppPush');
+      appendNotificationCell(row, channelLabel);
       appendNotificationCell(
         row,
         formatNotificationDate(campaign.status === 'SENT' || campaign.status === 'FAILED'
@@ -1133,6 +1175,14 @@
         smsFailure.className = 'mt-1 block text-[10px] text-amber-700 dark:text-amber-300';
         smsFailure.textContent = 'SMS failed: ' + Number(metrics.smsFailed).toLocaleString();
         failedCell.appendChild(smsFailure);
+      }
+      if (Number(metrics.pushNotReachable || 0) > 0) {
+        var pushUnreachable = document.createElement('span');
+        pushUnreachable.className = 'mt-1 block text-[10px] text-slate-500 dark:text-zinc-400';
+        pushUnreachable.textContent =
+          Number(metrics.pushNotReachable).toLocaleString() + ' ' +
+          broadcastPushText(boot.lang || 'en', 'notReachableByPush');
+        failedCell.appendChild(pushUnreachable);
       }
       appendNotificationCell(
         row,

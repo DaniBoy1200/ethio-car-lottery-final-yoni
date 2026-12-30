@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% from "partials/icons.html" import icon %}
 
+{% block head %}
+<link rel="manifest" href="/manifest.webmanifest" />
+{% endblock %}
+
 {% block content %}
 <div class="min-h-screen flex flex-col w-full max-w-full overflow-x-clip bg-slate-50 text-slate-900 dark:bg-[#090B0E] dark:text-zinc-100">
 
@@ -470,5 +474,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js"></script>
 <script src="/static/js/live_draw.js"></script>
 <script src="/static/js/qr_ticket_card.js"></script>
-<script src="/static/js/customer.js?v=9"></script>
+<script src="/static/js/customer.js?v=20261230-web-push"></script>
 {% endblock %}

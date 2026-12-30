@@ -24,7 +24,7 @@ from typing import Any, AsyncGenerator, Literal
 
 from dotenv import load_dotenv
 from fastapi import BackgroundTasks, Cookie, FastAPI, Form, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, ValidationError
@@ -38,6 +38,19 @@ AUTOMATED_DRAW_ENABLED = os.getenv("AUTOMATED_DRAW_ENABLED", "false").strip().lo
     "yes",
     "on",
 }
+VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "").strip()
+VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "").strip()
+VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "").strip()
+_CUSTOMER_PUSH_RATE_LOCK = threading.Lock()
+_CUSTOMER_PUSH_REQUESTS: dict[str, list[float]] = {}
+
+
+def _web_push_is_configured() -> bool:
+    return bool(
+        VAPID_PUBLIC_KEY
+        and VAPID_PRIVATE_KEY
+        and VAPID_SUBJECT.startswith("mailto:")
+    )
 
 
 def _require_automated_draw_enabled() -> None:
@@ -295,6 +308,24 @@ CAR_IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads/cars", StaticFiles(directory=str(CAR_IMAGES_DIR)), name="car_images")
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 store = DataStore()
+
+
+@app.get("/sw.js")
+def serve_service_worker():
+    return FileResponse(
+        BASE_DIR / "static" / "sw.js",
+        media_type="application/javascript",
+        headers={"Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/manifest.webmanifest")
+def serve_web_manifest():
+    return FileResponse(
+        BASE_DIR / "static" / "manifest.webmanifest",
+        media_type="application/manifest+json",
+        headers={"Cache-Control": "no-cache"},
+    )
 
 
 def _is_telebirr_sandbox_effective() -> bool:
@@ -1837,16 +1868,25 @@ def _notification_metrics(db: dict[str, Any], notification_id: str) -> dict[str,
     in_app_delivered = sum(1 for row in recipients if row.get("inAppStatus") == "DELIVERED")
     sms_sent = sum(1 for row in recipients if row.get("smsStatus") == "SENT")
     sms_failed = sum(1 for row in recipients if row.get("smsStatus") == "FAILED")
+    push_delivered = sum(1 for row in recipients if row.get("pushStatus") == "DELIVERED")
+    push_failed = sum(1 for row in recipients if row.get("pushStatus") == "FAILED")
+    push_not_reachable = sum(
+        1 for row in recipients if row.get("pushStatus") == "NO_SUBSCRIPTION"
+    )
     delivered = sum(
         1
         for row in recipients
         if (
-            (channel in ("In-App", "Both") and row.get("inAppStatus") == "DELIVERED")
+            (channel in ("In-App", "Both", "In-App + Push") and row.get("inAppStatus") == "DELIVERED")
             or (channel in ("SMS (+251)", "Both") and row.get("smsStatus") == "SENT")
+            or (
+                channel in ("Push (free)", "In-App + Push")
+                and row.get("pushStatus") == "DELIVERED"
+            )
         )
     )
     failed = (
-        max(0, total - delivered)
+        max(0, total - delivered - push_not_reachable)
         if campaign.get("status") in ("SENT", "FAILED")
         else 0
     )
@@ -1863,6 +1903,9 @@ def _notification_metrics(db: dict[str, Any], notification_id: str) -> dict[str,
         "inAppDelivered": in_app_delivered,
         "smsSent": sms_sent,
         "smsFailed": sms_failed,
+        "pushDelivered": push_delivered,
+        "pushFailed": push_failed,
+        "pushNotReachable": push_not_reachable,
     }
 
 
@@ -1952,8 +1995,9 @@ def _create_notification_campaign(
     if lottery_ids is not None:
         campaign["lotteryIds"] = sorted(lottery_ids)
 
-    in_app_status = "PENDING" if payload.channel in ("In-App", "Both") else "NONE"
+    in_app_status = "PENDING" if payload.channel in ("In-App", "Both", "In-App + Push") else "NONE"
     sms_status = "PENDING" if payload.channel in ("SMS (+251)", "Both") else "NONE"
+    push_status = "PENDING" if payload.channel in ("Push (free)", "In-App + Push") else "NONE"
     recipient_rows = [
         {
             "id": f"CNT-{uuid.uuid4().hex[:16].upper()}",
@@ -1966,6 +2010,7 @@ def _create_notification_campaign(
             "channel": payload.channel,
             "inAppStatus": in_app_status,
             "smsStatus": sms_status,
+            "pushStatus": push_status,
             "createdAt": now,
             "read": False,
         }
@@ -2050,6 +2095,131 @@ def _send_admin_notification_sms(phone_number: str, message: str) -> dict[str, s
         }
 
 
+def _send_web_push_notification(
+    subscription: dict[str, Any],
+    notification_payload: dict[str, str],
+) -> dict[str, Any]:
+    if not _web_push_is_configured():
+        return {"status": "FAILED", "httpStatus": None, "error": "Web Push is not configured."}
+    try:
+        from pywebpush import WebPushException, webpush
+    except ImportError:
+        return {"status": "FAILED", "httpStatus": None, "error": "Web Push library is unavailable."}
+
+    encoded_payload = json.dumps(notification_payload, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded_payload.encode("utf-8")) >= 2048:
+        return {"status": "FAILED", "httpStatus": None, "error": "Push payload exceeds 2 KB."}
+
+    for attempt in range(2):
+        try:
+            response = webpush(
+                subscription_info={
+                    "endpoint": subscription["endpoint"],
+                    "keys": subscription["keys"],
+                },
+                data=encoded_payload,
+                vapid_private_key=VAPID_PRIVATE_KEY,
+                vapid_claims={"sub": VAPID_SUBJECT},
+                ttl=60 * 60 * 24,
+                timeout=8,
+            )
+            status_code = int(getattr(response, "status_code", 201) or 201)
+            return {"status": "DELIVERED", "httpStatus": status_code, "error": ""}
+        except WebPushException as exc:
+            response = getattr(exc, "response", None)
+            status_code = getattr(response, "status_code", None)
+            if status_code in (404, 410):
+                return {"status": "GONE", "httpStatus": status_code, "error": ""}
+            temporary = status_code == 429 or (
+                isinstance(status_code, int) and 500 <= status_code <= 599
+            ) or status_code is None
+            if temporary and attempt == 0:
+                time.sleep(0.25)
+                continue
+            return {
+                "status": "FAILED",
+                "httpStatus": status_code,
+                "error": "Push service rejected the delivery.",
+            }
+        except (TimeoutError, OSError, urllib.error.URLError):
+            if attempt == 0:
+                time.sleep(0.25)
+                continue
+            return {"status": "FAILED", "httpStatus": None, "error": "Push service is temporarily unavailable."}
+    return {"status": "FAILED", "httpStatus": None, "error": "Push service is temporarily unavailable."}
+
+
+def _notification_push_payload(campaign: dict[str, Any]) -> dict[str, str]:
+    body = str(campaign.get("body") or "").strip()
+    if len(body) > 120:
+        body = body[:117].rstrip() + "..."
+    title = str(campaign.get("title") or "").strip()[:120]
+    return {
+        "title": title or "Yoni Car Ekub",
+        "body": body,
+        "icon": "/static/images/yoni-car-raffle-logo.png",
+        "url": "/dashboard",
+    }
+
+
+def _dispatch_push_to_campaign_recipients(
+    notification_id: str,
+    campaign: dict[str, Any],
+    recipients: list[dict[str, Any]],
+) -> None:
+    notification_payload = _notification_push_payload(campaign)
+    for recipient_snapshot in recipients:
+        recipient_id = str(recipient_snapshot.get("id") or "")
+        participant_id = str(recipient_snapshot.get("recipientParticipantId") or "")
+        with ORDER_TX_LOCK:
+            db = store.get_all()
+            subscriptions = [
+                dict(item)
+                for item in db.get("push_subscriptions", [])
+                if str(item.get("participantId") or "") == participant_id
+            ]
+        if not subscriptions:
+            push_status = "NO_SUBSCRIPTION"
+        else:
+            successful = False
+            for subscription in subscriptions:
+                result = _send_web_push_notification(subscription, notification_payload)
+                if result["status"] == "GONE":
+                    with ORDER_TX_LOCK:
+                        db = store.get_all()
+                        db["push_subscriptions"] = [
+                            item
+                            for item in db.get("push_subscriptions", [])
+                            if not (
+                                str(item.get("participantId") or "") == participant_id
+                                and str(item.get("endpoint") or "") == str(subscription.get("endpoint") or "")
+                            )
+                        ]
+                        store.save_all(db)
+                    continue
+                if result["status"] == "DELIVERED":
+                    successful = True
+            push_status = "DELIVERED" if successful else "FAILED"
+
+        with ORDER_TX_LOCK:
+            db = store.get_all()
+            recipient = next(
+                (
+                    row
+                    for row in db.get("customer_notifications", [])
+                    if str(row.get("id") or "") == recipient_id
+                    and row.get("notificationId") == notification_id
+                ),
+                None,
+            )
+            if recipient:
+                recipient["pushStatus"] = push_status
+                recipient["pushAttemptedAt"] = datetime.now(timezone.utc).isoformat()
+                if push_status == "FAILED":
+                    recipient["pushError"] = "Push service delivery failed."
+                store.save_all(db)
+
+
 def _dispatch_admin_notification_campaign(notification_id: str) -> None:
     with NOTIFICATION_DISPATCH_LOCK:
         try:
@@ -2071,7 +2241,7 @@ def _dispatch_admin_notification_campaign(notification_id: str) -> None:
                     if row.get("notificationId") == notification_id
                 ]
                 channel = str(campaign.get("channel") or "")
-                if channel in ("In-App", "Both"):
+                if channel in ("In-App", "Both", "In-App + Push"):
                     now = datetime.now(timezone.utc).isoformat()
                     for row in db.get("customer_notifications", []):
                         if row.get("notificationId") == notification_id:
@@ -2105,6 +2275,13 @@ def _dispatch_admin_notification_campaign(notification_id: str) -> None:
                                 recipient["smsAttemptedAt"] = datetime.now(timezone.utc).isoformat()
                                 store.save_all(db)
 
+            if channel in ("Push (free)", "In-App + Push"):
+                _dispatch_push_to_campaign_recipients(
+                    notification_id,
+                    campaign,
+                    recipients,
+                )
+
             with ORDER_TX_LOCK:
                 db = store.get_all()
                 campaign = next(
@@ -2119,16 +2296,22 @@ def _dispatch_admin_notification_campaign(notification_id: str) -> None:
                 campaign["completedAt"] = datetime.now(timezone.utc).isoformat()
                 if metrics["delivered"] == 0:
                     errors = [
-                        str(row.get("smsError"))
+                        str(row.get("smsError") or row.get("pushError"))
                         for row in db.get("customer_notifications", [])
-                        if row.get("notificationId") == notification_id and row.get("smsError")
+                        if row.get("notificationId") == notification_id
+                        and (row.get("smsError") or row.get("pushError"))
                     ]
                     campaign["failureReason"] = (errors[0] if errors else "No delivery channel accepted the notification.")[:500]
+                is_operator_campaign = bool(campaign.get("operatorEmail"))
                 append_operator_audit_log(
                     db,
-                    action="ADMIN_NOTIFICATION_DISPATCHED",
+                    action=(
+                        "OPERATOR_BROADCAST_DISPATCHED"
+                        if is_operator_campaign
+                        else "ADMIN_NOTIFICATION_DISPATCHED"
+                    ),
                     actor_email=str(campaign.get("createdBy") or ""),
-                    actor_role="admin",
+                    actor_role="operator" if is_operator_campaign else "admin",
                     summary=f"Notification {notification_id} completed: {metrics['delivered']} delivered, {metrics['failed']} failed.",
                 )
                 store.save_all(db)
@@ -2842,6 +3025,7 @@ def company_portal(
             **_template_globals(lang),
             "staff": staff,
             "is_admin_preview": False,
+            "web_push_enabled": _web_push_is_configured(),
             "lotteries": assigned_lotteries if not staff["is_admin"] else all_lotteries,
             "assigned_lotteries": assigned_lotteries,
             "orders": assigned_orders,
@@ -3165,6 +3349,20 @@ class AdminNotificationCreatePayload(BaseModel):
     participantIds: list[str] = Field(default_factory=list, max_length=5000)
     sendMode: Literal["NOW", "SCHEDULED"]
     scheduledAt: str | None = Field(default=None, max_length=64)
+
+
+class OperatorBroadcastCreatePayload(AdminNotificationCreatePayload):
+    channel: Literal["In-App", "SMS (+251)", "Both", "Push (free)", "In-App + Push"]
+
+
+class CustomerPushSubscriptionPayload(BaseModel):
+    endpoint: str = Field(..., min_length=32, max_length=2048)
+    keys: dict[str, str]
+    userAgent: str = Field(default="", max_length=512)
+
+
+class CustomerPushUnsubscribePayload(BaseModel):
+    endpoint: str = Field(..., min_length=32, max_length=2048)
 
 
 def _parse_market_value_input(raw: int | str) -> int:
@@ -3705,6 +3903,172 @@ def logout_customer_account(request: Request):
     return resp
 
 
+def _customer_push_context(request: Request) -> tuple[dict[str, Any], dict[str, Any]]:
+    db = store.get_all()
+    session = _verify_customer_session_cookie(request, db)
+    if not session:
+        raise HTTPException(status_code=401, detail="Please sign in to manage push notifications.")
+    participant = next(
+        (
+            item
+            for item in db.get("participants", [])
+            if str(item.get("id") or "") == str(session.get("sub") or "")
+            or str(item.get("compactPhone") or "") == str(session.get("phone") or "")
+        ),
+        None,
+    )
+    if not participant or participant.get("disabledAt") or participant.get("disabled"):
+        raise HTTPException(status_code=401, detail="Please sign in to manage push notifications.")
+    return db, participant
+
+
+def _enforce_customer_push_rate_limit(participant_id: str) -> None:
+    now = time.time()
+    cutoff = now - 600
+    with _CUSTOMER_PUSH_RATE_LOCK:
+        recent = [item for item in _CUSTOMER_PUSH_REQUESTS.get(participant_id, []) if item > cutoff]
+        if len(recent) >= 20:
+            _CUSTOMER_PUSH_REQUESTS[participant_id] = recent
+            raise HTTPException(
+                status_code=429,
+                detail="Too many push-notification requests. Please try again later.",
+            )
+        recent.append(now)
+        _CUSTOMER_PUSH_REQUESTS[participant_id] = recent
+
+
+def _validate_push_subscription_payload(payload: CustomerPushSubscriptionPayload) -> None:
+    try:
+        parsed = urllib.parse.urlsplit(payload.endpoint)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Push endpoint is invalid.") from exc
+    allowed_host = (
+        host == "fcm.googleapis.com"
+        or host.endswith(".push.services.mozilla.com")
+        or host.endswith(".push.apple.com")
+        or host.endswith(".notify.windows.com")
+    )
+    if (
+        parsed.scheme != "https"
+        or not allowed_host
+        or port not in (None, 443)
+        or parsed.username
+        or parsed.password
+        or not parsed.path
+    ):
+        raise HTTPException(status_code=422, detail="Push endpoint is not a supported HTTPS push service.")
+    if not {"p256dh", "auth"}.issubset(payload.keys):
+        raise HTTPException(status_code=422, detail="Push subscription keys are incomplete.")
+    for key_name, expected_length in (("p256dh", 65), ("auth", 16)):
+        encoded = payload.keys.get(key_name, "")
+        if len(encoded) > 120 or not re.fullmatch(r"[A-Za-z0-9_-]+", encoded):
+            raise HTTPException(status_code=422, detail="Push subscription keys are invalid.")
+        try:
+            decoded = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
+        except (ValueError, base64.binascii.Error) as exc:
+            raise HTTPException(status_code=422, detail="Push subscription keys are invalid.") from exc
+        if len(decoded) != expected_length:
+            raise HTTPException(status_code=422, detail="Push subscription keys are invalid.")
+
+
+@app.get("/api/customer/push/public-key")
+def get_customer_push_public_key(request: Request):
+    _, participant = _customer_push_context(request)
+    _enforce_customer_push_rate_limit(str(participant.get("id") or ""))
+    return {
+        "enabled": _web_push_is_configured(),
+        "publicKey": VAPID_PUBLIC_KEY if _web_push_is_configured() else "",
+        "detail": "" if _web_push_is_configured() else "Web Push notifications are not configured.",
+    }
+
+
+@app.post("/api/customer/push/subscribe")
+def subscribe_customer_push(
+    payload: CustomerPushSubscriptionPayload,
+    request: Request,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    if not _web_push_is_configured():
+        raise HTTPException(status_code=503, detail="Web Push notifications are not configured.")
+    _validate_push_subscription_payload(payload)
+    _, participant = _customer_push_context(request)
+    participant_id = str(participant.get("id") or "")
+    _enforce_customer_push_rate_limit(participant_id)
+
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        subscriptions = db.setdefault("push_subscriptions", [])
+        matching = next(
+            (
+                item
+                for item in subscriptions
+                if str(item.get("participantId") or "") == participant_id
+                and str(item.get("endpoint") or "") == payload.endpoint
+            ),
+            None,
+        )
+        if matching:
+            matching["keys"] = dict(payload.keys)
+            matching["userAgent"] = payload.userAgent.strip()
+            matching["updatedAt"] = datetime.now(timezone.utc).isoformat()
+            subscription_id = str(matching["id"])
+        else:
+            count = sum(
+                1
+                for item in subscriptions
+                if str(item.get("participantId") or "") == participant_id
+            )
+            if count >= 5:
+                raise HTTPException(
+                    status_code=409,
+                    detail="A maximum of 5 devices can receive push notifications.",
+                )
+            subscription_id = f"PUSH-{uuid.uuid4().hex[:16].upper()}"
+            subscriptions.append(
+                {
+                    "id": subscription_id,
+                    "participantId": participant_id,
+                    "endpoint": payload.endpoint,
+                    "keys": dict(payload.keys),
+                    "userAgent": payload.userAgent.strip(),
+                    "createdAt": datetime.now(timezone.utc).isoformat(),
+                }
+            )
+        store.save_all(db)
+    return {"ok": True, "subscriptionId": subscription_id}
+
+
+@app.post("/api/customer/push/unsubscribe")
+def unsubscribe_customer_push(
+    payload: CustomerPushUnsubscribePayload,
+    request: Request,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    _, participant = _customer_push_context(request)
+    participant_id = str(participant.get("id") or "")
+    _enforce_customer_push_rate_limit(participant_id)
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        subscriptions = db.get("push_subscriptions", [])
+        remaining = [
+            item
+            for item in subscriptions
+            if not (
+                str(item.get("participantId") or "") == participant_id
+                and str(item.get("endpoint") or "") == payload.endpoint
+            )
+        ]
+        removed = len(remaining) != len(subscriptions)
+        if removed:
+            db["push_subscriptions"] = remaining
+            store.save_all(db)
+    return {"ok": True, "removed": removed}
+
+
 @app.get("/api/customer/messages")
 def get_customer_messages(request: Request):
     sess = _verify_customer_session_cookie(request)
@@ -3996,12 +4360,14 @@ def list_operator_broadcasts(request: Request):
 
 @app.post("/api/operator/broadcasts")
 def create_operator_broadcast(
-    payload: AdminNotificationCreatePayload,
+    payload: OperatorBroadcastCreatePayload,
     request: Request,
     background_tasks: BackgroundTasks,
 ):
     if not _verify_same_origin_ajax(request):
         raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    if payload.channel in ("Push (free)", "In-App + Push") and not _web_push_is_configured():
+        raise HTTPException(status_code=503, detail="Web Push notifications are not configured.")
 
     with ORDER_TX_LOCK:
         db = store.get_all()
