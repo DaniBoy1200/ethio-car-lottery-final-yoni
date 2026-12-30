@@ -268,6 +268,7 @@
 
       {# 3. Execute Draw Section #}
       <div data-portal-section="draw" class="portal-section hidden space-y-6">
+        {% if automated_draw_enabled %}
         <div class="max-w-2xl rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-6 space-y-5">
           <h2 class="font-display text-xl font-bold">{{ t.portal.draw }}</h2>
           <div id="portal-draw-error" class="hidden rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300"></div>
@@ -318,6 +319,9 @@
         </div>
 
         {{ live_draw_stage(t, "portal", None) }}
+        {% else %}
+        <p class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-5 text-sm" data-manual-winner-i18n="autoDrawDisabled"></p>
+        {% endif %}
       </div>
 
       {# 4. Orders Section #}
@@ -561,8 +565,16 @@
               <tr>
                 <td class="py-3 px-5 font-mono-tabular text-xs text-slate-500 dark:text-zinc-400 whitespace-nowrap">{{ al.timestampDisplay }}</td>
                 <td class="py-3 px-4 font-mono-tabular text-xs">{{ al.actorEmail }}</td>
-                <td class="py-3 px-4"><span class="rounded border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-2 py-0.5 font-mono-tabular text-[11px] font-semibold">{{ al.actionType }}</span></td>
-                <td class="py-3 px-5 text-xs text-slate-700 dark:text-zinc-200">{{ al.summary }}</td>
+                <td class="py-3 px-4"><span class="rounded border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-2 py-0.5 font-mono-tabular text-[11px] font-semibold">{{ al.actionType or al.action }}</span></td>
+                <td class="py-3 px-5 text-xs text-slate-700 dark:text-zinc-200">
+                  {{ al.summary }}
+                  {% if al.details %}
+                  <details class="mt-1">
+                    <summary class="cursor-pointer font-semibold text-emerald-700 dark:text-emerald-300" data-manual-winner-i18n="auditDetails">Audit details</summary>
+                    <pre class="mt-1 max-w-3xl whitespace-pre-wrap break-words text-[10px] text-slate-500 dark:text-zinc-400">{{ al.details }}</pre>
+                  </details>
+                  {% endif %}
+                </td>
               </tr>
               {% endfor %}
             </tbody>
@@ -585,6 +597,10 @@
                 <th class="py-3 px-4 font-medium">{{ t.rules.colVehicle }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.rules.colWinning }}</th>
                 <th class="py-3 px-6 font-medium">{{ t.rules.colDrawId }}</th>
+                <th class="py-3 px-4 font-medium" data-manual-winner-i18n="source"></th>
+                <th class="py-3 px-4 font-medium" data-manual-winner-i18n="operator"></th>
+                <th class="py-3 px-4 font-medium" data-manual-winner-i18n="watch"></th>
+                <th class="py-3 px-4 font-medium text-right" data-manual-winner-i18n="actions"></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-200 dark:divide-zinc-800">
@@ -595,6 +611,46 @@
                 <td class="py-3 px-4 text-xs">{{ w.carWon }}</td>
                 <td class="py-3 px-4 font-mono-tabular text-xs font-semibold text-emerald-600 dark:text-emerald-400">{{ display_combination(w.ticketNumber) }} <span class="block text-[11px] text-amber-500">{{ w.winningTicketId or '' }}</span></td>
                 <td class="py-3 px-6 font-mono-tabular text-xs">{{ w.auditRef }}</td>
+                <td class="py-3 px-4 text-xs">
+                  {% if w.source == 'manual' %}
+                  <span data-manual-winner-i18n="sourceManual">Manual</span>
+                  {% else %}
+                  <span data-manual-winner-i18n="sourceAutomatic">Automatic</span>
+                  {% endif %}
+                </td>
+                <td class="py-3 px-4 text-xs">{{ w.operatorName or '—' }}</td>
+                <td class="py-3 px-4 text-xs">
+                  {% if w.tiktokUrl %}
+                  <a href="{{ w.tiktokUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-700 dark:text-emerald-300 underline" data-manual-winner-i18n="watch">Watch</a>
+                  {% else %}—{% endif %}
+                </td>
+                <td class="py-3 px-4 text-right whitespace-nowrap">
+                  {% if w.source == 'manual' and w.prizeTier == 1 and w.status != 'VOID' %}
+                  <button
+                    type="button"
+                    data-admin-manual-winner-action="correct"
+                    data-draw-id="{{ w.drawId or w.auditRef }}"
+                    data-lottery-id="{{ w.lotteryId }}"
+                    data-ticket-number="{{ w.ticketNumber }}"
+                    data-draw-at="{{ w.drawAt or '' }}"
+                    data-tiktok-url="{{ w.tiktokUrl or '' }}"
+                    data-prize-name="{{ w.prizeName or w.carWon or '' }}"
+                    data-note="{{ w.note or '' }}"
+                    data-extra-winners="{{ (w.extraWinners or [])|tojson|forceescape }}"
+                    class="rounded-md border border-slate-300 dark:border-zinc-700 px-2 py-1 text-[11px] font-semibold"
+                    data-manual-winner-i18n="adminCorrect"
+                  >Correct winner</button>
+                  <button
+                    type="button"
+                    data-admin-manual-winner-action="void"
+                    data-draw-id="{{ w.drawId or w.auditRef }}"
+                    class="ml-1 rounded-md border border-red-500/40 px-2 py-1 text-[11px] font-semibold text-red-600 dark:text-red-300"
+                    data-manual-winner-i18n="adminVoid"
+                  >Flag / void winner</button>
+                  {% elif w.source == 'manual' and w.status == 'VOID' %}
+                  <span class="text-xs font-semibold text-red-600 dark:text-red-300" data-manual-winner-i18n="voided">Voided</span>
+                  {% endif %}
+                </td>
               </tr>
               {% endfor %}
             </tbody>
@@ -693,8 +749,9 @@
       <div data-portal-section="results" class="portal-section hidden space-y-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-display text-lg font-bold">
-            {{ t.winners.resultsTitle }} (<span id="portal-results-count">{{ draw_results|length }}</span>)
+            <span data-manual-winner-i18n="resultsTitle">{{ t.portal.results }}</span> (<span id="portal-results-count">{{ draw_results|length }}</span>)
           </h2>
+          {% if automated_draw_enabled %}
           <div class="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
             {% set portal_res_tabs = [
               ('all', t.portal.filterAll),
@@ -711,6 +768,7 @@
             </button>
             {% endfor %}
           </div>
+          {% endif %}
         </div>
 
         <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
@@ -722,6 +780,9 @@
                 <th class="py-3 px-4 font-medium">{{ t.rules.colVehicle }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.winners.colNumbers }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.winners.colOutcome }}</th>
+                <th class="py-3 px-4 font-medium" data-manual-winner-i18n="source"></th>
+                <th class="py-3 px-4 font-medium" data-manual-winner-i18n="operator"></th>
+                <th class="py-3 px-4 font-medium" data-manual-winner-i18n="watch"></th>
                 <th class="py-3 px-4 font-medium">{{ t.winners.colTicketId }}</th>
                 <th class="py-3 px-5 font-medium text-right">{{ t.winners.colTime }}</th>
               </tr>
@@ -741,6 +802,19 @@
                   <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold {{ 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' if is_match else 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' }}">
                     {{ t.winners.outcomeMatched if is_match else t.winners.outcomeRedraw }}
                   </span>
+                </td>
+                <td class="py-3 px-4 text-xs">
+                  {% if row.source == 'manual' %}
+                  <span data-manual-winner-i18n="sourceManual">Manual</span>
+                  {% else %}
+                  <span data-manual-winner-i18n="sourceAutomatic">Automatic</span>
+                  {% endif %}
+                </td>
+                <td class="py-3 px-4 text-xs">{{ row.operatorName or '—' }}</td>
+                <td class="py-3 px-4 text-xs">
+                  {% if row.tiktokUrl %}
+                  <a href="{{ row.tiktokUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-700 dark:text-emerald-300 underline" data-manual-winner-i18n="watch">Watch</a>
+                  {% else %}—{% endif %}
                 </td>
                 <td class="py-3 px-4 font-mono-tabular text-xs">
                   {% if row.winningTicketId %}
@@ -1363,6 +1437,7 @@
 {{ {
   "lang": lang,
   "isAdmin": true,
+  "automatedDrawEnabled": automated_draw_enabled,
   "maxParticipants": max_participants_cap,
   "limitTooLowErr": t.portal.limitTooLowErr,
   "saveChanges": t.portal.saveChanges,
@@ -1391,7 +1466,9 @@
   </div>
 </div>
 <script id="operator-i18n-data" type="application/json">{{ operator_i18n|tojson }}</script>
+{% if automated_draw_enabled %}
 <script type="module" src="/static/js/ball_machine_3d.js?v=4"></script>
 <script src="/static/js/live_draw.js?v=4"></script>
-<script src="/static/js/portal.js?v=4"></script>
+{% endif %}
+<script src="/static/js/portal.js?v=20261230-manual-winner"></script>
 {% endblock %}

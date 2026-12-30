@@ -8,11 +8,170 @@
   var vehicleImageI18n = vehicleImageI18nEl ? JSON.parse(vehicleImageI18nEl.textContent || '{}') : {};
   var offlineCountryI18nEl = document.getElementById('offline-country-i18n-data');
   var offlineCountryI18n = offlineCountryI18nEl ? JSON.parse(offlineCountryI18nEl.textContent || '{}') : {};
+  var manualWinnerI18n = {
+    en: {
+      navTitle: 'Record Winner', pageTitle: 'Record Winner',
+      pageDescription: 'Select a lottery and record the paid ticket selected during your TikTok live.',
+      lottery: 'Lottery', chooseLottery: 'Choose a lottery', ticketNumber: 'Winning ticket number',
+      ticketPlaceholder: 'For example, 0001', previewTicket: 'Find ticket holder', checkingTicket: 'Checking...',
+      drawTime: 'Draw date and time', tiktokLink: 'TikTok live link', prizeName: 'Prize or car name',
+      optionalNote: 'Optional note', correctionReason: 'Written correction reason',
+      extraWinners: 'Optional second and third prize winners', secondTicket: 'Second-prize ticket number',
+      secondPrize: 'Second-prize name', thirdTicket: 'Third-prize ticket number', thirdPrize: 'Third-prize name',
+      previewHeading: 'Confirm the ticket holder', holder: 'Ticket holder', maskedPhone: 'Phone',
+      region: 'Country / Region', orderReference: 'Order reference', confirmPublish: 'Confirm and publish winner',
+      confirmCorrection: 'Review correction', saveCorrection: 'Save correction',
+      secondConfirmation: 'This will close the lottery and publish the winner to customers.',
+      publishNow: 'Publish winner', cancel: 'Cancel', historyTitle: 'Recorded winners',
+      emptyHistory: 'No manual winners have been recorded yet.', actions: 'Actions',
+      correctWinner: 'Correct winner', savingWinner: 'Publishing winner...', savingCorrection: 'Saving correction...',
+      successWinner: 'Winner recorded and published.', successCorrection: 'Winner correction saved.',
+      resultsTitle: 'Results History', source: 'Source', operator: 'Operator', sourceManual: 'Manual', sourceAutomatic: 'Automatic',
+      watch: 'Watch', chooseLotteryError: 'Choose a lottery first.',
+      voided: 'Voided', adminCorrect: 'Correct winner', adminVoid: 'Flag / void winner',
+      auditDetails: 'Audit details',
+      autoDrawDisabled: 'Automatic drawing is disabled. Operators record winners manually.',
+      adminReasonPrompt: 'Enter the required written reason:', adminTicketPrompt: 'Corrected winning ticket number:',
+      adminTiktokPrompt: 'Corrected TikTok HTTPS link:', adminPrizePrompt: 'Corrected prize or car name:',
+      adminConfirmCorrection: 'Save this winner correction?', adminConfirmVoid: 'Void this winner and remove it from the public Winners page?',
+      adminActionFailed: 'The admin winner action failed.',
+      enterTicketError: 'Enter a ticket number using digits only.',
+      previewRequired: 'Find and verify the ticket holder before publishing.',
+      futureDateError: 'Draw date and time cannot be in the future.',
+      timezoneError: 'Enter a valid draw date and time.',
+      correctionReasonError: 'A written correction reason is required.',
+      ticketNumberInvalid: 'Enter a valid ticket number from 0001 to 2000.',
+      ticketRangeError: 'That ticket number is outside this lottery’s ticket range.',
+      ticketNotSold: 'That ticket is not sold and paid in this lottery.',
+      lotteryHasWinner: 'This lottery already has a winner.',
+      ticketDuplicate: 'A ticket cannot be used more than once.',
+      ticketAlreadyUsed: 'That ticket has already been used for a winner.',
+      tiktokInvalid: 'Enter a valid HTTPS TikTok link.',
+      onlyAdminsCorrect: 'Only admins can correct winners after 24 hours.',
+      lotteryNotOwned: 'You do not manage this lottery.',
+      winnerNotOwned: 'You do not manage this winner.',
+      lotteryCannotAccept: 'This lottery cannot accept a winner.',
+      manualWinnerMissing: 'Manual winner not found.',
+      voidedWinner: 'A voided winner cannot be corrected.',
+      anotherWinnerExists: 'This lottery already has another winner.',
+      prizeNameRequired: 'Enter a prize or car name.',
+      extraWinnerLimit: 'Only second and third prize winners are allowed.',
+      extraTicketError: 'Enter both a ticket number and prize name for each extra winner.',
+      requestFailed: 'The winner could not be saved. Please try again.'
+    },
+    am: {
+      navTitle: 'አሸናፊን መዝግብ', pageTitle: 'አሸናፊን መዝግብ',
+      pageDescription: 'ዕጣ ይምረጡና በቲክቶክ ቀጥታ ስርጭት የተመረጠውን የተከፈለ ቲኬት ይመዝግቡ።',
+      lottery: 'ዕጣ', chooseLottery: 'ዕጣ ይምረጡ', ticketNumber: 'አሸናፊ የቲኬት ቁጥር',
+      ticketPlaceholder: 'ለምሳሌ 0001', previewTicket: 'የቲኬት ባለቤቱን ፈልግ', checkingTicket: 'በመፈተሽ ላይ...',
+      drawTime: 'የዕጣ ቀንና ሰዓት', tiktokLink: 'የቲክቶክ ቀጥታ ስርጭት አገናኝ',
+      prizeName: 'የሽልማት ወይም የመኪና ስም', optionalNote: 'አማራጭ ማስታወሻ',
+      correctionReason: 'የጽሑፍ ማስተካከያ ምክንያት', extraWinners: 'አማራጭ የሁለተኛና ሶስተኛ ሽልማት አሸናፊዎች',
+      secondTicket: 'የሁለተኛ ሽልማት ቲኬት ቁጥር', secondPrize: 'የሁለተኛ ሽልማት ስም',
+      thirdTicket: 'የሶስተኛ ሽልማት ቲኬት ቁጥር', thirdPrize: 'የሶስተኛ ሽልማት ስም',
+      previewHeading: 'የቲኬት ባለቤቱን ያረጋግጡ', holder: 'የቲኬት ባለቤት', maskedPhone: 'ስልክ',
+      region: 'አገር / ክልል', orderReference: 'የትዕዛዝ ማጣቀሻ',
+      confirmPublish: 'አሸናፊውን አረጋግጥና አትም',
+      confirmCorrection: 'ማስተካከያውን ገምግም', saveCorrection: 'ማስተካከያውን አስቀምጥ',
+      secondConfirmation: 'ይህ ዕጣውን ይዘጋል እና አሸናፊውን ለደንበኞች ያሳያል።',
+      publishNow: 'አሸናፊውን አትም', cancel: 'ሰርዝ', historyTitle: 'የተመዘገቡ አሸናፊዎች',
+      emptyHistory: 'እስካሁን በእጅ የተመዘገበ አሸናፊ የለም።', actions: 'ድርጊቶች',
+      correctWinner: 'አሸናፊውን አስተካክል', savingWinner: 'አሸናፊውን በማተም ላይ...',
+      savingCorrection: 'ማስተካከያውን በማስቀመጥ ላይ...', successWinner: 'አሸናፊው ተመዝግቦ ታትሟል።',
+      successCorrection: 'የአሸናፊው ማስተካከያ ተቀምጧል።', resultsTitle: 'የውጤት ታሪክ',
+      source: 'ምንጭ', operator: 'ኦፕሬተር', sourceManual: 'በእጅ', sourceAutomatic: 'በራስ-ሰር', watch: 'ይመልከቱ',
+      voided: 'ውድቅ ተደርጓል', adminCorrect: 'አሸናፊውን አስተካክል',
+      auditDetails: 'የኦዲት ዝርዝሮች',
+      adminVoid: 'አሸናፊን ምልክት አድርግ / ውድቅ አድርግ',
+      autoDrawDisabled: 'በራስ-ሰር ዕጣ ማካሄድ ተሰናክሏል። ኦፕሬተሮች አሸናፊዎችን በእጅ ይመዘግባሉ።',
+      adminReasonPrompt: 'የጽሑፍ ምክንያቱን ያስገቡ።', adminTicketPrompt: 'የተስተካከለ አሸናፊ ቲኬት ቁጥር፦',
+      adminTiktokPrompt: 'የተስተካከለ የቲክቶክ HTTPS አገናኝ፦', adminPrizePrompt: 'የተስተካከለ የሽልማት ወይም የመኪና ስም፦',
+      adminConfirmCorrection: 'ይህን የአሸናፊ ማስተካከያ ያስቀምጡ?', adminConfirmVoid: 'ይህን አሸናፊ ውድቅ አድርገው ከደንበኞች ገጽ ያስወግዱ?',
+      adminActionFailed: 'የአስተዳዳሪው የአሸናፊ ድርጊት አልተሳካም።',
+      chooseLotteryError: 'መጀመሪያ ዕጣ ይምረጡ።', enterTicketError: 'ቁጥር ብቻ በመጠቀም የቲኬት ቁጥር ያስገቡ።',
+      previewRequired: 'ከማተምዎ በፊት የቲኬት ባለቤቱን ያረጋግጡ።',
+      futureDateError: 'የዕጣው ቀንና ሰዓት ወደፊት መሆን አይችልም።',
+      timezoneError: 'ትክክለኛ የዕጣ ቀንና ሰዓት ያስገቡ።',
+      correctionReasonError: 'የጽሑፍ ማስተካከያ ምክንያት ያስፈልጋል።',
+      ticketNumberInvalid: 'ከ0001 እስከ 2000 ያለ ትክክለኛ የቲኬት ቁጥር ያስገቡ።',
+      ticketRangeError: 'የቲኬት ቁጥሩ ከዚህ ዕጣ ክልል ውጭ ነው።',
+      ticketNotSold: 'ይህ ቲኬት በዚህ ዕጣ ውስጥ አልተሸጠም ወይም አልተከፈለም።',
+      lotteryHasWinner: 'ይህ ዕጣ አስቀድሞ አሸናፊ አለው።',
+      ticketDuplicate: 'አንድ ቲኬት ከአንድ ጊዜ በላይ መጠቀም አይቻልም።',
+      ticketAlreadyUsed: 'ይህ ቲኬት አስቀድሞ ለአሸናፊ ተጠቅሟል።',
+      tiktokInvalid: 'ትክክለኛ የHTTPS ቲክቶክ አገናኝ ያስገቡ።',
+      onlyAdminsCorrect: 'ከ24 ሰዓት በኋላ አስተዳዳሪዎች ብቻ አሸናፊን ማስተካከል ይችላሉ።',
+      lotteryNotOwned: 'ይህን ዕጣ ማስተዳደር አይችሉም።',
+      winnerNotOwned: 'ይህን አሸናፊ ማስተዳደር አይችሉም።',
+      lotteryCannotAccept: 'ይህ ዕጣ አሸናፊ መቀበል አይችልም።',
+      manualWinnerMissing: 'በእጅ የተመዘገበው አሸናፊ አልተገኘም።',
+      voidedWinner: 'ውድቅ የተደረገ አሸናፊ ማስተካከል አይቻልም።',
+      anotherWinnerExists: 'ይህ ዕጣ ሌላ አሸናፊ አስቀድሞ አለው።',
+      prizeNameRequired: 'የሽልማት ወይም የመኪና ስም ያስገቡ።',
+      extraWinnerLimit: 'የሁለተኛና ሶስተኛ ሽልማት አሸናፊዎች ብቻ ይጨምሩ።',
+      extraTicketError: 'ለእያንዳንዱ ተጨማሪ አሸናፊ የቲኬት ቁጥርና የሽልማት ስም ያስገቡ።',
+      requestFailed: 'አሸናፊውን ማስቀመጥ አልተቻለም። እንደገና ይሞክሩ።'
+    },
+    om: {
+      navTitle: "Mo'ataa Galmeessi", pageTitle: "Mo'ataa Galmeessi",
+      pageDescription: 'Lootoo filadhaa; tikeetii kaffalame kan tamsaasa TikTok kallattii irratti filatame galmeessaa.',
+      lottery: 'Lootoo', chooseLottery: 'Lootoo filadhaa', ticketNumber: 'Lakkoofsa tikeetii mo’ataa',
+      ticketPlaceholder: 'Fakkeenyaaf 0001', previewTicket: 'Abbaa tikeetii barbaadi', checkingTicket: 'Mirkaneessaa jira...',
+      drawTime: 'Guyyaa fi sa’aatii tirannaa', tiktokLink: 'Hidhaa TikTok kallattii',
+      prizeName: 'Maqaa badhaasaa ykn konkolaataa', optionalNote: 'Yaadannoo filannoo',
+      correctionReason: 'Sababa sirreeffamaa barreeffamaa', extraWinners: 'Mo’attoota badhaasa 2ffaa fi 3ffaa filannoo',
+      secondTicket: 'Lakkoofsa tikeetii badhaasa 2ffaa', secondPrize: 'Maqaa badhaasa 2ffaa',
+      thirdTicket: 'Lakkoofsa tikeetii badhaasa 3ffaa', thirdPrize: 'Maqaa badhaasa 3ffaa',
+      previewHeading: 'Abbaa tikeetii mirkaneessaa', holder: 'Abbaa tikeetii', maskedPhone: 'Bilbila',
+      region: 'Biyya / Naannoo', orderReference: 'Wabii ajajaa',
+      confirmPublish: "Mo'ataa mirkaneessiitii maxxansi",
+      confirmCorrection: 'Sirreeffama ilaali', saveCorrection: 'Sirreeffama olkaa’i',
+      secondConfirmation: 'Kun lootoo ni cufa; mo’ataa maamiltootaaf ni maxxansa.',
+      publishNow: "Mo'ataa maxxansi", cancel: 'Dhiisi', historyTitle: 'Mo’attoota galmaa’an',
+      emptyHistory: "Ammaaf mo'ataan harkaan galmaa'e hin jiru.", actions: 'Gochaalee',
+      correctWinner: "Mo'ataa sirreessi", savingWinner: "Mo'ataa maxxansaa jira...",
+      savingCorrection: 'Sirreeffama olkaa’aa jira...', successWinner: "Mo'ataan galmaa'ee maxxanfame.",
+      successCorrection: "Sirreeffamni mo'ataa olkaa'ame.", resultsTitle: 'Seenaa Bu’aawwanii',
+      source: 'Madda', operator: 'Ooppireetara', sourceManual: 'Harkaan', sourceAutomatic: 'Ofumaan', watch: 'Ilaali',
+      voided: 'Haqame', adminCorrect: "Mo'ataa sirreessi", adminVoid: "Mo'ataa mallatteessi / haqi",
+      auditDetails: 'Odeeffannoo odiitii',
+      autoDrawDisabled: 'Tirannaan ofumaan cufameera. Ooppireetaronni mo’attoota harkaan galmeessu.',
+      adminReasonPrompt: 'Sababa barreeffamaa barbaachisaa galchaa:', adminTicketPrompt: 'Lakkoofsa tikeetii mo’ataa sirreeffame:',
+      adminTiktokPrompt: 'Hidhaa TikTok HTTPS sirreeffame:', adminPrizePrompt: 'Maqaa badhaasaa ykn konkolaataa sirreeffame:',
+      adminConfirmCorrection: 'Sirreeffama mo’ataa kana olkaa’aa?', adminConfirmVoid: 'Mo’ataa kana haqxee fuula Mo’attootaa irraa balleessuu?',
+      adminActionFailed: "Gocha bulchiinsa mo'ataa hin milkoofne.",
+      chooseLotteryError: 'Dura lootoo filadhaa.', enterTicketError: 'Lakkoofsa tikeetii lakkoofsota qofa fayyadamuun galchaa.',
+      previewRequired: "Maxxansuu dura abbaa tikeetii barbaadaatii mirkaneessaa.",
+      futureDateError: 'Guyyaa fi sa’aatiin tirannaa gara fuulduraa ta’uu hin danda’u.',
+      timezoneError: 'Guyyaa fi sa’aatii tirannaa sirrii galchaa.',
+      correctionReasonError: 'Sababni sirreeffamaa barreeffamaan barbaachisaadha.',
+      ticketNumberInvalid: 'Lakkoofsa tikeetii sirrii 0001 hanga 2000 galchaa.',
+      ticketRangeError: 'Lakkoofsi tikeetii daangaa lootoo kanaa ala jira.',
+      ticketNotSold: 'Tikeetiin kun lootoo kana keessatti hin gurguramne ykn kaffalame.',
+      lotteryHasWinner: 'Lootoon kun duraanuu mo’ataa qaba.',
+      ticketDuplicate: 'Tikeetii tokko yeroo tokkoo ol fayyadamuun hin danda’amu.',
+      ticketAlreadyUsed: 'Tikeetiin kun duraanuu mo’ataa ta’uuf fayyadameera.',
+      tiktokInvalid: 'Hidhaa TikTok HTTPS sirrii galchaa.',
+      onlyAdminsCorrect: 'Sa’aatii 24 booda bulchitoonni qofa mo’ataa sirreessuu danda’u.',
+      lotteryNotOwned: 'Lootoo kana bulchuu hin dandeessan.',
+      winnerNotOwned: "Mo'ataa kana bulchuu hin dandeessan.",
+      lotteryCannotAccept: 'Lootoon kun mo’ataa fudhachuu hin danda’u.',
+      manualWinnerMissing: "Mo'ataan harkaan galmaa'e hin argamne.",
+      voidedWinner: "Mo'ataa haqame sirreessuun hin danda'amu.",
+      anotherWinnerExists: 'Lootoon kun duraanuu mo’ataa biraa qaba.',
+      prizeNameRequired: 'Maqaa badhaasaa ykn konkolaataa galchaa.',
+      extraWinnerLimit: 'Mo’attoota badhaasa 2ffaa fi 3ffaa qofa galchaa.',
+      extraTicketError: 'Mo’ataa dabalataa hundaaf lakkoofsa tikeetii fi maqaa badhaasaa galchaa.',
+      requestFailed: "Mo'ataa olkaa'uun hin danda'amne. Irra deebi'aa yaalaa."
+    }
+  };
   var operatorSectionI18nEl = document.getElementById('operator-section-i18n-data');
   var operatorSectionI18n = operatorSectionI18nEl ? JSON.parse(operatorSectionI18nEl.textContent || '{}') : {};
   var isOperatorPortal = Boolean(document.getElementById('company-mobile-drawer')) && !boot.isAdmin;
   var operatorSectionConfigs = null;
   var operatorSectionLoads = {};
+  var manualWinnerData = null;
+  var manualWinnerErrorKey = null;
 
   function vehicleImageText(lang, key) {
     var strings = vehicleImageI18n[lang] || vehicleImageI18n.en || {};
@@ -45,6 +204,29 @@
       var key = el.getAttribute('data-operator-state-key');
       if (key) el.textContent = operatorSectionText(lang, key);
     });
+  }
+
+  function manualWinnerText(lang, key) {
+    var strings = manualWinnerI18n[lang] || manualWinnerI18n.en;
+    return strings[key] || manualWinnerI18n.en[key] || key;
+  }
+
+  function applyManualWinnerLanguage(lang) {
+    document.querySelectorAll('[data-manual-winner-i18n]').forEach(function (el) {
+      el.textContent = manualWinnerText(lang, el.getAttribute('data-manual-winner-i18n'));
+    });
+    document.querySelectorAll('[data-manual-winner-placeholder]').forEach(function (el) {
+      el.placeholder = manualWinnerText(lang, el.getAttribute('data-manual-winner-placeholder'));
+    });
+    if (manualWinnerData) renderManualWinnerHistory(manualWinnerData.winners || []);
+    var errorBox = document.getElementById('manual-winner-error');
+    if (errorBox && manualWinnerErrorKey) {
+      errorBox.textContent = manualWinnerText(lang, manualWinnerErrorKey);
+    }
+    var previewButton = document.getElementById('manual-winner-preview-button');
+    if (previewButton && !previewButton.disabled) {
+      previewButton.textContent = manualWinnerText(lang, 'previewTicket');
+    }
   }
 
   function offlineCountryText(lang, key) {
@@ -225,6 +407,7 @@
     applyVehicleImageLanguage(nextLang);
     applyOperatorSectionLanguage(nextLang);
     applyOfflineCountryLanguage(nextLang);
+    applyManualWinnerLanguage(nextLang);
     if (operatorI18n[nextLang] && operatorI18n[nextLang].portal) {
       portalLabels = operatorI18n[nextLang].portal;
     }
@@ -234,7 +417,11 @@
     }
 
     var titleEl = document.getElementById('company-mobile-page-title');
-    if (titleEl) titleEl.textContent = i18nLookup(nextLang, titleKeys[activePortalTab()] || titleKeys.overview);
+    if (titleEl) {
+      titleEl.textContent = isOperatorPortal && !boot.automatedDrawEnabled && activePortalTab() === 'draw'
+        ? manualWinnerText(nextLang, 'pageTitle')
+        : i18nLookup(nextLang, titleKeys[activePortalTab()] || titleKeys.overview);
+    }
     if (typeof updateLotteryCountdowns === 'function') updateLotteryCountdowns();
   }
 
@@ -306,7 +493,11 @@
       window.history[historyMode + 'State']({ portalSection: tabId }, '', sectionUrl);
     }
     var mobileTitle = document.getElementById('company-mobile-page-title');
-    if (mobileTitle) mobileTitle.textContent = i18nLookup(boot.lang || 'en', titleKeys[tabId] || titleKeys.overview);
+    if (mobileTitle) {
+      mobileTitle.textContent = isOperatorPortal && !boot.automatedDrawEnabled && tabId === 'draw'
+        ? manualWinnerText(boot.lang || 'en', 'pageTitle')
+        : i18nLookup(boot.lang || 'en', titleKeys[tabId] || titleKeys.overview);
+    }
     if (isOperatorPortal && (changed || historyMode === 'replace')) loadOperatorPortalSection(tabId);
     return true;
   }
@@ -3353,12 +3544,14 @@
       },
     },
     draw: {
-      url: '/api/operator/lotteries',
+      url: '/api/operator/manual-winner-data',
       collection: 'lotteries',
       loadingKey: 'loadingDraw',
       emptyKey: 'emptyDraw',
       actionKey: 'createLottery',
-      onLoad: renderOperatorDrawLotteries,
+      onLoad: function (data, lotteries) {
+        renderOperatorManualWinnerData(data, lotteries);
+      },
     },
     orders: {
       url: '/api/operator/orders',
@@ -3495,6 +3688,506 @@
     if (lockPoolBtn) lockPoolBtn.disabled = lotteries.length === 0;
     if (typeof syncDrawLockToggle === 'function') syncDrawLockToggle();
   }
+
+  var manualWinnerForm = document.getElementById('manual-winner-form');
+  var manualWinnerLottery = document.getElementById('manual-winner-lottery');
+  var manualWinnerTicket = document.getElementById('manual-winner-ticket');
+  var manualWinnerDate = document.getElementById('manual-winner-datetime');
+  var manualWinnerPreview = null;
+  var manualWinnerPreviewKey = '';
+
+  function localDateTimeValue(date) {
+    var local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 16);
+  }
+
+  function clearManualWinnerPreview() {
+    manualWinnerPreview = null;
+    manualWinnerPreviewKey = '';
+    var card = document.getElementById('manual-winner-preview-card');
+    var finalConfirm = document.getElementById('manual-winner-final-confirm');
+    if (card) card.classList.add('hidden');
+    if (finalConfirm) finalConfirm.classList.add('hidden');
+  }
+
+  function showManualWinnerError(message) {
+    var box = document.getElementById('manual-winner-error');
+    if (!box) return;
+    box.textContent = message;
+    box.classList.remove('hidden');
+    manualWinnerErrorKey = Object.keys(manualWinnerI18n.en).find(function (key) {
+      return manualWinnerText(boot.lang || 'en', key) === message;
+    }) || null;
+  }
+
+  function clearManualWinnerError() {
+    var box = document.getElementById('manual-winner-error');
+    if (!box) return;
+    box.textContent = '';
+    box.classList.add('hidden');
+    manualWinnerErrorKey = null;
+  }
+
+  function manualWinnerApiError(message) {
+    var raw = String(message || '');
+    var lower = raw.toLowerCase();
+    if (lower.indexOf('valid ticket number') !== -1) return manualWinnerText(boot.lang || 'en', 'ticketNumberInvalid');
+    if (lower.indexOf('outside this lottery') !== -1) return manualWinnerText(boot.lang || 'en', 'ticketRangeError');
+    if (lower.indexOf('not sold and paid') !== -1) return manualWinnerText(boot.lang || 'en', 'ticketNotSold');
+    if (lower.indexOf('already has a winner') !== -1) return manualWinnerText(boot.lang || 'en', 'lotteryHasWinner');
+    if (lower.indexOf('cannot be used more than once') !== -1) return manualWinnerText(boot.lang || 'en', 'ticketDuplicate');
+    if (lower.indexOf('already been used for a winner') !== -1) return manualWinnerText(boot.lang || 'en', 'ticketAlreadyUsed');
+    if (lower.indexOf('https tiktok link') !== -1) return manualWinnerText(boot.lang || 'en', 'tiktokInvalid');
+    if (lower.indexOf('cannot be in the future') !== -1) return manualWinnerText(boot.lang || 'en', 'futureDateError');
+    if (lower.indexOf('timezone') !== -1 || lower.indexOf('valid draw date') !== -1) return manualWinnerText(boot.lang || 'en', 'timezoneError');
+    if (lower.indexOf('only admins can correct') !== -1) return manualWinnerText(boot.lang || 'en', 'onlyAdminsCorrect');
+    if (lower.indexOf('forbidden for this lottery') !== -1) return manualWinnerText(boot.lang || 'en', 'lotteryNotOwned');
+    if (lower.indexOf('forbidden for this winner') !== -1) return manualWinnerText(boot.lang || 'en', 'winnerNotOwned');
+    if (lower.indexOf('cannot accept a winner') !== -1) return manualWinnerText(boot.lang || 'en', 'lotteryCannotAccept');
+    if (lower.indexOf('manual winner not found') !== -1) return manualWinnerText(boot.lang || 'en', 'manualWinnerMissing');
+    if (lower.indexOf('voided winner cannot be corrected') !== -1) return manualWinnerText(boot.lang || 'en', 'voidedWinner');
+    if (lower.indexOf('already has another winner') !== -1) return manualWinnerText(boot.lang || 'en', 'anotherWinnerExists');
+    if (lower.indexOf('prize or car name') !== -1) return manualWinnerText(boot.lang || 'en', 'prizeNameRequired');
+    if (lower.indexOf('only second and third prize') !== -1) return manualWinnerText(boot.lang || 'en', 'extraWinnerLimit');
+    if (lower.indexOf('both a ticket number and prize name') !== -1) return manualWinnerText(boot.lang || 'en', 'extraTicketError');
+    return raw || manualWinnerText(boot.lang || 'en', 'requestFailed');
+  }
+
+  function renderManualWinnerHistory(records) {
+    var body = document.getElementById('manual-winner-history-body');
+    var empty = document.getElementById('manual-winner-history-empty');
+    if (!body || !empty) return;
+    body.textContent = '';
+    records = Array.isArray(records) ? records : [];
+    empty.classList.toggle('hidden', records.length > 0);
+    records.forEach(function (record) {
+      var firstWinner = Array.isArray(record.winners) ? record.winners[0] : null;
+      var row = document.createElement('tr');
+      var lotteryCell = document.createElement('td');
+      lotteryCell.className = 'px-4 py-3 text-xs font-medium';
+      lotteryCell.textContent = String(record.vehicle || record.lotteryName || '');
+      var ticketCell = document.createElement('td');
+      ticketCell.className = 'px-4 py-3 text-xs font-mono-tabular';
+      ticketCell.textContent = firstWinner
+        ? '#' + String(firstWinner.ticketNumber || '') + ' · ' + String(firstWinner.participantName || '')
+        : '—';
+      var timeCell = document.createElement('td');
+      timeCell.className = 'px-4 py-3 text-xs';
+      timeCell.textContent = firstWinner
+        ? String(firstWinner.drawDate || record.drawAt || '')
+        : String(record.drawAt || '');
+      var linkCell = document.createElement('td');
+      linkCell.className = 'px-4 py-3 text-xs';
+      if (record.tiktokUrl) {
+        var link = document.createElement('a');
+        link.href = String(record.tiktokUrl);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'font-semibold text-emerald-700 dark:text-emerald-300 underline';
+        link.textContent = manualWinnerText(boot.lang || 'en', 'watch');
+        linkCell.appendChild(link);
+      } else {
+        linkCell.textContent = '—';
+      }
+      var actionCell = document.createElement('td');
+      actionCell.className = 'px-4 py-3 text-right';
+      if (String(record.status || '').toUpperCase() !== 'VOID') {
+        var correctButton = document.createElement('button');
+        correctButton.type = 'button';
+        correctButton.className = 'rounded-md border border-slate-300 dark:border-zinc-700 px-2.5 py-1.5 text-xs font-semibold';
+        correctButton.setAttribute('data-manual-correct', String(record.id || record.drawId || ''));
+        correctButton.textContent = manualWinnerText(boot.lang || 'en', 'correctWinner');
+        actionCell.appendChild(correctButton);
+      }
+      row.appendChild(lotteryCell);
+      row.appendChild(ticketCell);
+      row.appendChild(timeCell);
+      row.appendChild(linkCell);
+      row.appendChild(actionCell);
+      body.appendChild(row);
+    });
+  }
+
+  function renderOperatorManualWinnerData(data, lotteries) {
+    manualWinnerData = data || { winners: [] };
+    var select = manualWinnerLottery;
+    var eligible = Array.isArray(lotteries) ? lotteries : [];
+    if (boot.automatedDrawEnabled) renderOperatorDrawLotteries(eligible);
+    if (select) {
+      var selectedId = select.value;
+      select.textContent = '';
+      var placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.disabled = true;
+      placeholder.textContent = manualWinnerText(boot.lang || 'en', 'chooseLottery');
+      select.appendChild(placeholder);
+      eligible.forEach(function (lottery) {
+        var option = document.createElement('option');
+        option.value = String(lottery.id || '');
+        option.textContent = String(lottery.name || '') + ' (' +
+          Number(lottery.soldCount || 0).toLocaleString('en-US') + ' / ' +
+          Number(lottery.totalTickets || 0).toLocaleString('en-US') + ')';
+        option.setAttribute('data-sold-count', String(lottery.soldCount || 0));
+        option.setAttribute('data-total-tickets', String(lottery.totalTickets || 0));
+        select.appendChild(option);
+      });
+      if (eligible.some(function (item) { return String(item.id || '') === selectedId; })) {
+        select.value = selectedId;
+      } else if (eligible.length) {
+        select.selectedIndex = 1;
+      } else {
+        select.selectedIndex = 0;
+      }
+      select.disabled = eligible.length === 0;
+      if (!document.getElementById('manual-winner-correction-id').value) {
+        var selectedLottery = eligible.find(function (item) { return String(item.id || '') === select.value; });
+        var prize = document.getElementById('manual-winner-prize');
+        if (prize && selectedLottery && !prize.value) prize.value = selectedLottery.prizeName || selectedLottery.name || '';
+      }
+      updateManualWinnerProgress();
+    }
+    renderManualWinnerHistory(manualWinnerData.winners || []);
+  }
+
+  function updateManualWinnerProgress() {
+    var select = manualWinnerLottery;
+    var label = document.getElementById('manual-winner-progress');
+    if (!select || !label) return;
+    var option = select.options[select.selectedIndex];
+    if (!option || !option.value) {
+      label.textContent = '';
+      return;
+    }
+    label.textContent = Number(option.getAttribute('data-sold-count') || 0).toLocaleString('en-US') +
+      ' / ' + Number(option.getAttribute('data-total-tickets') || 0).toLocaleString('en-US');
+  }
+
+  function manualWinnerPayload() {
+    var lotteryId = manualWinnerLottery ? manualWinnerLottery.value : '';
+    var drawValue = manualWinnerDate ? manualWinnerDate.value : '';
+    var drawAt = drawValue ? new Date(drawValue) : null;
+    if (!lotteryId) throw new Error(manualWinnerText(boot.lang || 'en', 'chooseLotteryError'));
+    if (!manualWinnerTicket || !/^\d{1,6}$/.test(manualWinnerTicket.value.trim())) {
+      throw new Error(manualWinnerText(boot.lang || 'en', 'enterTicketError'));
+    }
+    if (!drawAt || Number.isNaN(drawAt.getTime())) {
+      throw new Error(manualWinnerText(boot.lang || 'en', 'timezoneError'));
+    }
+    if (drawAt.getTime() > Date.now()) {
+      throw new Error(manualWinnerText(boot.lang || 'en', 'futureDateError'));
+    }
+    var extraWinners = [];
+    [
+      ['manual-winner-second-ticket', 'manual-winner-second-prize'],
+      ['manual-winner-third-ticket', 'manual-winner-third-prize'],
+    ].forEach(function (ids) {
+      var number = document.getElementById(ids[0]).value.trim();
+      var prizeName = document.getElementById(ids[1]).value.trim();
+      if (number || prizeName) {
+        if (!number || prizeName.length < 2) {
+          throw new Error(manualWinnerText(boot.lang || 'en', 'extraTicketError'));
+        }
+        extraWinners.push({ ticketNumber: number.padStart(4, '0'), prizeName: prizeName });
+      }
+    });
+    var correctionId = document.getElementById('manual-winner-correction-id').value;
+    var reason = document.getElementById('manual-winner-reason').value.trim();
+    if (correctionId && reason.length < 5) {
+      throw new Error(manualWinnerText(boot.lang || 'en', 'correctionReasonError'));
+    }
+    return {
+      lotteryId: lotteryId,
+      ticketNumber: manualWinnerTicket.value.trim().padStart(4, '0'),
+      drawAt: drawAt.toISOString(),
+      tiktokUrl: document.getElementById('manual-winner-tiktok').value.trim(),
+      prizeName: document.getElementById('manual-winner-prize').value.trim(),
+      note: document.getElementById('manual-winner-note').value.trim(),
+      extraWinners: extraWinners,
+      reason: reason
+    };
+  }
+
+  async function previewManualWinnerTicket() {
+    clearManualWinnerError();
+    clearManualWinnerPreview();
+    if (!manualWinnerLottery || !manualWinnerLottery.value) {
+      showManualWinnerError(manualWinnerText(boot.lang || 'en', 'chooseLotteryError'));
+      return false;
+    }
+    if (!manualWinnerTicket || !/^\d{1,6}$/.test(manualWinnerTicket.value.trim())) {
+      showManualWinnerError(manualWinnerText(boot.lang || 'en', 'enterTicketError'));
+      return false;
+    }
+    var number = manualWinnerTicket.value.trim().padStart(4, '0');
+    manualWinnerTicket.value = number;
+    var button = document.getElementById('manual-winner-preview-button');
+    if (button) {
+      button.disabled = true;
+      button.textContent = manualWinnerText(boot.lang || 'en', 'checkingTicket');
+    }
+    try {
+      var correctionId = document.getElementById('manual-winner-correction-id').value;
+      var query = '?ticketNumber=' + encodeURIComponent(number);
+      if (correctionId) query += '&correctionDrawId=' + encodeURIComponent(correctionId);
+      var data = await apiRequest(
+        '/api/operator/lotteries/' + encodeURIComponent(manualWinnerLottery.value) +
+          '/manual-winner-preview' + query,
+        'GET'
+      );
+      manualWinnerPreview = data.ticket;
+      manualWinnerPreviewKey = manualWinnerLottery.value + '|' + number;
+      document.getElementById('manual-winner-preview-name').textContent = data.ticket.participantName || '';
+      document.getElementById('manual-winner-preview-phone').textContent = data.ticket.maskedPhone || '—';
+      document.getElementById('manual-winner-preview-region').textContent = data.ticket.region || '—';
+      document.getElementById('manual-winner-preview-order').textContent = data.ticket.orderReference || '—';
+      document.getElementById('manual-winner-preview-card').classList.remove('hidden');
+      var cancelCorrection = document.getElementById('manual-winner-cancel-correction');
+      if (cancelCorrection) cancelCorrection.classList.toggle('hidden', !correctionId);
+      return true;
+    } catch (error) {
+      showManualWinnerError(manualWinnerApiError(error && error.message));
+      return false;
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.textContent = manualWinnerText(boot.lang || 'en', 'previewTicket');
+      }
+    }
+  }
+
+  function localValueFromIso(value) {
+    var date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : localDateTimeValue(date);
+  }
+
+  async function beginManualWinnerCorrection(drawId) {
+    var records = manualWinnerData && Array.isArray(manualWinnerData.winners)
+      ? manualWinnerData.winners
+      : [];
+    var record = records.find(function (item) {
+      return String(item.id || item.drawId || '') === drawId;
+    });
+    if (!record || !manualWinnerLottery) return;
+    clearManualWinnerError();
+    clearManualWinnerPreview();
+    var option = Array.prototype.find.call(manualWinnerLottery.options, function (item) {
+      return item.value === String(record.lotteryId || '');
+    });
+    if (!option) {
+      option = document.createElement('option');
+      option.value = String(record.lotteryId || '');
+      option.textContent = String(record.vehicle || record.lotteryName || '');
+      option.setAttribute('data-correction-only', 'true');
+      manualWinnerLottery.appendChild(option);
+    }
+    manualWinnerLottery.disabled = false;
+    manualWinnerLottery.value = option.value;
+    document.getElementById('manual-winner-correction-id').value = drawId;
+    document.getElementById('manual-winner-reason-wrap').classList.remove('hidden');
+    document.getElementById('manual-winner-reason').value = '';
+    var winners = Array.isArray(record.winners) ? record.winners : [];
+    var first = winners[0] || {};
+    manualWinnerTicket.value = String(first.ticketNumber || '').replace(/^#/, '');
+    document.getElementById('manual-winner-prize').value = first.prizeName || first.carWon || record.vehicle || '';
+    document.getElementById('manual-winner-tiktok').value = record.tiktokUrl || first.tiktokUrl || '';
+    document.getElementById('manual-winner-note').value = record.note || '';
+    document.getElementById('manual-winner-datetime').value = localValueFromIso(record.drawAt);
+    document.getElementById('manual-winner-second-ticket').value = winners[1] ? winners[1].ticketNumber : '';
+    document.getElementById('manual-winner-second-prize').value = winners[1] ? (winners[1].prizeName || winners[1].carWon || '') : '';
+    document.getElementById('manual-winner-third-ticket').value = winners[2] ? winners[2].ticketNumber : '';
+    document.getElementById('manual-winner-third-prize').value = winners[2] ? (winners[2].prizeName || winners[2].carWon || '') : '';
+    var confirmButton = document.getElementById('manual-winner-confirm-button');
+    if (confirmButton) {
+      confirmButton.setAttribute('data-manual-winner-i18n', 'confirmCorrection');
+      confirmButton.textContent = manualWinnerText(boot.lang || 'en', 'confirmCorrection');
+    }
+    updateManualWinnerProgress();
+    await previewManualWinnerTicket();
+    manualWinnerForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetManualWinnerForm() {
+    if (!manualWinnerForm) return;
+    manualWinnerForm.reset();
+    document.getElementById('manual-winner-correction-id').value = '';
+    document.getElementById('manual-winner-reason-wrap').classList.add('hidden');
+    document.querySelectorAll('#manual-winner-lottery option[data-correction-only]').forEach(function (option) {
+      option.remove();
+    });
+    if (manualWinnerDate) {
+      var now = new Date();
+      now.setSeconds(0, 0);
+      manualWinnerDate.value = localDateTimeValue(now);
+      manualWinnerDate.max = localDateTimeValue(now);
+    }
+    var confirmButton = document.getElementById('manual-winner-confirm-button');
+    if (confirmButton) {
+      confirmButton.setAttribute('data-manual-winner-i18n', 'confirmPublish');
+      confirmButton.textContent = manualWinnerText(boot.lang || 'en', 'confirmPublish');
+    }
+    clearManualWinnerPreview();
+    clearManualWinnerError();
+    updateManualWinnerProgress();
+  }
+
+  function installManualWinnerHandlers() {
+    if (!manualWinnerForm) return;
+    if (manualWinnerDate) {
+      var now = new Date();
+      now.setSeconds(0, 0);
+      manualWinnerDate.value = localDateTimeValue(now);
+      manualWinnerDate.max = localDateTimeValue(now);
+    }
+    if (manualWinnerLottery) {
+      manualWinnerLottery.addEventListener('change', function () {
+        clearManualWinnerPreview();
+        updateManualWinnerProgress();
+        var current = (manualWinnerData && manualWinnerData.lotteries || []).find(function (item) {
+          return String(item.id || '') === manualWinnerLottery.value;
+        });
+        var prize = document.getElementById('manual-winner-prize');
+        if (prize && current && !document.getElementById('manual-winner-correction-id').value) {
+          prize.value = current.prizeName || current.name || '';
+        }
+      });
+    }
+    if (manualWinnerTicket) {
+      manualWinnerTicket.addEventListener('input', clearManualWinnerPreview);
+    }
+    document.getElementById('manual-winner-preview-button').addEventListener('click', previewManualWinnerTicket);
+    document.getElementById('manual-winner-confirm-button').addEventListener('click', function () {
+      clearManualWinnerError();
+      if (!manualWinnerPreview || manualWinnerPreviewKey !== manualWinnerLottery.value + '|' + manualWinnerTicket.value.trim()) {
+        showManualWinnerError(manualWinnerText(boot.lang || 'en', 'previewRequired'));
+        return;
+      }
+      var finalConfirm = document.getElementById('manual-winner-final-confirm');
+      if (finalConfirm) finalConfirm.classList.remove('hidden');
+    });
+    document.getElementById('manual-winner-cancel-publish').addEventListener('click', function () {
+      document.getElementById('manual-winner-final-confirm').classList.add('hidden');
+    });
+    document.getElementById('manual-winner-cancel-correction').addEventListener('click', resetManualWinnerForm);
+    document.getElementById('manual-winner-publish-button').addEventListener('click', async function (event) {
+      clearManualWinnerError();
+      var button = event.currentTarget;
+      var correctionId = document.getElementById('manual-winner-correction-id').value;
+      var body;
+      try {
+        if (!manualWinnerPreview || manualWinnerPreviewKey !== manualWinnerLottery.value + '|' + manualWinnerTicket.value.trim()) {
+          throw new Error(manualWinnerText(boot.lang || 'en', 'previewRequired'));
+        }
+        body = manualWinnerPayload();
+      } catch (error) {
+        showManualWinnerError(error && error.message ? error.message : manualWinnerText(boot.lang || 'en', 'requestFailed'));
+        return;
+      }
+      button.disabled = true;
+      button.textContent = manualWinnerText(boot.lang || 'en', correctionId ? 'savingCorrection' : 'savingWinner');
+      try {
+        var endpoint = correctionId
+          ? '/api/operator/manual-winners/' + encodeURIComponent(correctionId)
+          : '/api/operator/manual-winners';
+        await apiRequest(endpoint, correctionId ? 'PATCH' : 'POST', body);
+        showBanner(manualWinnerText(boot.lang || 'en', correctionId ? 'successCorrection' : 'successWinner'));
+        resetManualWinnerForm();
+        await loadOperatorPortalSection('draw');
+        await loadOperatorPortalSection('results');
+      } catch (error) {
+        showManualWinnerError(manualWinnerApiError(error && error.message));
+      } finally {
+        button.disabled = false;
+        button.textContent = manualWinnerText(boot.lang || 'en', 'publishNow');
+      }
+    });
+    var historyBody = document.getElementById('manual-winner-history-body');
+    if (historyBody) {
+      historyBody.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-manual-correct]');
+        if (button) beginManualWinnerCorrection(button.getAttribute('data-manual-correct'));
+      });
+    }
+  }
+
+  installManualWinnerHandlers();
+
+  function installAdminManualWinnerHandlers() {
+    if (!boot.isAdmin) return;
+    document.querySelectorAll('[data-admin-manual-winner-action]').forEach(function (button) {
+      button.addEventListener('click', async function () {
+        var lang = boot.lang || 'en';
+        var drawId = button.getAttribute('data-draw-id') || '';
+        var action = button.getAttribute('data-admin-manual-winner-action');
+        if (!drawId) return;
+        try {
+          if (action === 'void') {
+            var voidReason = window.prompt(manualWinnerText(lang, 'adminReasonPrompt'), '');
+            if (voidReason == null) return;
+            if (voidReason.trim().length < 5) {
+              window.alert(manualWinnerText(lang, 'correctionReasonError'));
+              return;
+            }
+            if (!window.confirm(manualWinnerText(lang, 'adminConfirmVoid'))) return;
+            await apiRequest(
+              '/api/admin/manual-winners/' + encodeURIComponent(drawId) + '/void',
+              'POST',
+              { reason: voidReason.trim() }
+            );
+            reloadWithFlash(manualWinnerText(lang, 'voided'));
+            return;
+          }
+          if (action !== 'correct') return;
+          var reason = window.prompt(manualWinnerText(lang, 'adminReasonPrompt'), '');
+          if (reason == null) return;
+          if (reason.trim().length < 5) {
+            window.alert(manualWinnerText(lang, 'correctionReasonError'));
+            return;
+          }
+          var ticketNumber = window.prompt(
+            manualWinnerText(lang, 'adminTicketPrompt'),
+            button.getAttribute('data-ticket-number') || ''
+          );
+          if (ticketNumber == null) return;
+          var tiktokUrl = window.prompt(
+            manualWinnerText(lang, 'adminTiktokPrompt'),
+            button.getAttribute('data-tiktok-url') || ''
+          );
+          if (tiktokUrl == null) return;
+          var prizeName = window.prompt(
+            manualWinnerText(lang, 'adminPrizePrompt'),
+            button.getAttribute('data-prize-name') || ''
+          );
+          if (prizeName == null) return;
+          if (!window.confirm(manualWinnerText(lang, 'adminConfirmCorrection'))) return;
+          var extraWinners = [];
+          try {
+            extraWinners = JSON.parse(button.getAttribute('data-extra-winners') || '[]');
+          } catch (parseError) {
+            console.error('Manual winner extras could not be read', parseError);
+          }
+          await apiRequest(
+            '/api/admin/manual-winners/' + encodeURIComponent(drawId),
+            'PATCH',
+            {
+              lotteryId: button.getAttribute('data-lottery-id') || '',
+              ticketNumber: ticketNumber.trim(),
+              drawAt: button.getAttribute('data-draw-at') || new Date().toISOString(),
+              tiktokUrl: tiktokUrl.trim(),
+              prizeName: prizeName.trim(),
+              note: button.getAttribute('data-note') || '',
+              extraWinners: Array.isArray(extraWinners) ? extraWinners : [],
+              reason: reason.trim()
+            }
+          );
+          reloadWithFlash(manualWinnerText(lang, 'successCorrection'));
+        } catch (error) {
+          window.alert(manualWinnerApiError(error && error.message) || manualWinnerText(lang, 'adminActionFailed'));
+        }
+      });
+    });
+  }
+
+  installAdminManualWinnerHandlers();
 
   async function loadOperatorPortalSection(sectionName) {
     if (!isOperatorPortal || !operatorSectionConfigs) return false;

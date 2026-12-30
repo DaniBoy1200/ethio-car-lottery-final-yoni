@@ -32,6 +32,19 @@ from starlette.datastructures import UploadFile
 
 load_dotenv()
 
+AUTOMATED_DRAW_ENABLED = os.getenv("AUTOMATED_DRAW_ENABLED", "false").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+    "on",
+}
+
+
+def _require_automated_draw_enabled() -> None:
+    if not AUTOMATED_DRAW_ENABLED:
+        raise HTTPException(status_code=403, detail="Automatic draw is disabled.")
+
+
 from app.lottery_engine import (
     draw_digit_by_digit_winners,
     get_eligible_registered_tickets,
@@ -1189,6 +1202,7 @@ def _template_globals(lang: Language) -> dict[str, Any]:
             "sold": "Sold",
             "archive": "Archive",
             "delete": "Delete",
+            "statusCompleted": "Completed",
             "membersTicketHistoryTitle": "Members & Ticket History",
             "membersTicketHistorySubtitle": "View confirmed ticket holders for your assigned current and previous rounds.",
             "showTestMembers": "Show test members",
@@ -1229,6 +1243,7 @@ def _template_globals(lang: Language) -> dict[str, Any]:
             "sold": "የተሸጡ",
             "archive": "በማህደር አስቀምጥ",
             "delete": "ሰርዝ",
+            "statusCompleted": "ተጠናቋል",
             "membersTicketHistoryTitle": "አባላት እና የትኬት ታሪክ",
             "membersTicketHistorySubtitle": "ለተመደቡ የአሁን እና ያለፉ ዙሮች የተረጋገጡ ትኬት ያዥዎችን ይመልከቱ።",
             "showTestMembers": "የሙከራ አባላትን አሳይ",
@@ -1269,6 +1284,7 @@ def _template_globals(lang: Language) -> dict[str, Any]:
             "sold": "Kan Gurgurame",
             "archive": "Kuusaa",
             "delete": "Haquu",
+            "statusCompleted": "Xumurameera",
             "membersTicketHistoryTitle": "Miseensotaa & Seenaa Tikeetii",
             "membersTicketHistorySubtitle": "Naannawa turtii fi darbe irratti ramadamaniif qabattoota tikeetii mirkanaa'an ilaali.",
             "showTestMembers": "Miseensota qorannoo agarsiisi",
@@ -1316,6 +1332,7 @@ def _template_globals(lang: Language) -> dict[str, Any]:
         }
     return {
         "lang": lang,
+        "automated_draw_enabled": AUTOMATED_DRAW_ENABLED,
         "lang_options": LANG_OPTIONS,
         "t": TRANSLATIONS[lang],
         "TOTAL_TICKETS": TOTAL_TICKETS,
@@ -2216,6 +2233,12 @@ def _resolve_customer_session_payload(request: Request, db: dict[str, Any]) -> d
 
 
 def _build_live_draw_showcase(db: dict[str, Any]) -> dict[str, Any]:
+    if not AUTOMATED_DRAW_ENABLED:
+        return {
+            "officialDrawAvailable": False,
+            "status": "AUTOMATIC_DRAW_DISABLED",
+            "latestDraw": None,
+        }
     latest = db.get("latest_draw")
     if isinstance(latest, dict) and latest.get("drawType") in ("ONE_SPIN", "DIGIT_BY_DIGIT"):
         lottery_id = str(latest.get("lotteryId") or "")
@@ -2441,7 +2464,7 @@ def _render_customer_page(
         "taken_ticket_numbers_map": _build_taken_ticket_numbers_map(db),
         "pending_ticket_numbers_map": _build_pending_ticket_numbers_map(db),
         "live_draw_showcase": _build_live_draw_showcase(db),
-        "winners": get_real_draw_winners(db),
+        "winners": _public_winner_records(db),
         "audit_logs": db["audit_logs"],
         "prizes": _sanitize_prizes(db.get("prizes", [])),
         "draw_results": db.get("draw_results", []),
@@ -3247,6 +3270,29 @@ class DrawWinnerSmsPayload(DrawBackupPayload):
     ticketId: str
 
 
+class ManualExtraWinnerPayload(BaseModel):
+    ticketNumber: str = Field(..., min_length=1, max_length=6)
+    prizeName: str = Field(..., min_length=1, max_length=160)
+
+
+class ManualWinnerPayload(BaseModel):
+    lotteryId: str = Field(..., min_length=1, max_length=128)
+    ticketNumber: str = Field(..., min_length=1, max_length=6)
+    drawAt: str = Field(..., min_length=1, max_length=64)
+    tiktokUrl: str = Field(..., min_length=1, max_length=500)
+    prizeName: str = Field(..., min_length=1, max_length=160)
+    note: str = Field(default="", max_length=500)
+    extraWinners: list[ManualExtraWinnerPayload] = Field(default_factory=list)
+
+
+class ManualWinnerCorrectionPayload(ManualWinnerPayload):
+    reason: str = Field(..., min_length=5, max_length=500)
+
+
+class ManualWinnerVoidPayload(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=500)
+
+
 class InquiryStatusPayload(BaseModel):
     status: Literal["new", "reviewed", "resolved"]
 
@@ -3372,7 +3418,7 @@ def get_platform_state(request: Request, response: Response):
         ],
         "orders": customer_session.get("orders", []),
         "smsReceipts": sms_receipts,
-        "winners": db.get("winners", []),
+        "winners": _public_winner_records(db),
         "auditLogs": db.get("audit_logs", []),
         "prizes": _sanitize_prizes(db.get("prizes", [])),
         "drawResults": db.get("draw_results", []),
@@ -4179,12 +4225,14 @@ def get_lottery_availability(lottery_id: str, response: Response):
 
 @app.get("/api/live-draw/showcase")
 def get_live_draw_showcase():
+    _require_automated_draw_enabled()
     db = store.get_all()
     return _build_live_draw_showcase(db)
 
 
 @app.post("/api/draws/verify")
 def verify_draw_combination(payload: DrawVerifyPayload):
+    _require_automated_draw_enabled()
     db = store.get_all()
     try:
         return verify_combination_against_pool(db, payload.lotteryId, payload.combination)
@@ -4194,6 +4242,7 @@ def verify_draw_combination(payload: DrawVerifyPayload):
 
 @app.post("/api/draws/lock")
 def lock_draw_pool(request: Request, payload: DrawPoolLockPayload):
+    _require_automated_draw_enabled()
     with ORDER_TX_LOCK:
         db = store.get_all()
         expired_cleaned = cleanup_expired_pending_orders(db)
@@ -4209,6 +4258,8 @@ def lock_draw_pool(request: Request, payload: DrawPoolLockPayload):
             raise HTTPException(status_code=403, detail="Forbidden.")
         if lottery.get("status") == "drawn":
             raise HTTPException(status_code=409, detail="Draw already completed for this lottery.")
+        if _manual_draw_for_lottery(db, str(lottery.get("id") or "")):
+            raise HTTPException(status_code=409, detail="This lottery already has a manual winner.")
 
         pending_count = sum(
             1 for order in db.get("orders", [])
@@ -5684,8 +5735,12 @@ def update_lottery(lottery_id: str, request: Request, payload: LotteryUpdatePayl
     lottery["twitchChannel"] = twitch_channel
     lottery["twitchLiveActive"] = bool(payload.twitchLiveActive)
     lottery["totalTickets"] = payload.totalTickets
-    lottery["status"] = payload.status
-    lottery["published"] = payload.status == "active"
+    if _manual_draw_for_lottery(db, lottery_id):
+        lottery["status"] = "completed"
+        lottery["published"] = False
+    else:
+        lottery["status"] = payload.status
+        lottery["published"] = payload.status == "active"
     if updated_image is not None:
         lottery["image"] = updated_image
 
@@ -5736,8 +5791,14 @@ def toggle_lottery_status(lottery_id: str, request: Request):
     staff = _require_operator(staff)
     lottery = _require_operator_lottery(db, staff, lottery_id)
 
-    if lottery.get("status") == "drawn":
-        raise HTTPException(status_code=400, detail="Drawn lotteries cannot be toggled.")
+    if (
+        str(lottery.get("status") or "").lower() in ("drawn", "completed")
+        or _manual_draw_for_lottery(db, lottery_id)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Completed lotteries cannot be toggled.",
+        )
 
     lottery["status"] = "active" if lottery.get("status") == "paused" else "paused"
     lottery["published"] = lottery["status"] == "active"
@@ -5899,6 +5960,765 @@ def list_operator_results(request: Request):
     }
 
 
+def _manual_draw_id(record: dict[str, Any]) -> str:
+    return str(record.get("id") or record.get("drawId") or "").strip()
+
+
+def _manual_draw_for_lottery(
+    db: dict[str, Any],
+    lottery_id: str,
+) -> dict[str, Any] | None:
+    return next(
+        (
+            record
+            for record in db.get("manual_draws", [])
+            if isinstance(record, dict)
+            and str(record.get("lotteryId") or "") == lottery_id
+        ),
+        None,
+    )
+
+
+def _manual_draw_has_winner(
+    db: dict[str, Any],
+    lottery_id: str,
+    exclude_draw_id: str = "",
+) -> bool:
+    if any(
+        str(record.get("lotteryId") or "") == lottery_id
+        and _manual_draw_id(record) != exclude_draw_id
+        for record in db.get("manual_draws", [])
+        if isinstance(record, dict)
+    ):
+        return True
+    for collection in ("winners", "prizes", "draw_results"):
+        for record in db.get(collection, []):
+            if not isinstance(record, dict) or str(record.get("lotteryId") or "") != lottery_id:
+                continue
+            draw_id = str(record.get("auditRef") or record.get("drawId") or "").strip()
+            if draw_id != exclude_draw_id and (
+                collection != "draw_results"
+                or str(record.get("outcomeStatus") or "").upper() == "REGISTERED_MATCH"
+            ):
+                return True
+    return False
+
+
+def _operator_display_name(db: dict[str, Any], email: str) -> str:
+    normalized_email = normalize_operator_email(email)
+    operator = next(
+        (
+            item
+            for item in db.get("operators", [])
+            if normalize_operator_email(item.get("email")) == normalized_email
+        ),
+        {},
+    )
+    return str(operator.get("name") or normalized_email)
+
+
+def _resolve_manual_winner_ticket(
+    db: dict[str, Any],
+    lottery: dict[str, Any],
+    raw_number: str,
+) -> dict[str, Any]:
+    ticket_number = parse_ticket_number_001_to_2000(raw_number)
+    if not ticket_number:
+        raise HTTPException(
+            status_code=422,
+            detail="Enter a valid ticket number from 0001 to 2000.",
+        )
+    if int(ticket_number) > int(lottery.get("totalTickets") or TICKET_GRID_MAX):
+        raise HTTPException(
+            status_code=422,
+            detail="That ticket number is outside this lottery's ticket range.",
+        )
+    canonical_number = format_ticket_number3(int(ticket_number))
+    ticket = next(
+        (
+            item
+            for item in get_lottery_registered_tickets(db, str(lottery.get("id") or ""))
+            if str(item.get("ticketNumber") or "") == canonical_number
+        ),
+        None,
+    )
+    if not ticket:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Ticket #{canonical_number} is not sold and paid in this lottery.",
+        )
+    return ticket
+
+
+def _parse_manual_draw_time(raw_value: str) -> datetime:
+    try:
+        draw_at = datetime.fromisoformat(str(raw_value).strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Enter a valid draw date and time.") from exc
+    if draw_at.tzinfo is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Draw date and time must include a timezone.",
+        )
+    draw_at = draw_at.astimezone(timezone.utc)
+    if draw_at > datetime.now(timezone.utc):
+        raise HTTPException(
+            status_code=422,
+            detail="Draw date and time cannot be in the future.",
+        )
+    return draw_at
+
+
+def _validate_manual_tiktok_url(raw_value: str) -> str:
+    clean_url = str(raw_value or "").strip()
+    parsed = urllib.parse.urlparse(clean_url)
+    host = (parsed.hostname or "").lower()
+    if (
+        parsed.scheme != "https"
+        or not host
+        or not (host == "tiktok.com" or host.endswith(".tiktok.com"))
+        or parsed.username
+        or parsed.password
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Enter a valid HTTPS TikTok link.",
+        )
+    return clean_url
+
+
+def _public_winner_name(full_name: str) -> tuple[str, str]:
+    parts = [part for part in str(full_name or "").strip().split() if part]
+    if not parts:
+        return "Verified Buyer", "VB"
+    public_name = parts[0] + (f" {parts[-1][0].upper()}." if len(parts) > 1 else "")
+    initials = (parts[0][0] + (parts[-1][0] if len(parts) > 1 else "")).upper()
+    return public_name, initials
+
+
+def _manual_winner_inputs(
+    db: dict[str, Any],
+    lottery: dict[str, Any],
+    payload: ManualWinnerPayload,
+    *,
+    exclude_draw_id: str = "",
+) -> tuple[datetime, str, list[tuple[dict[str, Any], str, int]]]:
+    draw_at = _parse_manual_draw_time(payload.drawAt)
+    tiktok_url = _validate_manual_tiktok_url(payload.tiktokUrl)
+    prize_name = payload.prizeName.strip()
+    if len(prize_name) < 2:
+        raise HTTPException(status_code=422, detail="Enter a prize or car name.")
+    if len(payload.extraWinners) > 2:
+        raise HTTPException(status_code=422, detail="Only second and third prize winners are allowed.")
+
+    raw_winners = [(payload.ticketNumber, prize_name, 1)]
+    for index, extra in enumerate(payload.extraWinners, start=2):
+        if not extra.ticketNumber.strip() or len(extra.prizeName.strip()) < 2:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Enter both a ticket number and prize name for prize {index}.",
+            )
+        raw_winners.append((extra.ticketNumber, extra.prizeName.strip(), index))
+
+    resolved: list[tuple[dict[str, Any], str, int]] = []
+    seen_ticket_ids: set[str] = set()
+    for raw_number, name, tier in raw_winners:
+        ticket = _resolve_manual_winner_ticket(db, lottery, raw_number)
+        ticket_id = str(ticket.get("ticketId") or "")
+        if not ticket_id or ticket_id in seen_ticket_ids:
+            raise HTTPException(status_code=409, detail="A ticket cannot be used more than once.")
+        seen_ticket_ids.add(ticket_id)
+        resolved.append((ticket, name, tier))
+
+    for collection in ("winners", "prizes", "draw_results"):
+        for existing in db.get(collection, []):
+            if not isinstance(existing, dict):
+                continue
+            existing_draw_id = str(
+                existing.get("auditRef") or existing.get("drawId") or ""
+            ).strip()
+            if existing_draw_id == exclude_draw_id:
+                continue
+            existing_ticket_id = str(existing.get("winningTicketId") or "").strip()
+            if existing_ticket_id in seen_ticket_ids:
+                raise HTTPException(
+                    status_code=409,
+                    detail="That ticket has already been used for a winner.",
+                )
+    return draw_at, tiktok_url, resolved
+
+
+def _build_manual_winner_rows(
+    *,
+    lottery: dict[str, Any],
+    draw_id: str,
+    draw_at: datetime,
+    tiktok_url: str,
+    operator_name: str,
+    winners: list[tuple[dict[str, Any], str, int]],
+    note: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    draw_at_eat = draw_at.astimezone(timezone(timedelta(hours=3)))
+    draw_at_local = draw_at_eat.strftime("%Y-%m-%dT%H:%M")
+    draw_display = format_eat_draw_display(draw_at_local)
+    winner_rows: list[dict[str, Any]] = []
+    result_rows: list[dict[str, Any]] = []
+    prize_rows: list[dict[str, Any]] = []
+    for ticket, prize_name, tier in winners:
+        ticket_number = str(ticket.get("ticketNumber") or "")
+        public_name, initials = _public_winner_name(
+            str(ticket.get("participantName") or "")
+        )
+        region = str(ticket.get("location") or ticket.get("country") or "—")
+        common = {
+            "drawId": draw_id,
+            "lotteryId": str(lottery.get("id") or ""),
+            "vehicle": str(lottery.get("name") or ""),
+            "carWon": prize_name,
+            "prizeName": prize_name,
+            "prizeTier": tier,
+            "ticketNumber": ticket_number,
+            "winningTicketId": str(ticket.get("ticketId") or ""),
+            "orderId": str(ticket.get("orderId") or ""),
+            "participantName": public_name,
+            "maskedName": public_name,
+            "initials": initials,
+            "maskedPhone": str(ticket.get("maskedPhone") or ""),
+            "country": str(ticket.get("country") or ""),
+            "location": region,
+            "city": region,
+            "region": region,
+            "drawDate": draw_display,
+            "timestampDisplay": draw_display,
+            "drawAt": draw_at.isoformat(),
+            "prizeValueEtb": int(lottery.get("marketValueEtb") or 0),
+            "tiktokUrl": tiktok_url,
+            "source": "manual",
+            "operatorName": operator_name,
+            "note": note.strip(),
+            "claimStatus": "Assigned",
+            "status": "PUBLISHED",
+            "outcomeStatus": "REGISTERED_MATCH",
+            "combination": ticket_number,
+            "displayCombination": f"#{ticket_number}",
+        }
+        winner_rows.append({"auditRef": draw_id, **common})
+        result_rows.append(
+            {
+                **common,
+                "roundNumber": tier,
+                "prizeTierAm": "",
+                "attemptNumber": 0,
+            }
+        )
+        prize_rows.append(
+            {
+                **common,
+                "prizeId": f"{draw_id}-{tier}",
+                "winningCombination": ticket_number,
+                "awardedAt": draw_display,
+            }
+        )
+    if winner_rows:
+        winner_rows[0]["extraWinners"] = [
+            {"ticketNumber": row["ticketNumber"], "prizeName": row["prizeName"]}
+            for row in winner_rows[1:]
+        ]
+    return winner_rows, result_rows, prize_rows
+
+
+def _replace_manual_draw_records(
+    db: dict[str, Any],
+    record: dict[str, Any],
+    winner_rows: list[dict[str, Any]],
+    result_rows: list[dict[str, Any]],
+    prize_rows: list[dict[str, Any]],
+) -> None:
+    draw_id = _manual_draw_id(record)
+    db["winners"] = [
+        item
+        for item in db.get("winners", [])
+        if str(item.get("auditRef") or item.get("drawId") or "") != draw_id
+    ]
+    db["draw_results"] = [
+        item
+        for item in db.get("draw_results", [])
+        if str(item.get("drawId") or "") != draw_id
+    ]
+    db["prizes"] = [
+        item
+        for item in db.get("prizes", [])
+        if str(item.get("drawId") or "") != draw_id
+    ]
+    db.setdefault("winners", []).extend(winner_rows)
+    db.setdefault("draw_results", []).extend(result_rows)
+    db.setdefault("prizes", []).extend(prize_rows)
+    record["winners"] = winner_rows
+
+
+def _manual_winner_notification(
+    db: dict[str, Any],
+    *,
+    title: str,
+    message: str,
+    created_by: str,
+    lottery_id: str,
+    draw_id: str,
+) -> None:
+    notifications = db.setdefault("admin_notifications", [])
+    notifications.insert(
+        0,
+        {
+            "id": f"MANUAL-{secrets.token_hex(8).upper()}",
+            "type": "MANUAL_WINNER_UPDATE",
+            "title": title,
+            "message": message,
+            "status": "SENT",
+            "createdAt": datetime.now(timezone.utc).isoformat(),
+            "createdBy": created_by,
+            "lotteryId": lottery_id,
+            "drawId": draw_id,
+        },
+    )
+
+
+def _public_winner_records(db: dict[str, Any]) -> list[dict[str, Any]]:
+    voided_draw_ids = {
+        _manual_draw_id(record)
+        for record in db.get("manual_draws", [])
+        if isinstance(record, dict) and str(record.get("status") or "").upper() == "VOID"
+    }
+    return [
+        winner
+        for winner in get_real_draw_winners(db)
+        if str(winner.get("auditRef") or winner.get("drawId") or "") not in voided_draw_ids
+    ]
+
+
+@app.get("/api/operator/manual-winner-data")
+def get_operator_manual_winner_data(request: Request):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    owned_ids = _operator_lottery_ids(db, staff)
+    eligible_lotteries = []
+    for lottery in db.get("lotteries", []):
+        lottery_id = str(lottery.get("id") or "")
+        if (
+            lottery_id not in owned_ids
+            or str(lottery.get("status") or "").lower() not in ("active", "paused")
+            or _manual_draw_has_winner(db, lottery_id)
+        ):
+            continue
+        sold_count = len(get_lottery_registered_tickets(db, lottery_id))
+        eligible_lotteries.append(
+            {
+                "id": lottery_id,
+                "name": str(lottery.get("name") or ""),
+                "status": str(lottery.get("status") or ""),
+                "soldCount": sold_count,
+                "totalTickets": int(lottery.get("totalTickets") or 0),
+                "prizeName": str(lottery.get("name") or ""),
+                "progressPercent": round(
+                    sold_count * 100 / max(1, int(lottery.get("totalTickets") or 1))
+                ),
+            }
+        )
+    manual_draws = [
+        record
+        for record in db.get("manual_draws", [])
+        if isinstance(record, dict) and str(record.get("lotteryId") or "") in owned_ids
+    ]
+    return {"lotteries": eligible_lotteries, "winners": manual_draws}
+
+
+@app.get("/api/operator/lotteries/{lottery_id}/manual-winner-preview")
+def preview_operator_manual_winner(
+    lottery_id: str,
+    request: Request,
+    ticketNumber: str,
+    correctionDrawId: str | None = None,
+):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    if lottery_id not in _operator_lottery_ids(db, staff):
+        raise HTTPException(status_code=403, detail="Forbidden for this lottery.")
+    lottery = next(
+        (item for item in db.get("lotteries", []) if str(item.get("id") or "") == lottery_id),
+        None,
+    )
+    if not lottery:
+        raise HTTPException(status_code=404, detail="Lottery not found.")
+    if correctionDrawId:
+        record = next(
+            (
+                item
+                for item in db.get("manual_draws", [])
+                if isinstance(item, dict) and _manual_draw_id(item) == correctionDrawId
+            ),
+            None,
+        )
+        if (
+            not record
+            or str(record.get("lotteryId") or "") != lottery_id
+            or not _operator_owns_record(
+                db,
+                staff,
+                record.get("operatorEmail"),
+                record.get("operatorUid"),
+            )
+        ):
+            raise HTTPException(status_code=403, detail="Forbidden for this winner.")
+        try:
+            created_at = datetime.fromisoformat(
+                str(record.get("createdAt") or "").replace("Z", "+00:00")
+            ).astimezone(timezone.utc)
+        except ValueError:
+            raise HTTPException(
+                status_code=403,
+                detail="Only admins can correct winners after 24 hours.",
+            )
+        if datetime.now(timezone.utc) - created_at > timedelta(hours=24):
+            raise HTTPException(
+                status_code=403,
+                detail="Only admins can correct winners after 24 hours.",
+            )
+    elif _manual_draw_has_winner(db, lottery_id):
+        raise HTTPException(status_code=409, detail="This lottery already has a winner.")
+    ticket = _resolve_manual_winner_ticket(db, lottery, ticketNumber)
+    return {
+        "lottery": {"id": lottery_id, "name": str(lottery.get("name") or "")},
+        "ticket": {
+            "ticketNumber": ticket["ticketNumber"],
+            "ticketId": ticket["ticketId"],
+            "participantName": ticket["participantName"],
+            "maskedPhone": ticket["maskedPhone"],
+            "region": ticket.get("location") or ticket.get("country") or "—",
+            "orderReference": ticket["orderId"],
+        },
+    }
+
+
+def _record_manual_winner(
+    db: dict[str, Any],
+    lottery: dict[str, Any],
+    staff: dict[str, Any],
+    request: Request,
+    payload: ManualWinnerPayload,
+) -> dict[str, Any]:
+    draw_at, tiktok_url, resolved = _manual_winner_inputs(db, lottery, payload)
+    draw_id = f"MAN-{uuid.uuid4().hex[:12].upper()}"
+    operator_email = normalize_operator_email(staff.get("email"))
+    operator_name = _operator_display_name(db, operator_email)
+    winner_rows, result_rows, prize_rows = _build_manual_winner_rows(
+        lottery=lottery,
+        draw_id=draw_id,
+        draw_at=draw_at,
+        tiktok_url=tiktok_url,
+        operator_name=operator_name,
+        winners=resolved,
+        note=payload.note,
+    )
+    now = datetime.now(timezone.utc).isoformat()
+    record = {
+        "id": draw_id,
+        "drawId": draw_id,
+        "lotteryId": str(lottery.get("id") or ""),
+        "vehicle": str(lottery.get("name") or ""),
+        "operatorEmail": operator_email,
+        "operatorUid": _operator_uid_for_staff(db, staff),
+        "operatorName": operator_name,
+        "source": "manual",
+        "status": "PUBLISHED",
+        "drawAt": draw_at.isoformat(),
+        "tiktokUrl": tiktok_url,
+        "note": payload.note.strip(),
+        "createdAt": now,
+        "winners": winner_rows,
+    }
+    lottery["status"] = "completed"
+    lottery["winnerDrawId"] = draw_id
+    db.setdefault("manual_draws", []).insert(0, record)
+    _replace_manual_draw_records(db, record, winner_rows, result_rows, prize_rows)
+    client_ip = request.client.host if request.client else ""
+    append_operator_audit_log(
+        db,
+        action="MANUAL_WINNER_RECORDED",
+        actor_email=operator_email,
+        actor_role="operator",
+        lottery_id=str(lottery.get("id") or ""),
+        draw_id=draw_id,
+        summary=f"Recorded manual winner for {lottery.get('name')}: ticket #{resolved[0][0]['ticketNumber']}.",
+        details=json.dumps(
+            {"ip": client_ip, "tiktokUrl": tiktok_url, "source": "manual"},
+            ensure_ascii=False,
+        ),
+    )
+    for ticket, prize_name, _tier in resolved:
+        append_customer_message(
+            db,
+            msg_type="MANUAL_WINNER_RECORDED",
+            recipient_phone=str(ticket.get("phoneNumber") or ""),
+            participant_name=str(ticket.get("participantName") or ""),
+            lottery_id=str(lottery.get("id") or ""),
+            car_name=prize_name,
+            order_id=str(ticket.get("orderId") or ""),
+            ticket_numbers=[str(ticket.get("ticketNumber") or "")],
+            title="Congratulations, you are a winner!",
+            body=(
+                f"Congratulations, your ticket #{ticket.get('ticketNumber')} won "
+                f"{prize_name}. Watch the live draw: {tiktok_url}"
+            ),
+        )
+    store.save_all(db)
+    return {"winner": winner_rows[0], "draw": record, "results": result_rows}
+
+
+@app.post("/api/operator/manual-winners")
+def create_operator_manual_winner(
+    request: Request,
+    payload: ManualWinnerPayload,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin.")
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        staff = _require_operator(_current_staff_user(request, db))
+        lottery_id = payload.lotteryId.strip()
+        if lottery_id not in _operator_lottery_ids(db, staff):
+            raise HTTPException(status_code=403, detail="Forbidden for this lottery.")
+        lottery = next(
+            (item for item in db.get("lotteries", []) if str(item.get("id") or "") == lottery_id),
+            None,
+        )
+        if not lottery:
+            raise HTTPException(status_code=404, detail="Lottery not found.")
+        if _manual_draw_has_winner(db, lottery_id):
+            raise HTTPException(status_code=409, detail="This lottery already has a winner.")
+        if str(lottery.get("status") or "").lower() not in ("active", "paused"):
+            raise HTTPException(status_code=409, detail="This lottery cannot accept a winner.")
+        return _record_manual_winner(db, lottery, staff, request, payload)
+
+
+def _apply_manual_winner_correction(
+    db: dict[str, Any],
+    record: dict[str, Any],
+    lottery: dict[str, Any],
+    staff: dict[str, Any],
+    request: Request,
+    payload: ManualWinnerCorrectionPayload,
+) -> dict[str, Any]:
+    draw_id = _manual_draw_id(record)
+    if str(record.get("status") or "").upper() == "VOID":
+        raise HTTPException(status_code=409, detail="A voided winner cannot be corrected.")
+    draw_at, tiktok_url, resolved = _manual_winner_inputs(
+        db,
+        lottery,
+        payload,
+        exclude_draw_id=draw_id,
+    )
+    if _manual_draw_has_winner(db, str(lottery.get("id") or ""), exclude_draw_id=draw_id):
+        raise HTTPException(status_code=409, detail="This lottery already has another winner.")
+    previous_record = json.dumps(record, ensure_ascii=False, sort_keys=True, default=str)
+    operator_name = str(record.get("operatorName") or _operator_display_name(db, record.get("operatorEmail", "")))
+    winner_rows, result_rows, prize_rows = _build_manual_winner_rows(
+        lottery=lottery,
+        draw_id=draw_id,
+        draw_at=draw_at,
+        tiktok_url=tiktok_url,
+        operator_name=operator_name,
+        winners=resolved,
+        note=payload.note,
+    )
+    record.update(
+        {
+            "drawAt": draw_at.isoformat(),
+            "tiktokUrl": tiktok_url,
+            "note": payload.note.strip(),
+            "status": "PUBLISHED",
+            "correctedAt": datetime.now(timezone.utc).isoformat(),
+            "correctionReason": payload.reason.strip(),
+            "winners": winner_rows,
+        }
+    )
+    _replace_manual_draw_records(db, record, winner_rows, result_rows, prize_rows)
+    client_ip = request.client.host if request.client else ""
+    append_operator_audit_log(
+        db,
+        action="MANUAL_WINNER_CORRECTED",
+        actor_email=staff["email"],
+        actor_role="admin" if staff["is_admin"] else "operator",
+        lottery_id=str(lottery.get("id") or ""),
+        draw_id=draw_id,
+        summary=f"Corrected manual winner for {lottery.get('name')}; reason: {payload.reason.strip()}",
+        details=json.dumps(
+            {
+                "ip": client_ip,
+                "previousRecord": json.loads(previous_record),
+                "tiktokUrl": tiktok_url,
+                "reason": payload.reason.strip(),
+            },
+            ensure_ascii=False,
+            default=str,
+        ),
+    )
+    if not staff["is_admin"]:
+        _manual_winner_notification(
+            db,
+            title="Operator corrected a manual winner",
+            message=(
+                f"{staff['email']} corrected winner {draw_id} for {lottery.get('name')}. "
+                f"Reason: {payload.reason.strip()}"
+            ),
+            created_by=staff["email"],
+            lottery_id=str(lottery.get("id") or ""),
+            draw_id=draw_id,
+        )
+    store.save_all(db)
+    return {"winner": winner_rows[0], "draw": record, "results": result_rows}
+
+
+@app.patch("/api/operator/manual-winners/{draw_id}")
+def correct_operator_manual_winner(
+    draw_id: str,
+    request: Request,
+    payload: ManualWinnerCorrectionPayload,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin.")
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        staff = _require_operator(_current_staff_user(request, db))
+        record = next(
+            (
+                item
+                for item in db.get("manual_draws", [])
+                if isinstance(item, dict) and _manual_draw_id(item) == draw_id
+            ),
+            None,
+        )
+        if not record:
+            raise HTTPException(status_code=404, detail="Manual winner not found.")
+        owned_ids = _operator_lottery_ids(db, staff)
+        if (
+            str(record.get("lotteryId") or "") not in owned_ids
+            or not _operator_owns_record(
+                db,
+                staff,
+                record.get("operatorEmail"),
+                record.get("operatorUid"),
+            )
+        ):
+            raise HTTPException(status_code=403, detail="Forbidden for this winner.")
+        try:
+            created_at = datetime.fromisoformat(
+                str(record.get("createdAt") or "").replace("Z", "+00:00")
+            ).astimezone(timezone.utc)
+        except ValueError:
+            raise HTTPException(
+                status_code=403,
+                detail="Only admins can correct winners after 24 hours.",
+            )
+        if datetime.now(timezone.utc) - created_at > timedelta(hours=24):
+            raise HTTPException(
+                status_code=403,
+                detail="Only admins can correct winners after 24 hours.",
+            )
+        lottery = next(
+            (
+                item
+                for item in db.get("lotteries", [])
+                if str(item.get("id") or "") == str(record.get("lotteryId") or "")
+            ),
+            None,
+        )
+        if not lottery:
+            raise HTTPException(status_code=404, detail="Lottery not found.")
+        return _apply_manual_winner_correction(db, record, lottery, staff, request, payload)
+
+
+@app.patch("/api/admin/manual-winners/{draw_id}")
+def correct_admin_manual_winner(
+    draw_id: str,
+    request: Request,
+    payload: ManualWinnerCorrectionPayload,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin.")
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        staff = _require_admin(_current_staff_user(request, db))
+        record = next(
+            (
+                item
+                for item in db.get("manual_draws", [])
+                if isinstance(item, dict) and _manual_draw_id(item) == draw_id
+            ),
+            None,
+        )
+        if not record:
+            raise HTTPException(status_code=404, detail="Manual winner not found.")
+        lottery = next(
+            (
+                item
+                for item in db.get("lotteries", [])
+                if str(item.get("id") or "") == str(record.get("lotteryId") or "")
+            ),
+            None,
+        )
+        if not lottery:
+            raise HTTPException(status_code=404, detail="Lottery not found.")
+        return _apply_manual_winner_correction(db, record, lottery, staff, request, payload)
+
+
+@app.post("/api/admin/manual-winners/{draw_id}/void")
+def void_admin_manual_winner(
+    draw_id: str,
+    request: Request,
+    payload: ManualWinnerVoidPayload,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin.")
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        staff = _require_admin(_current_staff_user(request, db))
+        record = next(
+            (
+                item
+                for item in db.get("manual_draws", [])
+                if isinstance(item, dict) and _manual_draw_id(item) == draw_id
+            ),
+            None,
+        )
+        if not record:
+            raise HTTPException(status_code=404, detail="Manual winner not found.")
+        record["status"] = "VOID"
+        record["voidedAt"] = datetime.now(timezone.utc).isoformat()
+        record["voidReason"] = payload.reason.strip()
+        for collection in ("winners", "prizes", "draw_results"):
+            for item in db.get(collection, []):
+                if str(item.get("auditRef") or item.get("drawId") or "") == draw_id:
+                    item["status"] = "VOID"
+                    item["voidReason"] = payload.reason.strip()
+        append_operator_audit_log(
+            db,
+            action="MANUAL_WINNER_VOIDED",
+            actor_email=staff["email"],
+            actor_role="admin",
+            lottery_id=str(record.get("lotteryId") or ""),
+            draw_id=draw_id,
+            summary=f"Voided manual winner {draw_id}; reason: {payload.reason.strip()}",
+            details=json.dumps(
+                {
+                    "ip": request.client.host if request.client else "",
+                    "reason": payload.reason.strip(),
+                },
+                ensure_ascii=False,
+            ),
+        )
+        store.save_all(db)
+    return {"success": True, "drawId": draw_id, "status": "VOID"}
+
+
 def _set_prize_claim_status(
     db: dict[str, Any],
     staff: dict[str, Any],
@@ -5982,6 +6802,7 @@ def list_draw_results(
 
 @app.post("/api/draws")
 def execute_draw(request: Request, payload: DrawExecutePayload):
+    _require_automated_draw_enabled()
     with ORDER_TX_LOCK:
         db = store.get_all()
         expired_cleaned = cleanup_expired_pending_orders(db)
@@ -6005,6 +6826,10 @@ def execute_draw(request: Request, payload: DrawExecutePayload):
             if expired_cleaned:
                 store.save_all(db)
             raise HTTPException(status_code=409, detail="Draw already completed for this lottery.")
+        if _manual_draw_has_winner(db, str(lottery.get("id") or "")):
+            if expired_cleaned:
+                store.save_all(db)
+            raise HTTPException(status_code=409, detail="This lottery already has a winner.")
 
         draw_lock = db.get("draw_locks", {}).get(lottery["id"])
         if not draw_lock or draw_lock.get("lockId") != payload.lockId or draw_lock.get("status") != "locked":
@@ -6089,6 +6914,7 @@ def execute_draw(request: Request, payload: DrawExecutePayload):
 
 @app.post("/api/draws/backup")
 def draw_backup_winner(request: Request, payload: DrawBackupPayload):
+    _require_automated_draw_enabled()
     with ORDER_TX_LOCK:
         db = store.get_all()
         staff = _current_staff_user(request, db)
@@ -6099,6 +6925,8 @@ def draw_backup_winner(request: Request, payload: DrawBackupPayload):
             raise HTTPException(status_code=404, detail="Lottery not found.")
         if not staff["is_admin"] and lottery["id"] not in _operator_lottery_ids(db, staff):
             raise HTTPException(status_code=403, detail="Forbidden.")
+        if _manual_draw_for_lottery(db, str(lottery.get("id") or "")):
+            raise HTTPException(status_code=409, detail="This lottery has a manually recorded winner.")
         draw_lock = db.get("draw_locks", {}).get(lottery["id"])
         if not draw_lock or draw_lock.get("lockId") != payload.lockId or draw_lock.get("status") != "completed":
             raise HTTPException(status_code=409, detail="Complete the official draw before selecting a backup winner.")
@@ -6148,6 +6976,7 @@ def draw_backup_winner(request: Request, payload: DrawBackupPayload):
 
 @app.post("/api/draws/winner-sms")
 def send_draw_winner_sms(request: Request, payload: DrawWinnerSmsPayload):
+    _require_automated_draw_enabled()
     db = store.get_all()
     staff = _current_staff_user(request, db)
     if not staff:
@@ -6157,6 +6986,8 @@ def send_draw_winner_sms(request: Request, payload: DrawWinnerSmsPayload):
         raise HTTPException(status_code=404, detail="Lottery not found.")
     if not staff["is_admin"] and lottery["id"] not in _operator_lottery_ids(db, staff):
         raise HTTPException(status_code=403, detail="Forbidden.")
+    if _manual_draw_for_lottery(db, str(lottery.get("id") or "")):
+        raise HTTPException(status_code=409, detail="Winner SMS is not available for a manual winner.")
     draw_lock = db.get("draw_locks", {}).get(lottery["id"])
     if not draw_lock or draw_lock.get("lockId") != payload.lockId:
         raise HTTPException(status_code=404, detail="Draw record not found.")

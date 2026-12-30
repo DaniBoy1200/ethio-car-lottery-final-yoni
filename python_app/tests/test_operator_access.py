@@ -297,7 +297,7 @@ class OperatorAccessTests(unittest.TestCase):
             self.db["admin_notifications"][1],
         )
 
-    def test_operator_zero_data_sections_keep_admin_control_skeletons(self):
+    def test_operator_zero_data_sections_keep_manual_winner_skeleton(self):
         self.db.clear()
         self.db.update(default_seed_data())
         self.db["operators"] = [
@@ -320,8 +320,10 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.text
         self.assertIn('data-portal-section="draw"', html)
-        self.assertIn('id="execute-draw-form"', html)
-        self.assertIn('id="draw-lock-pool-btn" disabled', html)
+        self.assertIn('id="manual-winner-form"', html)
+        self.assertIn('id="manual-winner-history-body"', html)
+        self.assertNotIn('id="execute-draw-form"', html)
+        self.assertNotIn('id="draw-lock-pool-btn"', html)
         for status_tab in ("all", "pending", "confirmed", "declined", "cancelled"):
             self.assertIn(f'data-portal-order-tab="{status_tab}"', html)
         self.assertIn('placeholder="Search order ID, ref, agent, phone..."', html)
@@ -340,7 +342,7 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertIn('data-export-financial-summary disabled', html)
         self.assertIn('data-portal-section="prizes"', html)
         self.assertIn('data-portal-section="results"', html)
-        self.assertIn('data-portal-result-filter="all"', html)
+        self.assertNotIn('data-portal-result-filter="all"', html)
 
     def test_company_portal_shows_all_lotteries_and_allows_management(self):
         self.db.clear()

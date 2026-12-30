@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 
+import main
 from main import _build_live_draw_showcase
 from app.lottery_engine import (
     draw_digit_by_digit_winners,
@@ -185,7 +186,8 @@ class DigitByDigitDrawTests(unittest.TestCase):
             "participants": [],
         }
 
-        showcase = _build_live_draw_showcase(db)
+        with patch.object(main, "AUTOMATED_DRAW_ENABLED", True):
+            showcase = _build_live_draw_showcase(db)
 
         self.assertTrue(showcase["officialDrawAvailable"])
         self.assertEqual(showcase["round3Sequence"], [1, 2, 2, 1])
@@ -193,7 +195,8 @@ class DigitByDigitDrawTests(unittest.TestCase):
         self.assertEqual(db["latest_draw"]["round3Sequence"], [6, 9, 5, 8])
 
         db["orders"] = []
-        self.assertFalse(_build_live_draw_showcase(db)["officialDrawAvailable"])
+        with patch.object(main, "AUTOMATED_DRAW_ENABLED", True):
+            self.assertFalse(_build_live_draw_showcase(db)["officialDrawAvailable"])
 
     def test_live_showcase_accepts_four_digit_ticket_numbers(self):
         for ticket_number, expected_sequence in (
@@ -222,7 +225,8 @@ class DigitByDigitDrawTests(unittest.TestCase):
                     "participants": [],
                 }
 
-                showcase = _build_live_draw_showcase(db)
+                with patch.object(main, "AUTOMATED_DRAW_ENABLED", True):
+                    showcase = _build_live_draw_showcase(db)
 
                 self.assertTrue(showcase["officialDrawAvailable"])
                 self.assertEqual(showcase["round3Sequence"], expected_sequence)

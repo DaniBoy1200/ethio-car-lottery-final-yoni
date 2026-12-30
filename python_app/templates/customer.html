@@ -265,7 +265,9 @@
         </div>
 
         <div class="mb-12">
+          {% if automated_draw_enabled %}
           {{ live_draw_stage(t, "customer", live_draw_showcase) }}
+          {% endif %}
         </div>
 
         <div id="winners-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -331,6 +333,11 @@
               </span>
               <span class="font-mono-tabular">{{ winner.auditRef }}</span>
             </div>
+            {% if winner.source == 'manual' and winner.tiktokUrl %}
+            <a href="{{ winner.tiktokUrl }}" target="_blank" rel="noopener noreferrer" data-i18n="watchRecordedDraw" class="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300 underline">
+              Watch the live draw
+            </a>
+            {% endif %}
           </article>
           {% else %}
           <div id="winners-empty" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-8 text-center text-sm text-slate-500 dark:text-zinc-400">
@@ -1458,8 +1465,10 @@
 {% endblock %}
 
 {% block scripts %}
+{% if automated_draw_enabled %}
 <script type="module" src="/static/js/ball_machine_3d.js"></script>
 <script src="/static/js/live_draw.js"></script>
+{% endif %}
 <script src="/static/js/qr_ticket_card.js"></script>
-<script src="/static/js/customer.js?v=5"></script>
+<script src="/static/js/customer.js?v=20261230-manual-winner"></script>
 {% endblock %}

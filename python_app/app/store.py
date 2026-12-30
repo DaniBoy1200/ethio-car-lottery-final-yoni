@@ -904,6 +904,7 @@ def default_seed_data() -> dict[str, Any]:
     return {
         "lotteries": [],
         "winners": [],
+        "manual_draws": [],
         "audit_logs": [],
         "orders": [],
         "sms_receipts": [],

@@ -3,6 +3,7 @@
 {% from "partials/live_draw_stage.html" import live_draw_stage %}
 
 {% block content %}
+{% set manual_draw_label = 'Record Winner' if lang == 'en' else 'አሸናፊን መዝግብ' if lang == 'am' else "Mo'ataa Galmeessi" %}
 <style>:root { font-family: "Noto Sans Ethiopic", "Nyala", "Ebrima", system-ui, sans-serif; } button, th { overflow-wrap: anywhere; }</style>
 <div class="min-h-screen bg-slate-50 dark:bg-[#090B0E] text-slate-900 dark:text-zinc-100 flex flex-col lg:flex-row [&_*]:break-words">
   <aside class="w-full lg:w-64 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0D1015] shrink-0 flex flex-col justify-between">
@@ -32,7 +33,11 @@
           class="portal-tab-btn flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer {{ 'bg-emerald-600 text-white' if loop.first else 'text-slate-600 dark:text-zinc-400 hover:bg-slate-100 dark:hover:bg-zinc-900 hover:text-slate-900 dark:hover:text-white' }}"
         >
           {{ icon(nicon, 'h-4 w-4 shrink-0') }}
+          {% if nid == 'draw' and not automated_draw_enabled %}
+          <span data-manual-winner-i18n="navTitle">{{ manual_draw_label }}</span>
+          {% else %}
           <span data-i18n="{{ nkey }}">{{ nlabel }}</span>
+          {% endif %}
         </button>
         {% endfor %}
       </nav>
@@ -76,7 +81,11 @@
       {% for nid, nlabel, nicon, nkey in nav_items %}
       <button type="button" data-portal-tab="{{ nid }}" class="portal-tab-btn company-mobile-drawer-item" aria-current="{{ 'page' if loop.first else 'false' }}">
         {{ icon(nicon, 'h-5 w-5') }}
+        {% if nid == 'draw' and not automated_draw_enabled %}
+        <span data-manual-winner-i18n="navTitle">{{ manual_draw_label }}</span>
+        {% else %}
         <span data-i18n="{{ nkey }}">{{ nlabel }}</span>
+        {% endif %}
       </button>
       {% endfor %}
     </nav>
@@ -270,8 +279,8 @@
                 <p class="break-words font-semibold text-slate-900 dark:text-white">{{ car.name }}</p>
                 <p class="mt-0.5 text-xs text-slate-500 dark:text-zinc-400">{{ car.trim }}</p>
               </div>
-              <span data-i18n="{{ 'portal.statusArchived' if st == 'archived' else 'portal.statusPaused' if st == 'paused' else 'portal.statusDrawn' if st == 'drawn' else 'portal.statusActive' }}" class="shrink-0 rounded-full border px-2 py-1 text-[10px] font-semibold {{ 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' if st == 'paused' else 'border-slate-300 bg-slate-100 text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' if st in ['drawn', 'archived'] else 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }}">
-                {{ t.portal.statusArchived if st == 'archived' and t.portal.statusArchived is defined else 'Archived' if st == 'archived' else t.portal.statusPaused if st == 'paused' else t.portal.statusDrawn if st == 'drawn' else t.portal.statusActive }}
+              <span data-i18n="{{ 'portal.statusArchived' if st == 'archived' else 'portal.statusCompleted' if st == 'completed' else 'portal.statusPaused' if st == 'paused' else 'portal.statusDrawn' if st == 'drawn' else 'portal.statusActive' }}" class="shrink-0 rounded-full border px-2 py-1 text-[10px] font-semibold {{ 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' if st == 'paused' else 'border-slate-300 bg-slate-100 text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' if st in ['drawn', 'archived', 'completed'] else 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }}">
+                {{ t.portal.statusArchived if st == 'archived' and t.portal.statusArchived is defined else 'Archived' if st == 'archived' else t.portal.statusCompleted if st == 'completed' else t.portal.statusPaused if st == 'paused' else t.portal.statusDrawn if st == 'drawn' else t.portal.statusActive }}
               </span>
             </div>
 
@@ -410,8 +419,8 @@
                   <span class="text-[10px] text-slate-500">{{ sold_pct }}%</span>
                 </td>
                 <td class="py-3.5 px-4">
-                  <span data-i18n="{{ 'portal.statusArchived' if st == 'archived' else 'portal.statusPaused' if st == 'paused' else 'portal.statusDrawn' if st == 'drawn' else 'portal.statusActive' }}" class="inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold {{ 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' if st == 'paused' else 'border-slate-300 bg-slate-100 text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' if st in ['drawn', 'archived'] else 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }}">
-                    {{ t.portal.statusArchived if st == 'archived' else t.portal.statusPaused if st == 'paused' else t.portal.statusDrawn if st == 'drawn' else t.portal.statusActive }}
+                  <span data-i18n="{{ 'portal.statusArchived' if st == 'archived' else 'portal.statusCompleted' if st == 'completed' else 'portal.statusPaused' if st == 'paused' else 'portal.statusDrawn' if st == 'drawn' else 'portal.statusActive' }}" class="inline-flex rounded-full border px-2 py-1 text-[10px] font-semibold {{ 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' if st == 'paused' else 'border-slate-300 bg-slate-100 text-slate-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300' if st in ['drawn', 'archived', 'completed'] else 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' }}">
+                    {{ t.portal.statusArchived if st == 'archived' else t.portal.statusCompleted if st == 'completed' else t.portal.statusPaused if st == 'paused' else t.portal.statusDrawn if st == 'drawn' else t.portal.statusActive }}
                   </span>
                   <p class="mt-1 text-[10px] text-slate-500 dark:text-zinc-400">{{ car.drawDateDisplay or '—' }}</p>
                   <p data-lottery-countdown="{{ car.id }}" data-draw-iso="{{ car.drawDateIso }}" data-status="{{ st }}" class="mt-0.5 text-[10px] font-semibold"></p>
@@ -676,6 +685,7 @@
             <button type="button" data-operator-section-action="draw" data-operator-section-i18n="createLottery" class="hidden rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white"></button>
           </div>
         </div>
+        {% if automated_draw_enabled %}
         <div class="max-w-2xl rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-6 space-y-5">
           <h2 class="font-display text-xl font-bold">{{ t.portal.draw }}</h2>
           <div id="portal-draw-error" class="hidden rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-600 dark:text-red-300"></div>
@@ -729,6 +739,113 @@
         </div>
 
         {{ live_draw_stage(t, "portal", None) }}
+        {% endif %}
+
+        <div class="max-w-4xl rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 sm:p-6 space-y-5">
+          <div>
+            <h2 class="font-display text-xl font-bold" data-manual-winner-i18n="pageTitle">{{ manual_draw_label }}</h2>
+            <p class="mt-1 text-sm text-slate-500 dark:text-zinc-400" data-manual-winner-i18n="pageDescription"></p>
+          </div>
+          <div id="manual-winner-error" class="hidden rounded-lg border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-700 dark:text-red-300" role="alert"></div>
+          <form id="manual-winner-form" class="space-y-5" novalidate>
+            <input id="manual-winner-correction-id" type="hidden" value="" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="manual-winner-lottery" class="block text-xs font-semibold mb-1.5" data-manual-winner-i18n="lottery"></label>
+                <select id="manual-winner-lottery" required class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm">
+                  <option value="" selected disabled data-manual-winner-i18n="chooseLottery"></option>
+                </select>
+                <p id="manual-winner-progress" class="mt-1.5 text-xs text-slate-500 dark:text-zinc-400" aria-live="polite"></p>
+              </div>
+              <div>
+                <label for="manual-winner-ticket" class="block text-xs font-semibold mb-1.5" data-manual-winner-i18n="ticketNumber"></label>
+                <div class="flex gap-2">
+                  <input id="manual-winner-ticket" type="text" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" required class="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm font-mono-tabular" data-manual-winner-placeholder="ticketPlaceholder" />
+                  <button id="manual-winner-preview-button" type="button" class="shrink-0 rounded-lg bg-slate-900 dark:bg-zinc-700 px-3 py-2 text-xs font-semibold text-white" data-manual-winner-i18n="previewTicket"></button>
+                </div>
+              </div>
+              <div>
+                <label for="manual-winner-datetime" class="block text-xs font-semibold mb-1.5" data-manual-winner-i18n="drawTime"></label>
+                <input id="manual-winner-datetime" type="datetime-local" required class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm" />
+              </div>
+              <div>
+                <label for="manual-winner-tiktok" class="block text-xs font-semibold mb-1.5" data-manual-winner-i18n="tiktokLink"></label>
+                <input id="manual-winner-tiktok" type="url" required placeholder="https://www.tiktok.com/..." class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm" />
+              </div>
+              <div>
+                <label for="manual-winner-prize" class="block text-xs font-semibold mb-1.5" data-manual-winner-i18n="prizeName"></label>
+                <input id="manual-winner-prize" type="text" maxlength="160" required class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm" />
+              </div>
+              <div>
+                <label for="manual-winner-note" class="block text-xs font-semibold mb-1.5" data-manual-winner-i18n="optionalNote"></label>
+                <input id="manual-winner-note" type="text" maxlength="500" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm" />
+              </div>
+              <div id="manual-winner-reason-wrap" class="hidden sm:col-span-2">
+                <label for="manual-winner-reason" class="block text-xs font-semibold mb-1.5" data-manual-winner-i18n="correctionReason"></label>
+                <textarea id="manual-winner-reason" rows="2" maxlength="500" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm"></textarea>
+              </div>
+            </div>
+            <fieldset class="rounded-lg border border-slate-200 dark:border-zinc-800 p-4 space-y-3">
+              <legend class="px-1 text-xs font-semibold" data-manual-winner-i18n="extraWinners"></legend>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="manual-winner-second-ticket" class="block text-xs mb-1" data-manual-winner-i18n="secondTicket"></label>
+                  <input id="manual-winner-second-ticket" type="text" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm font-mono-tabular" />
+                </div>
+                <div>
+                  <label for="manual-winner-second-prize" class="block text-xs mb-1" data-manual-winner-i18n="secondPrize"></label>
+                  <input id="manual-winner-second-prize" type="text" maxlength="160" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm" />
+                </div>
+                <div>
+                  <label for="manual-winner-third-ticket" class="block text-xs mb-1" data-manual-winner-i18n="thirdTicket"></label>
+                  <input id="manual-winner-third-ticket" type="text" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm font-mono-tabular" />
+                </div>
+                <div>
+                  <label for="manual-winner-third-prize" class="block text-xs mb-1" data-manual-winner-i18n="thirdPrize"></label>
+                  <input id="manual-winner-third-prize" type="text" maxlength="160" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm" />
+                </div>
+              </div>
+            </fieldset>
+            <div id="manual-winner-preview-card" class="hidden rounded-xl border border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/20 p-4" aria-live="polite">
+              <h3 class="font-semibold text-sm" data-manual-winner-i18n="previewHeading"></h3>
+              <dl class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+                <div><dt class="text-xs text-slate-500 dark:text-zinc-400" data-manual-winner-i18n="holder"></dt><dd id="manual-winner-preview-name" class="font-semibold"></dd></div>
+                <div><dt class="text-xs text-slate-500 dark:text-zinc-400" data-manual-winner-i18n="maskedPhone"></dt><dd id="manual-winner-preview-phone" class="font-mono-tabular"></dd></div>
+                <div><dt class="text-xs text-slate-500 dark:text-zinc-400" data-manual-winner-i18n="region"></dt><dd id="manual-winner-preview-region"></dd></div>
+                <div><dt class="text-xs text-slate-500 dark:text-zinc-400" data-manual-winner-i18n="orderReference"></dt><dd id="manual-winner-preview-order" class="font-mono-tabular"></dd></div>
+              </dl>
+              <div class="mt-4 flex flex-wrap gap-2">
+                <button id="manual-winner-confirm-button" type="button" class="rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white" data-manual-winner-i18n="confirmPublish"></button>
+                <button id="manual-winner-cancel-correction" type="button" class="hidden rounded-lg border border-slate-300 dark:border-zinc-700 px-4 py-2.5 text-sm font-semibold" data-manual-winner-i18n="cancel"></button>
+              </div>
+            </div>
+            <div id="manual-winner-final-confirm" class="hidden rounded-xl border border-amber-500/40 bg-amber-50 dark:bg-amber-950/20 p-4" role="alertdialog" aria-live="assertive">
+              <p class="text-sm font-semibold" data-manual-winner-i18n="secondConfirmation"></p>
+              <div class="mt-3 flex flex-wrap gap-2">
+                <button id="manual-winner-publish-button" type="button" class="rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white" data-manual-winner-i18n="publishNow"></button>
+                <button id="manual-winner-cancel-publish" type="button" class="rounded-lg border border-slate-300 dark:border-zinc-700 px-4 py-2.5 text-sm font-semibold" data-manual-winner-i18n="cancel"></button>
+              </div>
+            </div>
+          </form>
+        </div>
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
+          <div class="px-5 py-4 border-b border-slate-200 dark:border-zinc-800">
+            <h3 class="font-semibold" data-manual-winner-i18n="historyTitle"></h3>
+          </div>
+          <table class="w-full text-left text-sm">
+            <thead class="text-xs text-slate-500 dark:text-zinc-400">
+              <tr>
+                <th class="px-4 py-3" data-manual-winner-i18n="lottery"></th>
+                <th class="px-4 py-3" data-manual-winner-i18n="ticketNumber"></th>
+                <th class="px-4 py-3" data-manual-winner-i18n="drawTime"></th>
+                <th class="px-4 py-3" data-manual-winner-i18n="tiktokLink"></th>
+                <th class="px-4 py-3 text-right" data-manual-winner-i18n="actions"></th>
+              </tr>
+            </thead>
+            <tbody id="manual-winner-history-body" class="divide-y divide-slate-200 dark:divide-zinc-800"></tbody>
+          </table>
+          <p id="manual-winner-history-empty" class="hidden px-5 py-6 text-sm text-slate-500 dark:text-zinc-400" data-manual-winner-i18n="emptyHistory"></p>
+        </div>
       </div>
 
       {# Orders Section #}
@@ -1212,8 +1329,9 @@
       <div data-portal-section="results" class="portal-section hidden space-y-5">
         <div data-operator-summary class="flex flex-wrap items-center justify-between gap-3">
           <h2 class="font-display text-lg font-bold">
-            {{ t.winners.resultsTitle }} (<span id="portal-results-count">{{ draw_results|length }}</span>)
+            <span data-manual-winner-i18n="resultsTitle">{{ t.portal.results }}</span> (<span id="portal-results-count">{{ draw_results|length }}</span>)
           </h2>
+          {% if automated_draw_enabled %}
           <div class="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1">
             {% set portal_res_tabs = [
               ('all', t.portal.filterAll),
@@ -1230,6 +1348,7 @@
             </button>
             {% endfor %}
           </div>
+          {% endif %}
         </div>
         <div data-operator-load-state="results" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
           <span data-operator-state-icon class="mr-2 inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-middle animate-spin" aria-hidden="true"></span>
@@ -1250,6 +1369,8 @@
                 <th class="py-3 px-4 font-medium">{{ t.rules.colVehicle }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.winners.colNumbers }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.winners.colOutcome }}</th>
+                <th class="py-3 px-4 font-medium" data-manual-winner-i18n="source"></th>
+                <th class="py-3 px-4 font-medium" data-manual-winner-i18n="watch"></th>
                 <th class="py-3 px-4 font-medium">{{ t.winners.colTicketId }}</th>
                 <th class="py-3 px-5 font-medium text-right">{{ t.winners.colTime }}</th>
               </tr>
@@ -1269,6 +1390,18 @@
                   <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold {{ 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' if is_match else 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300' }}">
                     {{ t.winners.outcomeMatched if is_match else t.winners.outcomeRedraw }}
                   </span>
+                </td>
+                <td class="py-3 px-4 text-xs">
+                  {% if row.source == 'manual' %}
+                  <span data-manual-winner-i18n="sourceManual">Manual</span>
+                  {% else %}
+                  <span data-manual-winner-i18n="sourceAutomatic">Automatic</span>
+                  {% endif %}
+                </td>
+                <td class="py-3 px-4 text-xs">
+                  {% if row.tiktokUrl %}
+                  <a href="{{ row.tiktokUrl }}" target="_blank" rel="noopener noreferrer" class="font-semibold text-emerald-700 dark:text-emerald-300 underline" data-manual-winner-i18n="watch">Watch</a>
+                  {% else %}—{% endif %}
                 </td>
                 <td class="py-3 px-4 font-mono-tabular text-xs">
                   {% if row.winningTicketId %}
@@ -1745,7 +1878,7 @@
 {{ {
   "en": {
     "loadingMembers": "Loading members and ticket history...",
-    "loadingDraw": "Loading lotteries ready for a draw...",
+    "loadingDraw": "Loading lotteries that do not have a winner yet...",
     "loadingOrders": "Loading ticket orders...",
     "loadingNotifications": "Loading broadcasts...",
     "loadingFinancials": "Loading financial summary...",
@@ -1754,7 +1887,7 @@
     "loadError": "Could not load this section.",
     "retry": "Retry",
     "emptyMembers": "No members yet.",
-    "emptyDraw": "No lotteries ready for a draw yet.",
+    "emptyDraw": "No lotteries without a winner are available yet.",
     "emptyOrders": "No orders yet. Orders appear here when customers buy tickets.",
     "emptyNotifications": "No broadcasts yet. Send your first message to your customers.",
     "emptyFinancials": "No sales yet.",
@@ -1769,7 +1902,7 @@
   },
   "am": {
     "loadingMembers": "የአባላትና የቲኬት ታሪክ በመጫን ላይ...",
-    "loadingDraw": "ለዕጣ ስራ ዝግጁ የሆኑ ዕጣዎችን በመጫን ላይ...",
+    "loadingDraw": "አሸናፊ ያልተመዘገበባቸውን ዕጣዎች በመጫን ላይ...",
     "loadingOrders": "የቲኬት ትዕዛዞችን በመጫን ላይ...",
     "loadingNotifications": "ማስታወቂያዎችን በመጫን ላይ...",
     "loadingFinancials": "የገንዘብ ማጠቃለያን በመጫን ላይ...",
@@ -1778,7 +1911,7 @@
     "loadError": "ይህን ክፍል መጫን አልተቻለም።",
     "retry": "እንደገና ሞክር",
     "emptyMembers": "እስካሁን አባላት የሉም።",
-    "emptyDraw": "ለዕጣ ስራ ዝግጁ የሆኑ ዕጣዎች የሉም።",
+    "emptyDraw": "አሸናፊ ያልተመዘገበባቸው ዕጣዎች እስካሁን የሉም።",
     "emptyOrders": "እስካሁን ትዕዛዝ የለም። ደንበኞች ቲኬት ሲገዙ ትዕዛዞች እዚህ ይታያሉ።",
     "emptyNotifications": "እስካሁን ማስታወቂያ የለም። ለደንበኞችዎ የመጀመሪያ መልዕክትዎን ይላኩ።",
     "emptyFinancials": "እስካሁን ሽያጭ የለም።",
@@ -1793,7 +1926,7 @@
   },
   "om": {
     "loadingMembers": "Miseensotaa fi seenaa tikeetii fe'aa jira...",
-    "loadingDraw": "Lootoowwan tirannaaaf qophaa'an fe'aa jira...",
+    "loadingDraw": "Lootoowwan mo'ataan hin galmoofne fe'aa jira...",
     "loadingOrders": "Ajaja tikeetii fe'aa jira...",
     "loadingNotifications": "Beeksisawwan fe'aa jira...",
     "loadingFinancials": "Cuunfaa maallaqaa fe'aa jira...",
@@ -1802,7 +1935,7 @@
     "loadError": "Kutaa kana fe'uun hin danda'amne.",
     "retry": "Irra deebi'ii yaali",
     "emptyMembers": "Ammaaf miseensonni hin jiran.",
-    "emptyDraw": "Ammaaf lootoowwan tirannaaaf qophaa'an hin jiran.",
+    "emptyDraw": "Ammaaf lootoowwan mo'ataan hin galmoofne hin jiran.",
     "emptyOrders": "Ammaaf ajajni hin jiru. Maamiltoonni tikeetii yeroo bitan ajajni asitti mul'ata.",
     "emptyNotifications": "Ammaaf beeksisni hin jiru. Ergaa jalqabaa maamiltoota keessaniif ergaa.",
     "emptyFinancials": "Ammaaf gurgurtaan hin jiru.",
@@ -1821,6 +1954,7 @@
 {{ {
   "lang": lang,
   "isAdmin": is_admin_preview,
+  "automatedDrawEnabled": automated_draw_enabled,
   "maxParticipants": max_participants_cap,
   "limitTooLowErr": t.portal.limitTooLowErr,
   "saveChanges": t.portal.saveChanges,
@@ -1847,7 +1981,9 @@
     </div>
   </div>
 </div>
+{% if automated_draw_enabled %}
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
-<script src="/static/js/portal.js?v=20261230-country-region"></script>
+{% endif %}
+<script src="/static/js/portal.js?v=20261230-manual-winner"></script>
 {% endblock %}
