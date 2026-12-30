@@ -6,6 +6,8 @@
   var operatorI18n = i18nEl ? JSON.parse(i18nEl.textContent || '{}') : {};
   var vehicleImageI18nEl = document.getElementById('vehicle-image-i18n-data');
   var vehicleImageI18n = vehicleImageI18nEl ? JSON.parse(vehicleImageI18nEl.textContent || '{}') : {};
+  var offlineCountryI18nEl = document.getElementById('offline-country-i18n-data');
+  var offlineCountryI18n = offlineCountryI18nEl ? JSON.parse(offlineCountryI18nEl.textContent || '{}') : {};
   var operatorSectionI18nEl = document.getElementById('operator-section-i18n-data');
   var operatorSectionI18n = operatorSectionI18nEl ? JSON.parse(operatorSectionI18nEl.textContent || '{}') : {};
   var isOperatorPortal = Boolean(document.getElementById('company-mobile-drawer')) && !boot.isAdmin;
@@ -43,6 +45,28 @@
       var key = el.getAttribute('data-operator-state-key');
       if (key) el.textContent = operatorSectionText(lang, key);
     });
+  }
+
+  function offlineCountryText(lang, key) {
+    var strings = offlineCountryI18n[lang] || offlineCountryI18n.en || {};
+    return strings[key] || '';
+  }
+
+  function applyOfflineCountryLanguage(lang) {
+    document.querySelectorAll('[data-offline-country-label]').forEach(function (el) {
+      el.textContent = offlineCountryText(lang, 'label');
+    });
+    var countryInput = document.getElementById('offline-buyer-country');
+    if (countryInput) {
+      countryInput.placeholder = offlineCountryText(lang, 'placeholder');
+      if (countryInput.validity.customError) {
+        countryInput.setCustomValidity(offlineCountryText(lang, 'invalid'));
+      }
+    }
+    var errorBox = document.getElementById('offline-booking-error');
+    if (errorBox && errorBox.getAttribute('data-offline-country-error') === 'true') {
+      errorBox.textContent = offlineCountryText(lang, 'invalid');
+    }
   }
 
   function i18nLookup(lang, key) {
@@ -200,9 +224,11 @@
     });
     applyVehicleImageLanguage(nextLang);
     applyOperatorSectionLanguage(nextLang);
+    applyOfflineCountryLanguage(nextLang);
     if (operatorI18n[nextLang] && operatorI18n[nextLang].portal) {
       portalLabels = operatorI18n[nextLang].portal;
     }
+    if (offlineLotterySelect) renderOfflineTicketPicker();
     if (notificationHistoryBody && notificationCampaigns) {
       renderAdminNotificationHistory({ notifications: notificationCampaigns });
     }
@@ -2976,6 +3002,7 @@
   var offlineForm = document.getElementById('portal-offline-form');
   var offlineErrorBox = document.getElementById('offline-booking-error');
   var offlineSubmitBtn = document.getElementById('offline-submit-btn');
+  var offlineCountryInput = document.getElementById('offline-buyer-country');
   var offlineSelectedTickets = [];
 
   function ticketWidth(total) {
@@ -2988,14 +3015,17 @@
     return String(num).padStart(ticketWidth(total), '0');
   }
 
-  function showOfflineError(msg) {
+  function showOfflineError(msg, isCountryError) {
     if (!offlineErrorBox) return;
     if (!msg) {
       offlineErrorBox.textContent = '';
       offlineErrorBox.classList.add('hidden');
+      offlineErrorBox.removeAttribute('data-offline-country-error');
       return;
     }
     offlineErrorBox.textContent = msg;
+    if (isCountryError) offlineErrorBox.setAttribute('data-offline-country-error', 'true');
+    else offlineErrorBox.removeAttribute('data-offline-country-error');
     offlineErrorBox.classList.remove('hidden');
   }
 
@@ -3029,16 +3059,18 @@
 
     var lotteryId = offlineLotterySelect.value;
     var car = findBootLottery(lotteryId);
-    if (!car) return;
-
-    var cap = Math.min(Math.max(10, Number(car.totalTickets || 2000)), 100000);
+    var cap = car ? Math.min(Math.max(1, Number(car.totalTickets) || 2000), 100000) : 2000;
     var width = ticketWidth(cap);
     var rangeLabel = document.getElementById('offline-ticket-range-label');
     if (rangeLabel) {
-      rangeLabel.textContent = 'Select Available Numbers (' + padOfflineTicket(1, cap) + '-' + padOfflineTicket(cap, cap) + ')';
+      var labelText = String(portalLabels.selectAvailableTicketsLabel || 'Select Available Numbers')
+        .replace(/\s*\(\s*\d{4,6}\s*[–-]\s*\d{4,6}\s*\)\s*$/, '');
+      rangeLabel.textContent = labelText + ' (' + padOfflineTicket(1, cap) + '-' + padOfflineTicket(cap, cap) + ')';
     }
     if (offlineTicketSearch) offlineTicketSearch.placeholder = padOfflineTicket(1, cap) + '-' + padOfflineTicket(cap, cap);
     if (offlineTicketSearch) offlineTicketSearch.maxLength = width;
+    if (!car) return;
+
     var takenSet = new Set((boot.takenTicketNumbers && boot.takenTicketNumbers[lotteryId]) || []);
     var pendingSet = new Set((boot.pendingTicketNumbers && boot.pendingTicketNumbers[lotteryId]) || []);
     var q = offlineTicketSearch ? offlineTicketSearch.value.trim() : '';
@@ -3096,6 +3128,7 @@
   function openOfflineBookingModal() {
     offlineSelectedTickets = [];
     if (offlineForm) offlineForm.reset();
+    if (offlineCountryInput) offlineCountryInput.setCustomValidity('');
     if (offlineTicketSearch) offlineTicketSearch.value = '';
     showOfflineError('');
     renderOfflineTicketPicker();
@@ -3119,6 +3152,19 @@
   if (offlineTicketSearch) {
     offlineTicketSearch.addEventListener('input', renderOfflineTicketPicker);
   }
+  if (offlineCountryInput) {
+    offlineCountryInput.addEventListener('invalid', function () {
+      var message = offlineCountryText(boot.lang || 'en', 'invalid');
+      offlineCountryInput.setCustomValidity(message);
+      showOfflineError(message, true);
+    });
+    offlineCountryInput.addEventListener('input', function () {
+      offlineCountryInput.setCustomValidity('');
+      if (offlineErrorBox && offlineErrorBox.getAttribute('data-offline-country-error') === 'true') {
+        showOfflineError('');
+      }
+    });
+  }
   if (offlineForm) {
     offlineForm.addEventListener('submit', async function (e) {
       e.preventDefault();
@@ -3126,6 +3172,7 @@
       var lotteryId = offlineLotterySelect ? offlineLotterySelect.value : '';
       var buyerName = (document.getElementById('offline-buyer-name').value || '').trim();
       var buyerPhone = (document.getElementById('offline-buyer-phone').value || '').trim();
+      var buyerCountry = (document.getElementById('offline-buyer-country').value || '').trim();
       var agentCode = (document.getElementById('offline-agent-code').value || '').trim().toUpperCase();
       var cashRef = (document.getElementById('offline-cash-ref').value || '').trim().toUpperCase();
 
@@ -3139,6 +3186,11 @@
       }
       if (!buyerPhone) {
         showOfflineError('Enter buyer Ethiopian mobile number.');
+        return;
+      }
+      if (buyerCountry.length < 2 || buyerCountry.length > 80) {
+        showOfflineError(offlineCountryText(boot.lang || 'en', 'invalid'), true);
+        if (offlineCountryInput) offlineCountryInput.focus();
         return;
       }
       var phoneDigits = buyerPhone.replace(/[^0-9]/g, '');
@@ -3162,6 +3214,7 @@
           lotteryId: lotteryId,
           participantName: buyerName,
           phoneNumber: buyerPhone,
+          country: buyerCountry,
           ticketNumbers: offlineSelectedTickets,
           agentCode: agentCode,
           cashReceiptRef: cashRef,
@@ -3203,7 +3256,12 @@
         showBanner('Cash booking saved. Reference: ' + (res.order && (res.order.prepayId || res.order.transactionRef) || ordId));
         reloadWithFlash('Cash booking saved: ' + ordId);
       } catch (err) {
-        showOfflineError(err.message);
+        var errorMessage = err && err.message ? err.message : String(err);
+        var isCountryError = /country|region/i.test(errorMessage);
+        if (isCountryError) {
+          errorMessage = offlineCountryText(boot.lang || 'en', 'invalid') || errorMessage;
+        }
+        showOfflineError(errorMessage, isCountryError);
         if (offlineSubmitBtn) offlineSubmitBtn.disabled = false;
       } finally {
         if (offlineSubmitBtn) offlineSubmitBtn.disabled = false;

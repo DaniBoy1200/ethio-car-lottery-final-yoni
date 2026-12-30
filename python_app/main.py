@@ -3219,6 +3219,7 @@ class OfflineCashBookingPayload(BaseModel):
     lotteryId: str
     participantName: str = Field(..., min_length=2, max_length=120)
     phoneNumber: str = Field(..., min_length=8, max_length=32)
+    country: str = Field(..., min_length=2, max_length=80)
     ticketNumbers: list[str] = Field(..., min_length=1)
     agentCode: str | None = Field(default=None, max_length=64)
     cashReceiptRef: str = Field(default="", max_length=64)
@@ -4935,6 +4936,9 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
         clean_name = payload.participantName.strip()[:120]
         if len(clean_name) < 2:
             raise HTTPException(status_code=400, detail="Buyer full name is required (at least 2 characters).")
+        clean_country = payload.country.strip()
+        if not 2 <= len(clean_country) <= 80:
+            raise HTTPException(status_code=400, detail="Enter a valid Country / Region.")
 
         raw_phone_digits = re.sub(r"\D", "", payload.phoneNumber or "")
         if raw_phone_digits.startswith("251") and len(raw_phone_digits) == 12:
@@ -4992,6 +4996,7 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
             clean_phone=clean_phone,
             compact_phone=compact_phone,
             participant_name=clean_name,
+            country=clean_country,
         )
 
         per_ticket_fee = get_lottery_service_fee_etb(lottery)
@@ -5010,6 +5015,7 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
             "operatorEmail": _normalize_operator_email(staff["email"]),
             "operatorUid": _operator_uid_for_staff(db, staff),
             "participantName": clean_name,
+            "country": clean_country,
             "carName": lottery["name"],
             "drawDateDisplay": lottery["drawDateDisplay"],
             "ticketNumbers": canonical_tickets,
@@ -5169,6 +5175,7 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
         "Ticket Number",
         "Ticket ID",
         "Buyer Name",
+        "Country / Region",
         "Phone Number",
         "Payment Channel",
         "Transaction Ref",
@@ -5199,6 +5206,7 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
                 t_num,
                 t_id,
                 order.get("participantName", ""),
+                order.get("country") or "—",
                 order.get("phoneNumber", ""),
                 order.get("paymentChannel") or "Telebirr",
                 order.get("transactionRef") or order.get("telebirrRef") or "",
