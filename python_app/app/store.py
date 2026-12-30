@@ -10,7 +10,12 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
-SERVICE_FEE_PER_TICKET_ETB = 0
+try:
+    SERVICE_FEE_PER_TICKET_ETB = int(os.getenv("SERVICE_FEE_PER_TICKET_ETB", "50"))
+except ValueError as exc:
+    raise ValueError("SERVICE_FEE_PER_TICKET_ETB must be a non-negative integer.") from exc
+if SERVICE_FEE_PER_TICKET_ETB < 0:
+    raise ValueError("SERVICE_FEE_PER_TICKET_ETB must be a non-negative integer.")
 MIN_TICKETS = 10
 MAX_TICKETS = 100000
 MAX_PARTICIPANTS_PER_LOTTERY = MAX_TICKETS
@@ -661,6 +666,22 @@ def build_financial_summaries(
             }
         )
     return summaries
+
+
+def calculate_paid_ticket_service_fees_etb(
+    db: dict[str, Any],
+    lottery_id: str,
+) -> int:
+    ticket_count = sum(
+        max(
+            len(order.get("ticketNumbers") or []),
+            len(order.get("ticketIndexNumbers") or []),
+            len(order.get("ticketIds") or []),
+        )
+        for order in db.get("orders", [])
+        if str(order.get("lotteryId") or "") == lottery_id and is_paid_order(order)
+    )
+    return round(ticket_count * SERVICE_FEE_PER_TICKET_ETB)
 
 
 def escape_csv_cell(value: Any) -> str:

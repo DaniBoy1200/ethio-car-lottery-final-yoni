@@ -1216,7 +1216,7 @@
                   <span class="font-mono-tabular font-semibold">{{ format_currency(fs.cashApprovedEtb) }}</span>
                 </div>
                 <div>
-                  <span class="block text-slate-500 dark:text-zinc-400">{{ t.portal.serviceFeesCollectedLabel }}</span>
+                  <span data-i18n="portal.serviceFeesCollectedLabel" class="block text-slate-500 dark:text-zinc-400">{{ t.portal.serviceFeesCollectedLabel }}</span>
                   <span class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.serviceFeesCollectedEtb) }}</span>
                 </div>
               </div>
@@ -1985,5 +1985,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20261230-manual-winner"></script>
+<script src="/static/js/portal.js?v=20261230-financial-fees"></script>
 {% endblock %}

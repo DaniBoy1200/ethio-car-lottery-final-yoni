@@ -73,6 +73,7 @@ from app.store import (
     build_financial_summaries,
     build_members_by_lottery,
     build_verified_participants,
+    calculate_paid_ticket_service_fees_etb,
     cleanup_expired_pending_orders,
     compute_grid_sold_ticket_numbers,
     display_combination,
@@ -2852,8 +2853,7 @@ def company_portal(
             "draw_results": assigned_draw_results,
             "financial_summaries": [
                 summary
-                for summary in build_financial_summaries(db)
-                if str(summary.get("lotteryId") or "") in assigned_lottery_ids
+                for summary in _operator_financial_summaries(db, staff)
             ],
             "audit_logs_ops": assigned_ops_logs,
             "notifications": filtered_notifs[:100],
@@ -5159,11 +5159,18 @@ def _operator_financial_summaries(
     staff: dict[str, Any],
 ) -> list[dict[str, Any]]:
     owned_ids = _operator_lottery_ids(db, staff)
-    return [
-        summary
-        for summary in build_financial_summaries(db)
-        if str(summary.get("lotteryId") or "") in owned_ids
-    ]
+    summaries = []
+    for summary in build_financial_summaries(db):
+        lottery_id = str(summary.get("lotteryId") or "")
+        if lottery_id not in owned_ids:
+            continue
+        summaries.append(
+            {
+                **summary,
+                "serviceFeesCollectedEtb": calculate_paid_ticket_service_fees_etb(db, lottery_id),
+            }
+        )
+    return summaries
 
 
 @app.get("/api/operator/financials/export.csv")
