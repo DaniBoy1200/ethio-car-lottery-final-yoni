@@ -3461,6 +3461,7 @@
           cashReceiptRef: cashRef,
         });
         var ordId = (res && res.order && res.order.id) || '';
+        var amountCollected = Number(res && res.order && res.order.totalPaidEtb || 0);
         var confirmation = document.getElementById('offline-ticket-confirmation');
         var lottery = offlineLotterySelect ? offlineLotterySelect.options[offlineLotterySelect.selectedIndex].text : 'Vehicle Lottery';
         if (confirmation) {
@@ -3469,6 +3470,9 @@
             '<div class="overflow-hidden rounded-xl border border-emerald-500/40 bg-[#0B1210] text-white">' +
             '<div class="border-b border-emerald-500/20 px-4 py-3"><p class="text-[11px] font-bold text-emerald-300">Yoni Car Equib · Official Ticket</p><p class="mt-1 text-lg font-bold">' + lottery + '</p></div>' +
             '<div class="p-4"><p class="text-xs text-zinc-300">' + buyerName + '</p>' +
+            '<p class="mt-2 text-sm font-semibold text-emerald-300">' +
+            (portalLabels.offlineCashAmountLabel || 'Cash collected') + ': ' +
+            amountCollected.toLocaleString() + ' ETB</p>' +
             '<div class="mt-2 flex flex-wrap gap-2">' + offlineSelectedTickets.map(function (n) {
               return '<span class="rounded-md border border-amber-400/40 bg-amber-500/10 px-2 py-1 font-mono-tabular text-lg font-black text-amber-300">#' + String(n).replace(/^#/, '').padStart(4, '0') + '</span>';
             }).join('') + '</div><p class="mt-3 text-[11px] text-emerald-300 break-all">Verification: ' + ordId + '</p>' +

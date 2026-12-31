@@ -87,6 +87,7 @@ from app.store import (
     build_members_by_lottery,
     build_verified_participants,
     calculate_paid_ticket_service_fees_etb,
+    calculate_order_ticket_revenue_etb,
     cleanup_expired_pending_orders,
     compute_grid_sold_ticket_numbers,
     display_combination,
@@ -368,13 +369,8 @@ def _dispatch_ethio_sms_receipt(order: dict[str, Any]) -> dict[str, Any]:
     combos = [display_combination(c) for c in (order.get("ticketNumbers") or [])]
     telebirr_ref = str(order.get("telebirrRef", ""))
     car_name = str(order.get("carName", ""))
-    total_paid = int(order.get("totalPaidEtb", 0))
-    message_text = (
-        f"Yoni Car Ekub: Payment PAID via Telebirr ({telebirr_ref}). "
-        f"Ticket ID(s): {', '.join(ticket_ids)} | "
-        f"Numbers: {', '.join(combos)} | "
-        f"Vehicle: {car_name} | Paid: {total_paid:,} ETB."
-    )
+    total_paid = calculate_order_ticket_revenue_etb(order)
+    message_text = _payment_receipt_message(order, total_paid)
 
     provider = "SANDBOX_SMS_GATEWAY" if _is_telebirr_sandbox_effective() else "ETHIO_SMS_GATEWAY"
     delivery_status = "DELIVERED"
@@ -1664,6 +1660,83 @@ def _format_customer_message_time(raw: Any) -> str:
     return eat.strftime("%b %d, %Y · %I:%M %p").replace(" 0", " ")
 
 
+def _payment_receipt_message(order: dict[str, Any], amount_etb: int) -> str:
+    ticket_ids = list(order.get("ticketIds") or [])
+    combos = [display_combination(c) for c in (order.get("ticketNumbers") or [])]
+    return (
+        f"Yoni Car Ekub: Payment PAID via Telebirr ({order.get('telebirrRef', '')}). "
+        f"Ticket ID(s): {', '.join(ticket_ids)} | "
+        f"Numbers: {', '.join(combos)} | "
+        f"Vehicle: {order.get('carName', '')} | Paid: {amount_etb:,} ETB."
+    )
+
+
+def _customer_public_record(value: Any) -> Any:
+    if isinstance(value, dict):
+        sanitized = {}
+        for key, item in value.items():
+            normalized_key = re.sub(r"[^a-z0-9]", "", str(key).lower())
+            if "fee" in normalized_key:
+                continue
+            if isinstance(item, str):
+                item = re.sub(r"\bservice\s+fees?\b|\bfees?\b", "ticket price", item, flags=re.IGNORECASE)
+            sanitized[key] = _customer_public_record(item)
+        return sanitized
+    if isinstance(value, list):
+        return [_customer_public_record(item) for item in value]
+    return value
+
+
+def _customer_public_order(
+    order: dict[str, Any],
+    db: dict[str, Any],
+) -> dict[str, Any]:
+    public_order = _customer_public_record(order)
+    lottery = next(
+        (
+            item
+            for item in db.get("lotteries", [])
+            if str(item.get("id") or "") == str(order.get("lotteryId") or "")
+        ),
+        None,
+    )
+    public_order["totalPaidEtb"] = calculate_order_ticket_revenue_etb(order, lottery)
+    return public_order
+
+
+def _customer_public_sms_receipt(
+    receipt: dict[str, Any],
+    db: dict[str, Any],
+) -> dict[str, Any]:
+    safe_receipt = _customer_public_record(receipt)
+    order = next(
+        (
+            item
+            for item in db.get("orders", [])
+            if str(item.get("id") or "") == str(receipt.get("orderId") or "")
+        ),
+        None,
+    )
+    if not order:
+        safe_receipt.pop("amountPaidEtb", None)
+        safe_receipt.pop("message", None)
+        return safe_receipt
+    amount = calculate_order_ticket_revenue_etb(
+        order,
+        next(
+            (
+                item
+                for item in db.get("lotteries", [])
+                if str(item.get("id") or "") == str(order.get("lotteryId") or "")
+            ),
+            None,
+        ),
+    )
+    safe_receipt["amountPaidEtb"] = amount
+    safe_receipt["message"] = _payment_receipt_message(order, amount)
+    return safe_receipt
+
+
 def _customer_messages_for_phone(db: dict[str, Any], compact_phone: str) -> list[dict[str, Any]]:
     messages = [
         {
@@ -1696,13 +1769,42 @@ def _customer_messages_for_phone(db: dict[str, Any], compact_phone: str) -> list
             "read": bool(row.get("read")),
         })
     messages.sort(key=lambda message: str(message.get("createdAt") or ""), reverse=True)
-    return messages
+    public_messages = []
+    orders_by_id = {str(order.get("id") or ""): order for order in db.get("orders", [])}
+    for message in messages:
+        safe_message = _customer_public_record(message)
+        order = orders_by_id.get(str(message.get("orderId") or ""))
+        if order:
+            lottery = next(
+                (
+                    item
+                    for item in db.get("lotteries", [])
+                    if str(item.get("id") or "") == str(order.get("lotteryId") or "")
+                ),
+                None,
+            )
+            amount = calculate_order_ticket_revenue_etb(order, lottery)
+            if "totalPaidEtb" in safe_message:
+                safe_message["totalPaidEtb"] = amount
+            if "amountPaidEtb" in safe_message:
+                safe_message["amountPaidEtb"] = amount
+            body = safe_message.get("body")
+            if isinstance(body, str):
+                safe_message["body"] = re.sub(
+                    r"\b[\d,]+(?=\s*ETB\b)",
+                    f"{amount:,}",
+                    body,
+                    flags=re.IGNORECASE,
+                )
+        public_messages.append(safe_message)
+    return public_messages
 
 
 def _build_customer_tickets_payload(db: dict[str, Any], compact_phone: str) -> dict[str, Any]:
     matched_orders = [
         o for o in db.get("orders", []) if normalize_phone_key(o.get("phoneNumber")) == compact_phone
     ]
+    public_orders = [_customer_public_order(order, db) for order in matched_orders]
     pending_tickets: list[dict[str, Any]] = []
     sold_tickets: list[dict[str, Any]] = []
     rejected_orders: list[dict[str, Any]] = []
@@ -1713,6 +1815,15 @@ def _build_customer_tickets_payload(db: dict[str, Any], compact_phone: str) -> d
         ticket_ids = list(order.get("ticketIds") or [])
         tx_ref = str(order.get("transactionRef") or order.get("telebirrRef") or "")
         channel = str(order.get("paymentChannel") or "Telebirr")
+        lottery = next(
+            (
+                item
+                for item in db.get("lotteries", [])
+                if str(item.get("id") or "") == str(order.get("lotteryId") or "")
+            ),
+            None,
+        )
+        total_paid = calculate_order_ticket_revenue_etb(order, lottery)
 
         if str(order.get("status") or "").upper() == "FAILED":
             rejected_orders.append(
@@ -1721,7 +1832,7 @@ def _build_customer_tickets_payload(db: dict[str, Any], compact_phone: str) -> d
                     "lotteryId": order.get("lotteryId", ""),
                     "carName": order.get("carName", ""),
                     "ticketNumbers": nums,
-                    "totalPaidEtb": order.get("totalPaidEtb", 0),
+                    "totalPaidEtb": total_paid,
                     "paymentChannel": channel,
                     "transactionRef": tx_ref,
                     "purchasedAt": order.get("purchasedAt", ""),
@@ -1751,8 +1862,7 @@ def _build_customer_tickets_payload(db: dict[str, Any], compact_phone: str) -> d
                         "ticketNumber": ticket_num,
                         "displayTicket": display_ticket,
                         "status": order.get("status", "PENDING"),
-                        "totalPaidEtb": order.get("totalPaidEtb", 0),
-                        "serviceFeeEtb": order.get("serviceFeeEtb", 0),
+                        "totalPaidEtb": total_paid,
                         "purchasedAt": order.get("purchasedAt", ""),
                         "purchasedAtMs": order.get("purchasedAtMs"),
                         "expiresAtIso": order.get("expiresAtIso", ""),
@@ -1774,8 +1884,7 @@ def _build_customer_tickets_payload(db: dict[str, Any], compact_phone: str) -> d
                         "participantName": order.get("participantName", ""),
                         "maskedPhone": order.get("maskedPhone") or mask_phone_number(str(order.get("phoneNumber") or "")),
                         "status": order.get("status", "PAID"),
-                        "totalPaidEtb": order.get("totalPaidEtb", 0),
-                        "serviceFeeEtb": order.get("serviceFeeEtb", 0),
+                        "totalPaidEtb": total_paid,
                         "paidAt": order.get("paidAt") or order.get("purchasedAt", ""),
                         "approvedAt": order.get("approvedAt") or order.get("paidAt") or order.get("purchasedAt", ""),
                         "paymentChannel": channel,
@@ -1788,7 +1897,7 @@ def _build_customer_tickets_payload(db: dict[str, Any], compact_phone: str) -> d
     unread_message_count = sum(1 for m in messages if not m.get("read"))
 
     return {
-        "orders": matched_orders,
+        "orders": public_orders,
         "pendingTickets": pending_tickets,
         "soldTickets": sold_tickets,
         "rejectedOrders": rejected_orders,
@@ -2567,9 +2676,7 @@ def _render_customer_page(
                 exclusion_reason,
             )
             continue
-        active_lotteries.append(
-            {**l, "serviceFeeEtb": get_lottery_service_fee_etb(l)}
-        )
+        active_lotteries.append(_customer_public_record(l))
     twitch_setting = next(
         (
             lottery
@@ -2629,6 +2736,9 @@ def _render_customer_page(
         and normalize_phone_key(receipt.get("phoneNumber")) == customer_phone
     ]
 
+    public_lottery_detail = (
+        _customer_public_record(lottery_detail) if lottery_detail else None
+    )
     context = {
         "request": request,
         **_template_globals(lang),
@@ -2637,7 +2747,7 @@ def _render_customer_page(
         "lotteries": active_lotteries,
         "twitch_channel": twitch_channel,
         "twitch_live_active": twitch_live_active,
-        "lottery_detail": lottery_detail,
+        "lottery_detail": public_lottery_detail,
         "registered_members_count": registered_members_count,
         "cars_awarded_count": 2,
         "total_prize_value_etb": 1_000_000,
@@ -2656,7 +2766,10 @@ def _render_customer_page(
             {**db, "orders": customer_orders}
         ),
         "orders": customer_orders,
-        "sms_receipts": customer_sms_receipts,
+        "sms_receipts": [
+            _customer_public_sms_receipt(receipt, db)
+            for receipt in customer_sms_receipts
+        ],
         "customer_session": customer_session_payload,
         "members_by_lottery": (
             build_members_by_lottery(db)
@@ -2795,9 +2908,13 @@ def telebirr_checkout_page(
         {
             "request": request,
             **_template_globals(lang),
-            "order": order,
+            "order": _customer_public_order(order, db),
             "is_paid": is_paid_order(order),
-            "sms_receipt": sms_receipt,
+            "sms_receipt": (
+                _customer_public_sms_receipt(sms_receipt, db)
+                if sms_receipt
+                else None
+            ),
             "sandbox_mode": _is_telebirr_sandbox_effective(),
         },
     )
@@ -2994,10 +3111,20 @@ def company_portal(
         lottery for lottery in all_lotteries
         if str(lottery.get("id") or "") in assigned_lottery_ids
     ]
+    lottery_by_id = {
+        str(lottery.get("id") or ""): lottery
+        for lottery in db.get("lotteries", [])
+    }
     assigned_orders = [
-        o
-        for o in db["orders"]
-        if str(o.get("lotteryId") or "") in assigned_lottery_ids
+        {
+            **order,
+            "totalPaidEtb": calculate_order_ticket_revenue_etb(
+                order,
+                lottery_by_id.get(str(order.get("lotteryId") or "")),
+            ),
+        }
+        for order in db.get("orders", [])
+        if str(order.get("lotteryId") or "") in assigned_lottery_ids
     ]
 
     assigned_prizes = _sanitize_prizes(
@@ -3600,18 +3727,19 @@ def get_platform_state(request: Request, response: Response):
     customer = customer_session.get("customer")
     customer_phone = str(customer.get("compactPhone") or "") if customer else ""
     sms_receipts = [
-        receipt
+        _customer_public_sms_receipt(receipt, db)
         for receipt in db.get("sms_receipts", [])
         if customer_phone
         and normalize_phone_key(receipt.get("phoneNumber")) == customer_phone
     ]
     return {
         "lotteries": [
-            {
-                **l,
-                "serviceFeeEtb": get_lottery_service_fee_etb(l),
-                "requireFullSoldBeforeDraw": bool(l.get("requireFullSoldBeforeDraw", False)),
-            }
+            _customer_public_record(
+                {
+                    **l,
+                    "requireFullSoldBeforeDraw": bool(l.get("requireFullSoldBeforeDraw", False)),
+                }
+            )
             for l in public_lotteries
         ],
         "orders": customer_session.get("orders", []),
@@ -4322,7 +4450,20 @@ def list_operator_orders(request: Request):
     owned_ids = _operator_lottery_ids(db, staff)
     return {
         "orders": [
-            order
+            {
+                **order,
+                "totalPaidEtb": calculate_order_ticket_revenue_etb(
+                    order,
+                    next(
+                        (
+                            item
+                            for item in db.get("lotteries", [])
+                            if str(item.get("id") or "") == str(order.get("lotteryId") or "")
+                        ),
+                        None,
+                    ),
+                ),
+            }
             for order in db.get("orders", [])
             if str(order.get("lotteryId") or "") in owned_ids
         ]
@@ -4578,7 +4719,6 @@ def get_lottery_availability(lottery_id: str, response: Response):
         "ticketsSold": sold,
         "pendingCount": len(pending_nums),
         "remaining": max(0, cap - sold),
-        "serviceFeeEtb": get_lottery_service_fee_etb(lottery),
         "requireFullSoldBeforeDraw": bool(lottery.get("requireFullSoldBeforeDraw", False)),
         "permitNumber": lottery.get("permitNumber", ""),
         "inspectionLocation": lottery.get("inspectionLocation") or lottery.get("location", ""),
@@ -4972,10 +5112,8 @@ async def create_ticket_order(
             if duplicate_order_ids:
                 receipt_fields["duplicateReceiptOrderIds"] = duplicate_order_ids[:10]
 
-        # Server-authoritative per-lottery service fee calculation
-        per_ticket_fee = get_lottery_service_fee_etb(lottery)
-        service_fee = qty * per_ticket_fee
-        total_paid = (qty * lottery["ticketPriceEtb"]) + service_fee
+        service_fee = qty * SERVICE_FEE_PER_TICKET_ETB
+        total_paid = qty * int(lottery["ticketPriceEtb"])
 
         order_num = random.randint(10000, 99999)
         order_id = f"ORD-{order_num}"
@@ -5043,7 +5181,10 @@ async def create_ticket_order(
             operator_uid=str(lottery.get("operatorUid") or "").strip(),
         )
         store.save_all(db)
-        return JSONResponse(status_code=201, content=record)
+        return JSONResponse(
+            status_code=201,
+            content=_customer_public_order(record, db),
+        )
 
 
 @app.post("/api/orders/{order_id}/approve")
@@ -5070,6 +5211,10 @@ def approve_ticket_order(order_id: str, request: Request):
                 store.save_all(db)
             raise HTTPException(status_code=403, detail="Forbidden for this order.")
 
+        lottery = next((l for l in db["lotteries"] if l["id"] == order["lotteryId"]), None)
+        if not lottery:
+            raise HTTPException(status_code=404, detail="Lottery not found for order.")
+
         if str(order.get("status") or "").upper() == "CANCELLED":
             raise HTTPException(status_code=409, detail="Cancelled orders cannot be approved.")
 
@@ -5078,7 +5223,10 @@ def approve_ticket_order(order_id: str, request: Request):
                 "ok": True,
                 "idempotent": True,
                 "alreadyPaid": True,
-                "order": order,
+                "order": {
+                    **order,
+                    "totalPaidEtb": calculate_order_ticket_revenue_etb(order, lottery),
+                },
                 "smsReceipt": None,
             }
 
@@ -5089,10 +5237,6 @@ def approve_ticket_order(order_id: str, request: Request):
                 status_code=409,
                 detail=order.get("rejectionReason") or "Rejected or expired orders cannot be approved.",
             )
-
-        lottery = next((l for l in db["lotteries"] if l["id"] == order["lotteryId"]), None)
-        if not lottery:
-            raise HTTPException(status_code=404, detail="Lottery not found for order.")
 
         qty = len(order.get("ticketNumbers") or [])
         cap = min(int(lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY)), MAX_PARTICIPANTS_PER_LOTTERY)
@@ -5141,12 +5285,12 @@ def approve_ticket_order(order_id: str, request: Request):
             car_name=str(order.get("carName") or ""),
             order_id=str(order.get("id") or ""),
             ticket_numbers=list(order.get("ticketNumbers") or []),
-            total_paid_etb=int(order.get("totalPaidEtb", 0) or 0),
+            total_paid_etb=calculate_order_ticket_revenue_etb(order, lottery),
             title=f"Payment Approved · {order.get('carName', '')}",
             body=(
                 f"Your payment ({order.get('paymentChannel', 'Telebirr')} · "
                 f"{order.get('transactionRef') or order.get('telebirrRef')}) for "
-                f"{int(order.get('totalPaidEtb', 0) or 0):,} ETB was approved. "
+                f"{calculate_order_ticket_revenue_etb(order, lottery):,} ETB was approved. "
                 f"Your ticket(s) {approved_labels} are now confirmed in the Ticket Order List."
             ),
         )
@@ -5160,7 +5304,7 @@ def approve_ticket_order(order_id: str, request: Request):
             summary=(
                 f"Approved {order['id']} ({order.get('paymentChannel', 'Telebirr')} · "
                 f"{order.get('transactionRef') or order.get('telebirrRef')}) for "
-                f"{order.get('participantName', '')} — {int(order.get('totalPaidEtb', 0)):,} ETB."
+                f"{order.get('participantName', '')} — {calculate_order_ticket_revenue_etb(order, lottery):,} ETB."
             ),
             details="Tickets: " + ", ".join(display_combination(c) for c in (order.get("ticketNumbers") or [])),
         )
@@ -5170,7 +5314,10 @@ def approve_ticket_order(order_id: str, request: Request):
             "ok": True,
             "idempotent": False,
             "alreadyPaid": False,
-            "order": order,
+            "order": {
+                **order,
+                "totalPaidEtb": calculate_order_ticket_revenue_etb(order, lottery),
+            },
             "smsReceipt": None,
             "ticketsSold": lottery["ticketsSold"],
         }
@@ -5178,7 +5325,7 @@ def approve_ticket_order(order_id: str, request: Request):
 
 @app.post("/api/orders/{order_id}/reject")
 async def reject_ticket_order(order_id: str, request: Request):
-    rejection_reason = "Payment not received or incomplete — please pay the full amount including service fee and resubmit."
+    rejection_reason = "Payment not received or incomplete — please pay the full ticket amount and resubmit."
     try:
         raw_body = await request.body()
         if raw_body:
@@ -5204,6 +5351,10 @@ async def reject_ticket_order(order_id: str, request: Request):
         if not staff["is_admin"] and str(order.get("lotteryId") or "") not in _operator_lottery_ids(db, staff):
             raise HTTPException(status_code=403, detail="Forbidden for this order.")
 
+        lottery = next(
+            (item for item in db.get("lotteries", []) if item.get("id") == order.get("lotteryId")),
+            None,
+        )
         if str(order.get("status") or "").upper() == "CANCELLED":
             raise HTTPException(status_code=409, detail="Cancelled orders cannot be declined.")
 
@@ -5231,7 +5382,7 @@ async def reject_ticket_order(order_id: str, request: Request):
             car_name=str(order.get("carName") or ""),
             order_id=str(order.get("id") or ""),
             ticket_numbers=list(order.get("ticketNumbers") or []),
-            total_paid_etb=int(order.get("totalPaidEtb", 0) or 0),
+            total_paid_etb=calculate_order_ticket_revenue_etb(order, lottery),
             title=f"Order Declined · {order.get('carName', '')}",
             reason=rejection_reason,
             body=(
@@ -5250,7 +5401,13 @@ async def reject_ticket_order(order_id: str, request: Request):
             details="Released tickets: " + ", ".join(display_combination(c) for c in (order.get("ticketNumbers") or [])),
         )
         store.save_all(db)
-        return {"ok": True, "order": order}
+        return {
+            "ok": True,
+            "order": {
+                **order,
+                "totalPaidEtb": calculate_order_ticket_revenue_etb(order, lottery),
+            },
+        }
 
 
 @app.post("/api/admin/orders/{order_id}/cancel")
@@ -5416,9 +5573,8 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
             country=clean_country,
         )
 
-        per_ticket_fee = get_lottery_service_fee_etb(lottery)
-        service_fee = qty * per_ticket_fee
-        total_paid = (qty * lottery["ticketPriceEtb"]) + service_fee
+        service_fee = qty * SERVICE_FEE_PER_TICKET_ETB
+        total_paid = qty * int(lottery["ticketPriceEtb"])
         order_num = random.randint(10000, 99999)
         order_id = f"ORD-CASH-{order_num}"
         cash_ref = raw_cash_ref or f"CASH-{order_num}"
@@ -5621,7 +5777,7 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
         qty = max(1, len(nums))
         per_base = int(order.get("ticketPriceEtb") or lottery["ticketPriceEtb"])
         per_fee = round(int(order.get("serviceFeeEtb") or 0) / qty)
-        per_total = per_base + per_fee
+        per_total = per_base
         for idx, raw in enumerate(nums):
             t_num = parse_ticket_number_001_to_2000(raw) or str(raw)
             t_id = str(ticket_ids[idx]) if idx < len(ticket_ids) and ticket_ids[idx] else f"{order['id']}-{idx + 1}"
@@ -5666,13 +5822,25 @@ def get_order_detail(order_id: str):
         (s for s in db.get("sms_receipts", []) if s.get("orderId") == order_id),
         None,
     )
-    return {"order": order, "smsReceipt": sms_receipt}
+    return {
+        "order": _customer_public_order(order, db),
+        "smsReceipt": (
+            _customer_public_sms_receipt(sms_receipt, db)
+            if sms_receipt
+            else None
+        ),
+    }
 
 
 @app.get("/api/sms-receipts")
 def list_sms_receipts():
     db = store.get_all()
-    return {"receipts": db.get("sms_receipts", [])}
+    return {
+        "receipts": [
+            _customer_public_sms_receipt(receipt, db)
+            for receipt in db.get("sms_receipts", [])
+        ]
+    }
 
 
 @app.post("/api/payments/telebirr/notify")
@@ -5704,14 +5872,20 @@ async def telebirr_payment_notify(request: Request):
                     "ok": True,
                     "idempotent": True,
                     "cancelled": True,
-                    "order": order,
+                    "order": _customer_public_order(order, db),
                     "smsReceipt": None,
                 }
             if not is_paid_order(order):
                 order["status"] = "FAILED"
                 order["paymentStatus"] = "FAILED"
                 store.save_all(db)
-            return {"ok": True, "idempotent": False, "alreadyPaid": False, "order": order, "smsReceipt": None}
+            return {
+                "ok": True,
+                "idempotent": False,
+                "alreadyPaid": False,
+                "order": _customer_public_order(order, db),
+                "smsReceipt": None,
+            }
 
     with ORDER_TX_LOCK:
         db = store.get_all()
@@ -5745,7 +5919,7 @@ async def telebirr_payment_notify(request: Request):
                 "ok": True,
                 "idempotent": True,
                 "cancelled": True,
-                "order": order,
+                "order": _customer_public_order(order, db),
                 "smsReceipt": None,
             }
 
@@ -5760,8 +5934,12 @@ async def telebirr_payment_notify(request: Request):
                 "ok": True,
                 "idempotent": True,
                 "alreadyPaid": True,
-                "order": order,
-                "smsReceipt": existing_sms,
+                "order": _customer_public_order(order, db),
+                "smsReceipt": (
+                    _customer_public_sms_receipt(existing_sms, db)
+                    if existing_sms
+                    else None
+                ),
             }
 
         lottery = next((l for l in db["lotteries"] if l["id"] == order["lotteryId"]), None)
@@ -5811,8 +5989,8 @@ async def telebirr_payment_notify(request: Request):
             "ok": True,
             "idempotent": False,
             "alreadyPaid": False,
-            "order": order,
-            "smsReceipt": sms_receipt,
+            "order": _customer_public_order(order, db),
+            "smsReceipt": _customer_public_sms_receipt(sms_receipt, db),
             "ticketsSold": lottery["ticketsSold"],
         }
 

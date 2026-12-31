@@ -119,7 +119,6 @@
       }
     });
   }
-  var serviceFeePerTicket = 0;
   function speakCustomerGuide(step) {
     if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
       showCheckoutError('Audio guidance is not supported by this browser.');
@@ -1020,13 +1019,6 @@
     return null;
   }
 
-  function getLotteryFeePerTicket(lottery) {
-    if (lottery && lottery.serviceFeeEtb !== undefined && lottery.serviceFeeEtb !== null && !isNaN(Number(lottery.serviceFeeEtb))) {
-      return Math.max(0, Number(lottery.serviceFeeEtb));
-    }
-    return Math.max(0, serviceFeePerTicket);
-  }
-
   var initialAgentCode = '';
   try {
     var urlParams = new URLSearchParams(window.location.search);
@@ -1612,14 +1604,9 @@
       return ticketNumByCombo[c] || formatComboDisplay(c);
     });
     var qty = checkoutState.selectedTickets.length;
-    var feeRate = getLotteryFeePerTicket(checkoutState.lottery);
-    var subtotal = qty * checkoutState.lottery.ticketPriceEtb;
-    var fee = qty * feeRate;
-    var total = subtotal + fee;
+    var total = qty * checkoutState.lottery.ticketPriceEtb;
 
     var briefEl = document.getElementById('step2-order-brief');
-    var subEl = document.getElementById('step2-base-subtotal');
-    var feeEl = document.getElementById('step2-service-fee');
     var totalEl = document.getElementById('step2-total-payable');
     if (briefEl) {
       briefEl.textContent =
@@ -1632,8 +1619,6 @@
         chosenNums.join(', ') +
         ')';
     }
-    if (subEl) subEl.textContent = formatCurrency(subtotal);
-    if (feeEl) feeEl.textContent = formatCurrency(fee);
     if (totalEl) {
       totalEl.textContent = formatCurrency(total);
     }
@@ -1702,10 +1687,7 @@
     });
 
     var qty = checkoutState.selectedTickets.length;
-    var feeRate = getLotteryFeePerTicket(checkoutState.lottery);
-    var subtotal = qty * checkoutState.lottery.ticketPriceEtb;
-    var fee = qty * feeRate;
-    var total = subtotal + fee;
+    var total = qty * checkoutState.lottery.ticketPriceEtb;
 
     var countEl = document.getElementById('reserved-count');
     if (countEl) countEl.textContent = String(qty);
@@ -1745,18 +1727,8 @@
         });
       }
     }
-    var step1SubEl = document.getElementById('step1-base-subtotal');
-    if (step1SubEl) step1SubEl.textContent = formatCurrency(subtotal);
-    var step1FeeEl = document.getElementById('step1-service-fee');
-    if (step1FeeEl) step1FeeEl.textContent = formatCurrency(fee);
-    var step1RateNote = document.getElementById('step1-fee-rate-note');
-    if (step1RateNote) step1RateNote.textContent = formatCurrency(feeRate);
     var step1TotalEl = document.getElementById('step1-total-price');
     if (step1TotalEl) step1TotalEl.textContent = formatCurrency(total);
-    var feeNoteEl = document.getElementById('reserved-fee-note');
-    if (feeNoteEl) {
-      feeNoteEl.textContent = qty > 0 ? formatCurrency(subtotal) + ' + ' + formatCurrency(fee) : '';
-    }
   }
 
   function setupTelegramContactHelper() {
@@ -2503,7 +2475,6 @@
         { cls: 'py-3.5 pr-4 font-mono-tabular text-xs font-semibold text-amber-600 dark:text-amber-400', txt: record.telebirrRef + ' (' + statusLabel + ')' },
         { cls: 'py-3.5 px-4 font-medium text-slate-900 dark:text-white', txt: record.carName || '' },
         { cls: 'py-3.5 px-4 font-mono-tabular text-xs', txt: String((record.ticketNumbers || []).length) },
-        { cls: 'py-3.5 px-4 font-mono-tabular text-xs', txt: formatCurrency(record.serviceFeeEtb) },
         { cls: 'py-3.5 px-4 font-mono-tabular font-semibold text-slate-900 dark:text-white', txt: formatCurrency(record.totalPaidEtb) },
         { cls: 'py-3.5 pl-4 text-xs text-slate-500 dark:text-zinc-400 text-right', txt: record.purchasedAt || '' },
       ];

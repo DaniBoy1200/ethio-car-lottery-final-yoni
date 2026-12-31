@@ -1217,14 +1217,18 @@
                   <span class="block text-slate-500 dark:text-zinc-400">{{ t.portal.cashApprovedLabel }}</span>
                   <span class="font-mono-tabular font-semibold">{{ format_currency(fs.cashApprovedEtb) }}</span>
                 </div>
-                <div>
-                  <span data-i18n="portal.serviceFeesCollectedLabel" class="block text-slate-500 dark:text-zinc-400">{{ t.portal.serviceFeesCollectedLabel }}</span>
-                  <span class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.serviceFeesCollectedEtb) }}</span>
-                </div>
               </div>
               <div class="pt-2.5 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between text-sm">
                 <span class="font-medium text-slate-600 dark:text-zinc-300">{{ t.portal.grandTotalRevenueLabel }}</span>
                 <span class="font-mono-tabular font-bold text-emerald-600 dark:text-emerald-400">{{ format_currency(fs.grandTotalRevenueEtb) }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-3 text-xs">
+                <span data-i18n="portal.serviceFeesCollectedLabel" class="text-slate-500 dark:text-zinc-400">{{ t.portal.serviceFeesCollectedLabel }}</span>
+                <span class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.serviceFeesCollectedEtb) }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-3 text-xs">
+                <span data-i18n="portal.platformFeeDueThisMonthLabel" class="text-slate-500 dark:text-zinc-400">{{ t.portal.platformFeeDueThisMonthLabel }}</span>
+                <span class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.platformServiceFeeThisMonthEtb) }}</span>
               </div>
             </div>
             {% endfor %}
@@ -1987,5 +1991,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20261230-web-push"></script>
+<script src="/static/js/portal.js?v=20261230-ticket-only-totals"></script>
 {% endblock %}

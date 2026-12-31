@@ -5,7 +5,7 @@ import os
 import re
 import secrets
 import shutil
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -628,16 +628,13 @@ def build_financial_summaries(
         telebirr_etb = 0
         cbe_etb = 0
         cash_etb = 0
-        fees_etb = 0
         verified_orders = 0
 
         for order in db.get("orders", []):
             if order.get("lotteryId") != lid or not is_payment_collected_order(order):
                 continue
             verified_orders += 1
-            total = int(order.get("totalPaidEtb", 0) or 0)
-            fee = int(order.get("serviceFeeEtb", 0) or 0)
-            fees_etb += fee
+            total = calculate_order_ticket_revenue_etb(order, lot)
             channel = str(order.get("paymentChannel") or "Telebirr")
             if channel == "CBE":
                 cbe_etb += total
@@ -660,7 +657,8 @@ def build_financial_summaries(
                 "telebirrApprovedEtb": telebirr_etb,
                 "cbeApprovedEtb": cbe_etb,
                 "cashApprovedEtb": cash_etb,
-                "serviceFeesCollectedEtb": fees_etb,
+                "serviceFeesCollectedEtb": calculate_paid_ticket_service_fees_etb(db, lid),
+                "platformServiceFeeThisMonthEtb": calculate_paid_ticket_service_fees_this_month_etb(db, lid),
                 "grandTotalRevenueEtb": telebirr_etb + cbe_etb + cash_etb,
                 "verifiedOrderCount": verified_orders,
             }
@@ -668,16 +666,99 @@ def build_financial_summaries(
     return summaries
 
 
+EAT_TIMEZONE = timezone(timedelta(hours=3), "EAT")
+
+
+def calculate_order_ticket_count(order: dict[str, Any]) -> int:
+    counts = [
+        len(order.get("ticketNumbers") or []),
+        len(order.get("ticketIndexNumbers") or []),
+        len(order.get("ticketIds") or []),
+    ]
+    for key in ("ticketCount", "quantity"):
+        try:
+            counts.append(max(0, int(order.get(key) or 0)))
+        except (TypeError, ValueError):
+            continue
+    return max(counts, default=0)
+
+
+def calculate_order_ticket_revenue_etb(
+    order: dict[str, Any],
+    lottery: dict[str, Any] | None = None,
+) -> int:
+    price = order.get("ticketPriceEtb") or (lottery or {}).get("ticketPriceEtb") or 0
+    try:
+        ticket_price = max(0, int(price))
+    except (TypeError, ValueError):
+        ticket_price = 0
+    return calculate_order_ticket_count(order) * ticket_price
+
+
+def _order_paid_at_eat(order: dict[str, Any]) -> datetime | None:
+    raw_paid_at = next(
+        (
+            order.get(key)
+            for key in ("approvedAt", "paidAt", "paymentConfirmedAt", "purchasedAt")
+            if order.get(key)
+        ),
+        None,
+    )
+    paid_at: datetime | None = None
+    if isinstance(raw_paid_at, datetime):
+        paid_at = raw_paid_at
+    elif raw_paid_at:
+        value = str(raw_paid_at).strip()
+        try:
+            paid_at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            try:
+                paid_at = datetime.strptime(value, "%b %d, %Y · %H:%M")
+            except ValueError:
+                paid_at = None
+    if paid_at is None and order.get("purchasedAtMs"):
+        try:
+            paid_at = datetime.fromtimestamp(
+                float(order["purchasedAtMs"]) / 1000,
+                tz=timezone.utc,
+            )
+        except (TypeError, ValueError, OSError):
+            paid_at = None
+    if paid_at is None:
+        return None
+    if paid_at.tzinfo is None:
+        paid_at = paid_at.replace(tzinfo=EAT_TIMEZONE)
+    return paid_at.astimezone(EAT_TIMEZONE)
+
+
+def calculate_paid_ticket_service_fees_this_month_etb(
+    db: dict[str, Any],
+    lottery_id: str,
+    now: datetime | None = None,
+) -> int:
+    now_eat = (now or datetime.now(EAT_TIMEZONE)).astimezone(EAT_TIMEZONE)
+    start = now_eat.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    if start.month == 12:
+        next_month = start.replace(year=start.year + 1, month=1)
+    else:
+        next_month = start.replace(month=start.month + 1)
+    ticket_count = sum(
+        calculate_order_ticket_count(order)
+        for order in db.get("orders", [])
+        if str(order.get("lotteryId") or "") == lottery_id
+        and is_paid_order(order)
+        and (paid_at := _order_paid_at_eat(order)) is not None
+        and start <= paid_at < next_month
+    )
+    return round(ticket_count * SERVICE_FEE_PER_TICKET_ETB)
+
+
 def calculate_paid_ticket_service_fees_etb(
     db: dict[str, Any],
     lottery_id: str,
 ) -> int:
     ticket_count = sum(
-        max(
-            len(order.get("ticketNumbers") or []),
-            len(order.get("ticketIndexNumbers") or []),
-            len(order.get("ticketIds") or []),
-        )
+        calculate_order_ticket_count(order)
         for order in db.get("orders", [])
         if str(order.get("lotteryId") or "") == lottery_id and is_paid_order(order)
     )

@@ -108,10 +108,6 @@
           </div>
 
           <div class="rounded-xl border border-zinc-800 bg-[#090B0E] divide-y divide-zinc-800">
-            <div class="flex items-center justify-between px-4 py-3">
-              <span class="text-zinc-400">{{ t.telebirrCheckout.subtotalLabel }} ({{ order.ticketNumbers|length }} × {{ format_currency(order.ticketPriceEtb) }})</span>
-              <span class="font-mono-tabular font-medium text-white">{{ format_currency(order.ticketNumbers|length * order.ticketPriceEtb) }}</span>
-            </div>
             <div class="flex items-center justify-between px-4 py-4 bg-[#11151B]">
               <span class="font-semibold text-white">{{ t.telebirrCheckout.totalLabel }}</span>
               <span class="font-mono-tabular text-xl font-bold text-emerald-400">{{ format_currency(order.totalPaidEtb) }}</span>

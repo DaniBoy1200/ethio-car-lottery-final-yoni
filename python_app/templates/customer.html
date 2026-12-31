@@ -788,7 +788,6 @@
                     <th class="py-3 pr-4 font-medium">{{ t.dashboard.colRef }}</th>
                     <th class="py-3 px-4 font-medium">{{ t.dashboard.colVehicle }}</th>
                     <th class="py-3 px-4 font-medium">{{ t.dashboard.colTickets }}</th>
-                    <th class="py-3 px-4 font-medium">{{ t.dashboard.colServiceFee }}</th>
                     <th class="py-3 px-4 font-medium">{{ t.dashboard.colTotalPaid }}</th>
                     <th class="py-3 pl-4 font-medium text-right">{{ t.dashboard.colDate }}</th>
                   </tr>
@@ -802,7 +801,6 @@
                     </td>
                     <td class="py-3.5 px-4 font-medium text-slate-900 dark:text-white">{{ rec.carName }}</td>
                     <td class="py-3.5 px-4 font-mono-tabular text-xs">{{ rec.ticketNumbers|length }}</td>
-                    <td class="py-3.5 px-4 font-mono-tabular text-xs">{{ format_currency(rec.serviceFeeEtb) }}</td>
                     <td class="py-3.5 px-4 font-mono-tabular font-semibold text-slate-900 dark:text-white">{{ format_currency(rec.totalPaidEtb) }}</td>
                     <td class="py-3.5 pl-4 text-xs text-slate-500 dark:text-zinc-400 text-right">{{ rec.purchasedAt }}</td>
                   </tr>
@@ -1161,9 +1159,6 @@
                 <div id="step2-total-payable" class="font-mono-tabular text-base font-bold text-emerald-700 dark:text-emerald-300"></div>
               </div>
             </div>
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-emerald-500/20 text-[11px] text-slate-600 dark:text-zinc-300">
-              <span>{{ t.checkout.baseSubtotalLabel }}: <strong id="step2-base-subtotal" class="font-mono-tabular">0 {{ t.currency }}</strong></span>
-            </div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -1454,7 +1449,6 @@
   "lang": lang,
   "currency": t.currency,
   "activeSection": active_section,
-  "serviceFeePerTicket": service_fee_per_ticket,
   "maxParticipants": max_participants_cap,
   "lotteries": lotteries,
   "twitchChannel": twitch_channel,
@@ -1475,7 +1469,7 @@
     "dashboard": t.dashboard,
     "contact": t.contact,
     "checkout": t.checkout,
-    "portal": t.portal,
+    "portal": {"viewReceipt": t.portal.viewReceipt},
     "liveDraw": t.liveDraw,
     "winners": t.winners,
     "footer": t.footer
@@ -1490,5 +1484,5 @@
 <script src="/static/js/live_draw.js"></script>
 {% endif %}
 <script src="/static/js/qr_ticket_card.js"></script>
-<script src="/static/js/customer.js?v=20261230-web-push"></script>
+<script src="/static/js/customer.js?v=20261230-ticket-only-totals"></script>
 {% endblock %}
