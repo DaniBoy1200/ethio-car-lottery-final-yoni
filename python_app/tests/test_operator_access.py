@@ -494,6 +494,35 @@ class OperatorAccessTests(unittest.TestCase):
                     portal_i18n["portal"]["statusArchived"], archived_label
                 )
 
+    def test_operator_portal_translation_keys_exist_in_all_languages(self):
+        translations = main._template_globals("en")["operator_i18n"]
+        english = translations["en"]["portal"]
+        self.assertEqual(english["ticketBuyers"], "Ticket buyers")
+        self.assertEqual(
+            translations["am"]["portal"]["ticketBuyers"], "ትኬት የገዙ"
+        )
+        self.assertEqual(
+            translations["om"]["portal"]["ticketBuyers"], "Bitattoota tikeetii"
+        )
+
+        def assert_translation_tree(reference, translated, path="portal"):
+            self.assertIsInstance(translated, dict, path)
+            self.assertEqual(set(translated), set(reference), path)
+            for key, value in reference.items():
+                translated_value = translated[key]
+                key_path = f"{path}.{key}"
+                if isinstance(value, dict):
+                    assert_translation_tree(value, translated_value, key_path)
+                else:
+                    self.assertIsInstance(translated_value, str, key_path)
+                    self.assertTrue(translated_value.strip(), key_path)
+
+        for language in ("en", "am", "om"):
+            with self.subTest(language=language):
+                assert_translation_tree(
+                    english, translations[language]["portal"]
+                )
+
     def test_admin_console_has_no_car_lottery_management_section(self):
         self.db.clear()
         self.db.update(default_seed_data())

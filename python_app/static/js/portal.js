@@ -194,8 +194,7 @@
   };
 
   function broadcastPushText(lang, key) {
-    var dictionary = broadcastPushI18n[lang] || broadcastPushI18n.en;
-    return dictionary[key] || broadcastPushI18n.en[key] || key;
+    return translate(lang, key, broadcastPushI18n);
   }
 
   function applyBroadcastPushLanguage(lang) {
@@ -209,8 +208,7 @@
   applyBroadcastPushLanguage(boot.lang || 'en');
 
   function vehicleImageText(lang, key) {
-    var strings = vehicleImageI18n[lang] || vehicleImageI18n.en || {};
-    return strings[key] || key;
+    return translate(lang, key, vehicleImageI18n);
   }
 
   function applyVehicleImageLanguage(lang) {
@@ -227,8 +225,7 @@
   }
 
   function operatorSectionText(lang, key) {
-    var strings = operatorSectionI18n[lang] || operatorSectionI18n.en || {};
-    return strings[key] || key;
+    return translate(lang, key, operatorSectionI18n);
   }
 
   function applyOperatorSectionLanguage(lang) {
@@ -242,8 +239,7 @@
   }
 
   function manualWinnerText(lang, key) {
-    var strings = manualWinnerI18n[lang] || manualWinnerI18n.en;
-    return strings[key] || manualWinnerI18n.en[key] || key;
+    return translate(lang, key, manualWinnerI18n);
   }
 
   function applyManualWinnerLanguage(lang) {
@@ -265,8 +261,7 @@
   }
 
   function offlineCountryText(lang, key) {
-    var strings = offlineCountryI18n[lang] || offlineCountryI18n.en || {};
-    return strings[key] || '';
+    return translate(lang, key, offlineCountryI18n);
   }
 
   function applyOfflineCountryLanguage(lang) {
@@ -286,16 +281,104 @@
     }
   }
 
-  function i18nLookup(lang, key) {
+  function translate(lang, key, dictionary) {
     var parts = String(key || '').split('.');
-    var value = operatorI18n[lang];
-    for (var i = 0; i < parts.length && value; i++) value = value[parts[i]];
-    if (typeof value === 'string') return value;
-    value = operatorI18n.en;
-    for (var j = 0; j < parts.length && value; j++) value = value[parts[j]];
-    if (typeof value === 'string') return value;
+    dictionary = dictionary || operatorI18n;
+    function lookup(language) {
+      var value = dictionary[language];
+      for (var i = 0; i < parts.length && value; i++) value = value[parts[i]];
+      return typeof value === 'string' ? value : '';
+    }
+    var value = lookup(lang) || lookup('en');
+    if (value) return value;
     var fallback = String(key || '').split('.').pop().replace(/([a-z])([A-Z])/g, '$1 $2');
     return fallback ? fallback.charAt(0).toUpperCase() + fallback.slice(1) : '';
+  }
+
+  function i18nLookup(lang, key) {
+    return translate(lang, key);
+  }
+
+  function memberPortalText(lang, key, values) {
+    var text = i18nLookup(lang, 'portal.' + key);
+    Object.keys(values || {}).forEach(function (name) {
+      text = text.replace(new RegExp('\\{' + name + '\\}', 'g'), String(values[name]));
+    });
+    return text;
+  }
+
+  function memberStatusText(lang, rawStatus) {
+    var normalized = String(rawStatus || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    var statusKeys = {
+      active: 'memberStatusActive',
+      approved: 'memberStatusApproved',
+      archived: 'memberStatusArchived',
+      cancelled: 'memberStatusCancelled',
+      canceled: 'memberStatusCancelled',
+      completed: 'memberStatusCompleted',
+      confirmed: 'memberStatusConfirmed',
+      confirmed_paid: 'memberStatusPaid',
+      current_draw: 'memberStatusCurrentDraw',
+      drawn: 'memberStatusDrawn',
+      expired: 'memberStatusExpired',
+      failed: 'memberStatusFailed',
+      paid: 'memberStatusPaid',
+      paused: 'memberStatusPaused',
+      pending: 'memberStatusPending',
+      payment_pending: 'memberStatusPending',
+      awaiting_payment: 'memberStatusPending',
+      previous_draw: 'memberStatusPreviousDraw',
+      previous_round: 'memberStatusPreviousRound',
+      rejected: 'memberStatusRejected',
+      reserved: 'memberStatusReserved',
+      refunded: 'memberStatusRefunded',
+      sold: 'memberStatusSold',
+      winner: 'memberStatusWinner'
+    };
+    return memberPortalText(lang, statusKeys[normalized] || 'memberStatusUnknown');
+  }
+
+  function portalLocale(lang) {
+    return ({ en: 'en-US', am: 'am-ET', om: 'om-ET' })[lang] || 'en-US';
+  }
+
+  function memberNumber(value, lang) {
+    var number = Number(value);
+    return (Number.isFinite(number) ? number : 0).toLocaleString(portalLocale(lang));
+  }
+
+  function applyMemberPortalLanguage(lang) {
+    document.querySelectorAll('[data-member-status-label]').forEach(function (element) {
+      element.textContent = memberStatusText(lang, element.getAttribute('data-member-status-value'));
+    });
+    document.querySelectorAll('[data-member-summary]').forEach(function (element) {
+      var tickets = memberNumber(element.getAttribute('data-ticket-count'), lang);
+      var members = memberNumber(element.getAttribute('data-member-count'), lang);
+      var summary = memberPortalText(lang, 'participatingTicketsCount', { count: tickets });
+      if (element.getAttribute('data-member-summary') !== 'tickets-only') {
+        summary += ' · ' + memberPortalText(lang, 'membersCount', { count: members });
+      }
+      element.textContent = summary;
+    });
+    document.querySelectorAll('[data-member-ticket-count-label]').forEach(function (element) {
+      element.textContent = memberPortalText(lang, 'memberTicketsCount', {
+        count: memberNumber(element.getAttribute('data-member-ticket-count'), lang)
+      });
+    });
+    document.querySelectorAll('[data-member-modal-name]').forEach(function (element) {
+      element.setAttribute('aria-label', memberPortalText(lang, 'memberDirectoryAria', {
+        name: element.getAttribute('data-member-modal-name') || ''
+      }));
+    });
+    var previewToggle = document.getElementById('toggle-test-member-preview');
+    var previewCard = document.getElementById('test-member-preview-card');
+    if (previewToggle && previewCard && !previewCard.classList.contains('hidden')) {
+      previewToggle.textContent = memberPortalText(lang, 'hideTestMembers');
+    }
   }
 
   var titleKeys = {
@@ -412,6 +495,9 @@
   function setLanguage(nextLang) {
     if (nextLang !== 'en' && nextLang !== 'am' && nextLang !== 'om') nextLang = 'en';
     boot.lang = nextLang;
+    if (operatorI18n[nextLang] && operatorI18n[nextLang].portal) {
+      portalLabels = operatorI18n[nextLang].portal;
+    }
     document.documentElement.lang = nextLang;
     try {
       localStorage.setItem(LANG_STORAGE_KEY, nextLang);
@@ -439,16 +525,31 @@
       var text = i18nLookup(nextLang, el.getAttribute('data-i18n-aria'));
       if (text) el.setAttribute('aria-label', text);
     });
+    document.querySelectorAll('[data-i18n-title]').forEach(function (el) {
+      el.setAttribute('title', i18nLookup(nextLang, el.getAttribute('data-i18n-title')));
+    });
+    document.querySelectorAll('[data-i18n-alt]').forEach(function (el) {
+      el.setAttribute('alt', i18nLookup(nextLang, el.getAttribute('data-i18n-alt')));
+    });
+    document.querySelectorAll('[data-i18n-reject-preset]').forEach(function (el) {
+      el.setAttribute('data-reject-preset', i18nLookup(nextLang, el.getAttribute('data-i18n-reject-preset')));
+    });
+    document.querySelectorAll('[data-i18n-aria-prefix]').forEach(function (el) {
+      var prefix = i18nLookup(nextLang, el.getAttribute('data-i18n-aria-prefix'));
+      var suffix = el.getAttribute('data-i18n-aria-suffix') || '';
+      el.setAttribute('aria-label', suffix ? prefix + ' — ' + suffix : prefix);
+    });
     applyVehicleImageLanguage(nextLang);
     applyOperatorSectionLanguage(nextLang);
+    applyMemberPortalLanguage(nextLang);
     applyOfflineCountryLanguage(nextLang);
     applyManualWinnerLanguage(nextLang);
     applyPrizeConfigurationLanguage(nextLang);
     applyBroadcastPushLanguage(nextLang);
-    if (operatorI18n[nextLang] && operatorI18n[nextLang].portal) {
-      portalLabels = operatorI18n[nextLang].portal;
-    }
     if (offlineLotterySelect) renderOfflineTicketPicker();
+    if (typeof renderOperatorNotifications === 'function' && notifListEl) {
+      renderOperatorNotifications();
+    }
     if (notificationHistoryBody && notificationCampaigns) {
       renderAdminNotificationHistory({ notifications: notificationCampaigns });
     }
@@ -460,6 +561,8 @@
         : i18nLookup(nextLang, titleKeys[activePortalTab()] || titleKeys.overview);
     }
     if (typeof updateLotteryCountdowns === 'function') updateLotteryCountdowns();
+    if (typeof updateHoldCountdowns === 'function') updateHoldCountdowns();
+    if (typeof renderLotteryActionDialog === 'function') renderLotteryActionDialog();
   }
 
   if (boot.lang) setLanguage(boot.lang);
@@ -1070,7 +1173,7 @@
     if (!raw) return '—';
     var date = new Date(raw);
     if (Number.isNaN(date.getTime())) return String(raw);
-    return date.toLocaleString();
+    return date.toLocaleString(portalLocale(boot.lang || 'en'));
   }
 
   function appendNotificationCell(row, value, className) {
@@ -1128,7 +1231,7 @@
     ].forEach(function (entry) {
       var el = document.getElementById('notification-kpi-' + entry[0]);
       var value = Number(entry[1] || 0);
-      if (el) el.textContent = (Number.isFinite(value) ? value : 0).toLocaleString();
+      if (el) el.textContent = (Number.isFinite(value) ? value : 0).toLocaleString(portalLocale(boot.lang || 'en'));
     });
 
     while (notificationHistoryBody.firstChild) notificationHistoryBody.removeChild(notificationHistoryBody.firstChild);
@@ -1157,37 +1260,53 @@
           : campaign.scheduledAt),
         'px-4 py-3 align-top whitespace-nowrap'
       );
-      var statusCell = appendNotificationCell(row, String(campaign.status || '').toLowerCase(), 'px-4 py-3 align-top');
+      var statusCell = appendNotificationCell(row, '', 'px-4 py-3 align-top');
       var statusBadge = document.createElement('span');
+      var statusKeys = {
+        SENT: 'notificationStatusSent',
+        SCHEDULED: 'notificationScheduleLater',
+        QUEUED: 'notificationStatusQueued',
+        DISPATCHING: 'notificationStatusDispatching',
+        FAILED: 'notificationStatusFailed',
+        CANCELLED: 'notificationStatusCancelled'
+      };
       statusBadge.className = 'inline-flex rounded-full px-2 py-1 text-[10px] font-bold uppercase ' +
         (campaign.status === 'SENT'
           ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
           : campaign.status === 'SCHEDULED' || campaign.status === 'QUEUED' || campaign.status === 'DISPATCHING'
             ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
             : 'bg-red-500/10 text-red-700 dark:text-red-300');
-      statusBadge.textContent = String(campaign.status || '').replace('_', ' ');
-      statusCell.textContent = '';
+      statusBadge.textContent = i18nLookup(
+        boot.lang || 'en',
+        'portal.' + (statusKeys[campaign.status] || 'notificationStatusUnknown')
+      );
       statusCell.appendChild(statusBadge);
-      appendNotificationCell(row, Number(metrics.totalTargeted || 0).toLocaleString());
-      appendNotificationCell(row, Number(metrics.delivered || 0).toLocaleString());
-      var failedCell = appendNotificationCell(row, Number(metrics.failed || 0).toLocaleString());
+      appendNotificationCell(row, Number(metrics.totalTargeted || 0).toLocaleString(portalLocale(boot.lang || 'en')));
+      appendNotificationCell(row, Number(metrics.delivered || 0).toLocaleString(portalLocale(boot.lang || 'en')));
+      var failedCell = appendNotificationCell(row, Number(metrics.failed || 0).toLocaleString(portalLocale(boot.lang || 'en')));
       if (Number(metrics.smsFailed || 0) > 0) {
         var smsFailure = document.createElement('span');
         smsFailure.className = 'mt-1 block text-[10px] text-amber-700 dark:text-amber-300';
-        smsFailure.textContent = 'SMS failed: ' + Number(metrics.smsFailed).toLocaleString();
+        smsFailure.textContent = memberPortalText(boot.lang || 'en', 'smsFailedCount', {
+          count: Number(metrics.smsFailed).toLocaleString(portalLocale(boot.lang || 'en'))
+        });
         failedCell.appendChild(smsFailure);
       }
       if (Number(metrics.pushNotReachable || 0) > 0) {
         var pushUnreachable = document.createElement('span');
         pushUnreachable.className = 'mt-1 block text-[10px] text-slate-500 dark:text-zinc-400';
         pushUnreachable.textContent =
-          Number(metrics.pushNotReachable).toLocaleString() + ' ' +
+          Number(metrics.pushNotReachable).toLocaleString(portalLocale(boot.lang || 'en')) + ' ' +
           broadcastPushText(boot.lang || 'en', 'notReachableByPush');
         failedCell.appendChild(pushUnreachable);
       }
       appendNotificationCell(
         row,
-        Number(metrics.read || 0).toLocaleString() + ' (' + Number(metrics.readPercent || 0).toFixed(1) + '%)',
+        Number(metrics.read || 0).toLocaleString(portalLocale(boot.lang || 'en')) + ' (' +
+          Number(metrics.readPercent || 0).toLocaleString(portalLocale(boot.lang || 'en'), {
+            minimumFractionDigits: 1,
+            maximumFractionDigits: 1
+          }) + '%)',
         'px-4 py-3 align-top whitespace-nowrap'
       );
       var actionCell = document.createElement('td');
@@ -1670,7 +1789,9 @@
       }
       var hrs = Math.floor(diffMs / 3600000);
       var mins = Math.floor((diffMs % 3600000) / 60000);
-      el.textContent = prefix + hrs + 'h ' + mins + 'm';
+      el.textContent = prefix + ' ' +
+        hrs.toLocaleString(portalLocale(boot.lang || 'en')) + memberPortalText(boot.lang || 'en', 'hourShort') + ' ' +
+        mins.toLocaleString(portalLocale(boot.lang || 'en')) + memberPortalText(boot.lang || 'en', 'minuteShort');
     });
   }
   updateHoldCountdowns();
@@ -2305,7 +2426,9 @@
         } else {
           await apiRequest('/api/lotteries', 'POST', payload);
         }
-        reloadWithFlash('Created new vehicle lottery "' + payload.name + '".');
+        reloadWithFlash(memberPortalText(boot.lang || 'en', 'lotteryCreated', {
+          name: payload.name
+        }));
       } catch (err) {
         if (imageFile) showVehicleImageRawError(imageState, err.message);
         else showCreateError(err.message);
@@ -2524,7 +2647,9 @@
           setVehicleImageMessage(imageState, imageState.status, 'removing');
           await apiRequest('/api/lotteries/' + encodeURIComponent(id) + '/image', 'DELETE');
         }
-        reloadWithFlash('Updated "' + cleanName + '".');
+        reloadWithFlash(memberPortalText(boot.lang || 'en', 'lotteryUpdated', {
+          name: cleanName
+        }));
       } catch (err) {
         if (vehicleDetailsSaved && (editImageFile || removeImage)) {
           showVehicleImageRawError(imageState, err.message);
@@ -2545,7 +2670,9 @@
       var id = btn.getAttribute('data-toggle-lottery');
       try {
         var res = await apiRequest('/api/lotteries/' + encodeURIComponent(id) + '/toggle', 'POST');
-        reloadWithFlash('Lottery status updated to ' + res.status + '.');
+        reloadWithFlash(memberPortalText(boot.lang || 'en', 'lotteryStatusUpdated', {
+          status: memberStatusText(boot.lang || 'en', res.status)
+        }));
       } catch (err) {
         showBanner(err.message);
       }
@@ -2577,10 +2704,10 @@
       var prefix = i18nLookup(boot.lang || 'en', 'portal.drawIn');
       if (days > 0) {
         var dayLabel = i18nLookup(boot.lang || 'en', days === 1 ? 'portal.day' : 'portal.days');
-        el.textContent = prefix + ' ' + days + ' ' + dayLabel;
+        el.textContent = prefix + ' ' + days.toLocaleString(portalLocale(boot.lang || 'en')) + ' ' + dayLabel;
       } else {
         var hourLabel = i18nLookup(boot.lang || 'en', hours === 1 ? 'portal.hour' : 'portal.hours');
-        el.textContent = prefix + ' ' + hours + ' ' + hourLabel;
+        el.textContent = prefix + ' ' + hours.toLocaleString(portalLocale(boot.lang || 'en')) + ' ' + hourLabel;
       }
       el.classList.remove('text-red-600');
     });
@@ -2594,14 +2721,26 @@
   var lotteryActionCancel = document.getElementById('lottery-action-dialog-cancel');
   var pendingLotteryAction = null;
 
-  function openLotteryActionDialog(action, id, name) {
-    pendingLotteryAction = { action: action, id: id };
+  function renderLotteryActionDialog() {
+    if (!pendingLotteryAction) return;
     if (lotteryActionMessage) {
-      lotteryActionMessage.textContent = action === 'delete'
-        ? 'Delete "' + name + '"? This cannot be undone.'
-        : 'Archive "' + name + '"? It will be removed from the customer page.';
+      lotteryActionMessage.textContent = memberPortalText(
+        boot.lang || 'en',
+        pendingLotteryAction.action === 'delete' ? 'deleteLotteryConfirm' : 'archiveLotteryConfirm',
+        { name: pendingLotteryAction.name }
+      );
     }
-    if (lotteryActionConfirm) lotteryActionConfirm.textContent = action === 'delete' ? 'Delete' : 'Archive';
+    if (lotteryActionConfirm) {
+      lotteryActionConfirm.textContent = i18nLookup(
+        boot.lang || 'en',
+        pendingLotteryAction.action === 'delete' ? 'portal.delete' : 'portal.archive'
+      );
+    }
+  }
+
+  function openLotteryActionDialog(action, id, name) {
+    pendingLotteryAction = { action: action, id: id, name: name };
+    renderLotteryActionDialog();
     if (lotteryActionDialog) lotteryActionDialog.classList.remove('hidden');
   }
 
@@ -2626,7 +2765,10 @@
         ? '/api/lotteries/' + encodeURIComponent(action.id)
         : '/api/lotteries/' + encodeURIComponent(action.id) + '/archive';
       await apiRequest(endpoint, method);
-      reloadWithFlash(action.action === 'delete' ? 'Lottery deleted.' : 'Lottery archived.');
+      reloadWithFlash(memberPortalText(
+        boot.lang || 'en',
+        action.action === 'delete' ? 'lotteryDeleted' : 'lotteryArchived'
+      ));
     } catch (err) {
       showBanner(err.message);
     }
@@ -3902,8 +4044,10 @@
           }
         }
         closeModal('portal-offline-modal');
-        showBanner('Cash booking saved. Reference: ' + (res.order && (res.order.prepayId || res.order.transactionRef) || ordId));
-        reloadWithFlash('Cash booking saved: ' + ordId);
+        showBanner(memberPortalText(boot.lang || 'en', 'cashBookingSaved', {
+          id: res.order && (res.order.prepayId || res.order.transactionRef) || ordId
+        }));
+        reloadWithFlash(memberPortalText(boot.lang || 'en', 'cashBookingSaved', { id: ordId }));
       } catch (err) {
         var errorMessage = err && err.message ? err.message : String(err);
         var isCountryError = /country|region/i.test(errorMessage);
