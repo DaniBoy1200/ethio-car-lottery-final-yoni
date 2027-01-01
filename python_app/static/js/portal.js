@@ -16,7 +16,7 @@
     var href = link.getAttribute('href') || '';
     if (href.indexOf('/static/css/styles.css') === -1) return;
     var stylesheetUrl = new URL(href, window.location.href);
-    stylesheetUrl.searchParams.set('v', '20270101-table-scroll');
+    stylesheetUrl.searchParams.set('v', '20270101-winner-location');
     link.href = stylesheetUrl.toString();
   });
   var manualWinnerI18n = {
@@ -5619,6 +5619,7 @@
       drawAt: drawAt.toISOString(),
       tiktokUrl: document.getElementById('manual-winner-tiktok').value.trim(),
       prizeName: document.getElementById('manual-winner-prize').value.trim(),
+      winnerCity: document.getElementById('manual-winner-location').value.trim(),
       note: document.getElementById('manual-winner-note').value.trim(),
       extraWinners: extraWinners,
       reason: reason
@@ -5658,6 +5659,10 @@
       document.getElementById('manual-winner-preview-phone').textContent = data.ticket.maskedPhone || '—';
       document.getElementById('manual-winner-preview-region').textContent = data.ticket.region || '—';
       document.getElementById('manual-winner-preview-order').textContent = data.ticket.orderReference || '—';
+      var winnerLocationInput = document.getElementById('manual-winner-location');
+      if (winnerLocationInput) {
+        winnerLocationInput.value = data.ticket.city || data.ticket.location || '';
+      }
       document.getElementById('manual-winner-preview-card').classList.remove('hidden');
       var cancelCorrection = document.getElementById('manual-winner-cancel-correction');
       if (cancelCorrection) cancelCorrection.classList.toggle('hidden', !correctionId);

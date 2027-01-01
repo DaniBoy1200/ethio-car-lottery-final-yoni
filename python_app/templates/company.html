@@ -642,13 +642,12 @@
               {% if round.members %}
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2" data-member-directory-list>
                 {% for member in round.members %}
-                <article data-member-directory-row data-member-search="{{ (member.fullName + ' ' + member.phoneNumber + ' ' + (member.country or '') + ' ' + (member.location or '') + ' ' + (member.tickets|map(attribute='number')|join(' ')) + ' ' + (member.references|join(' ')))|lower }}" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4">
+                <article data-member-directory-row data-member-search="{{ (member.fullName + ' ' + member.maskedPhone + ' ' + (member.country or '') + ' ' + (member.city or member.location or '') + ' ' + (member.subCity or '') + ' ' + (member.tickets|map(attribute='number')|join(' ')) + ' ' + (member.references|join(' ')))|lower }}" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4">
                   <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0">
                       <h4 class="truncate text-sm font-bold text-slate-900 dark:text-white">{{ member.fullName }}</h4>
-                      <p class="mt-1 font-mono-tabular text-xs text-slate-600 dark:text-zinc-300">{% if member.phoneNumber %}{{ member.phoneNumber }}{% else %}<span data-i18n="portal.phoneNotRecorded">Phone not recorded</span>{% endif %}</p>
-                      <p class="mt-1 text-xs text-slate-500 dark:text-zinc-400"><span data-offline-country-label>{{ operator_i18n[lang].customerAuth.countryLabel }}</span>: {{ member.country or '—' }}</p>
-                      {% if member.location %}<p class="mt-1 text-xs text-slate-500 dark:text-zinc-400">{{ member.location }}</p>{% endif %}
+                      <p class="mt-1 font-mono-tabular text-xs text-slate-600 dark:text-zinc-300">{% if member.maskedPhone %}{{ member.maskedPhone }}{% else %}<span data-i18n="portal.phoneNotRecorded">Phone not recorded</span>{% endif %}</p>
+                      <p class="mt-1 text-xs text-slate-500 dark:text-zinc-400"><span data-i18n="portal.memberLocationLabel">{{ operator_i18n[lang].portal.memberLocationLabel }}</span>: {{ member.country or '—' }} · {{ member.city or member.location or '—' }} · {{ member.subCity or '—' }}</p>
                     </div>
                     <span data-member-ticket-count-label data-member-ticket-count="{{ member.tickets|length }}" class="shrink-0 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">{{ member.tickets|length }} tickets</span>
                   </div>
@@ -770,6 +769,10 @@
                   <input id="manual-winner-ticket" type="text" inputmode="numeric" pattern="[0-9]{1,6}" maxlength="6" required class="min-w-0 flex-1 rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm font-mono-tabular" data-manual-winner-placeholder="ticketPlaceholder" />
                   <button id="manual-winner-preview-button" type="button" class="shrink-0 rounded-lg bg-slate-900 dark:bg-zinc-700 px-3 py-2 text-xs font-semibold text-white" data-manual-winner-i18n="previewTicket"></button>
                 </div>
+              </div>
+              <div>
+                <label for="manual-winner-location" data-i18n="portal.winnerNeighborhoodCity" class="block text-xs font-semibold mb-1.5">{{ operator_i18n[lang].portal.winnerNeighborhoodCity }}</label>
+                <input id="manual-winner-location" type="text" maxlength="160" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm" />
               </div>
               <div>
                 <label for="manual-winner-datetime" class="block text-xs font-semibold mb-1.5" data-manual-winner-i18n="drawTime"></label>
@@ -1487,6 +1490,7 @@
                 <th class="py-3 px-4 font-medium" data-manual-winner-i18n="source"></th>
                 <th class="py-3 px-4 font-medium" data-manual-winner-i18n="watch"></th>
                 <th class="py-3 px-4 font-medium"><span data-i18n="winners.colTicketId">{{ t.winners.colTicketId }}</span></th>
+                <th class="py-3 px-4 font-medium"><span data-i18n="portal.winnerLocationLabel">{{ operator_i18n[lang].portal.winnerLocationLabel }}</span></th>
                 <th class="py-3 px-5 font-medium text-right"><span data-i18n="winners.colTime">{{ t.winners.colTime }}</span></th>
               </tr>
             </thead>
@@ -1520,11 +1524,12 @@
                 </td>
                 <td class="py-3 px-4 font-mono-tabular text-xs">
                   {% if row.winningTicketId %}
-                    #{{ row.combination }} · {{ row.winningTicketId }}{{ ' · ' + row.participantName if row.participantName else '' }}{{ ' · ' + row.country if row.country else '' }}
+                    #{{ row.combination }} · {{ row.winningTicketId }}{{ ' · ' + row.participantName if row.participantName else '' }}
                   {% else %}
                     —
                   {% endif %}
                 </td>
+                <td class="py-3 px-4 text-xs">{{ row.winnerLocationDisplay or '— · — · —' }}</td>
                 <td class="py-3 px-5 text-xs text-slate-500 dark:text-zinc-400 text-right whitespace-nowrap">{{ row.timestampDisplay }}</td>
               </tr>
               {% endfor %}
@@ -2196,5 +2201,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20270101-table-scroll"></script>
+<script src="/static/js/portal.js?v=20270101-winner-location"></script>
 {% endblock %}

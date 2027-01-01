@@ -99,6 +99,96 @@ class MemberCountryTests(unittest.TestCase):
         )[0]
         self.assertEqual(legacy["members"][0]["country"], "")
 
+    def test_member_directory_reads_existing_location_without_assuming_sub_city(self):
+        member = build_members_by_lottery(
+            {
+                "orders": [
+                    {
+                        "id": "ORD-LOCATION",
+                        "lotteryId": "lot-1",
+                        "status": "PAID",
+                        "phoneNumber": "+251 911 000 111",
+                        "participantName": "Test Member",
+                        "ticketNumbers": ["0001"],
+                        "country": "Ethiopia",
+                    }
+                ],
+                "participants": [
+                    {
+                        "compactPhone": "+251 911 000 111",
+                        "country": "Ethiopia",
+                        "location": "Bole, Addis Ababa",
+                    }
+                ],
+                "lotteries": [{"id": "lot-1", "name": "Test Car", "status": "active"}],
+                "draw_results": [],
+                "prizes": [],
+            }
+        )[0]["members"][0]
+
+        self.assertEqual(member["country"], "Ethiopia")
+        self.assertEqual(member["city"], "Bole, Addis Ababa")
+        self.assertEqual(member["subCity"], "")
+
+        structured = build_members_by_lottery(
+            {
+                "orders": [
+                    {
+                        "id": "ORD-STRUCTURED",
+                        "lotteryId": "lot-1",
+                        "status": "PAID",
+                        "phoneNumber": "+251 911 000 111",
+                        "participantName": "Test Member",
+                        "ticketNumbers": ["0001"],
+                        "country": "Ethiopia",
+                        "city": "Addis Ababa",
+                        "subCity": "Bole",
+                    }
+                ],
+                "participants": [],
+                "lotteries": [{"id": "lot-1", "name": "Test Car", "status": "active"}],
+                "draw_results": [],
+                "prizes": [],
+            }
+        )[0]["members"][0]
+        self.assertEqual(structured["city"], "Addis Ababa")
+        self.assertEqual(structured["subCity"], "Bole")
+
+    def test_operator_member_location_labels_are_translated_and_phones_stay_masked(self):
+        labels = {
+            lang: main._template_globals(lang)["operator_i18n"][lang]["portal"]
+            for lang in ("en", "am", "om")
+        }
+        for portal in labels.values():
+            self.assertTrue(portal["winnerLocationLabel"])
+            self.assertTrue(portal["memberLocationLabel"])
+
+        rounds = main._mask_operator_member_phones(
+            build_members_by_lottery(
+                {
+                    "orders": [
+                        {
+                            "id": "ORD-MASK",
+                            "lotteryId": "lot-1",
+                            "status": "PAID",
+                            "phoneNumber": "+251 911 000 111",
+                            "participantName": "Test Member",
+                            "ticketNumbers": ["0001"],
+                            "country": "Ethiopia",
+                        }
+                    ],
+                    "participants": [],
+                    "lotteries": [{"id": "lot-1", "name": "Test Car", "status": "active"}],
+                    "draw_results": [],
+                    "prizes": [],
+                },
+                show_full_phone=True,
+            )
+        )
+        member = rounds[0]["members"][0]
+        self.assertEqual(member["phoneNumber"], member["maskedPhone"])
+        self.assertNotIn("+251 911 000 111", str(rounds))
+
 
 if __name__ == "__main__":
     unittest.main()

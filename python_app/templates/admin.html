@@ -601,7 +601,7 @@
             <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
               <tr>
                 <th class="py-3 px-6 font-medium">Winner</th>
-                <th class="py-3 px-4 font-medium">City</th>
+                <th class="py-3 px-4 font-medium" data-i18n="portal.winnerLocationLabel">{{ operator_i18n[lang].portal.winnerLocationLabel }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.rules.colVehicle }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.rules.colWinning }}</th>
                 <th class="py-3 px-6 font-medium">{{ t.rules.colDrawId }}</th>
@@ -615,7 +615,7 @@
               {% for w in winners %}
               <tr>
                 <td class="py-3 px-6 font-medium">{{ w.maskedName }} <span class="block font-mono-tabular text-[11px] text-slate-500">{{ w.maskedPhone or '' }}</span></td>
-                <td class="py-3 px-4 text-xs">{{ w.city }}</td>
+                <td class="py-3 px-4 text-xs">{{ w.winnerLocationDisplay or '— · — · —' }}</td>
                 <td class="py-3 px-4 text-xs">{{ w.carWon }}</td>
                 <td class="py-3 px-4 font-mono-tabular text-xs font-semibold text-emerald-600 dark:text-emerald-400">{{ display_combination(w.ticketNumber) }} <span class="block text-[11px] text-amber-500">{{ w.winningTicketId or '' }}</span></td>
                 <td class="py-3 px-6 font-mono-tabular text-xs">{{ w.auditRef }}</td>
@@ -824,6 +824,7 @@
                 <th class="py-3 px-4 font-medium" data-manual-winner-i18n="operator"></th>
                 <th class="py-3 px-4 font-medium" data-manual-winner-i18n="watch"></th>
                 <th class="py-3 px-4 font-medium">{{ t.winners.colTicketId }}</th>
+                <th class="py-3 px-4 font-medium" data-i18n="portal.winnerLocationLabel">{{ operator_i18n[lang].portal.winnerLocationLabel }}</th>
                 <th class="py-3 px-5 font-medium text-right">{{ t.winners.colTime }}</th>
               </tr>
             </thead>
@@ -858,11 +859,12 @@
                 </td>
                 <td class="py-3 px-4 font-mono-tabular text-xs">
                   {% if row.winningTicketId %}
-                    #{{ row.combination }} · {{ row.winningTicketId }}{{ ' · ' + row.participantName if row.participantName else '' }}{{ ' · ' + row.country if row.country else '' }}
+                    #{{ row.combination }} · {{ row.winningTicketId }}{{ ' · ' + row.participantName if row.participantName else '' }}
                   {% else %}
                     —
                   {% endif %}
                 </td>
+                <td class="py-3 px-4 text-xs">{{ row.winnerLocationDisplay or '— · — · —' }}</td>
                 <td class="py-3 px-5 text-xs text-slate-500 dark:text-zinc-400 text-right whitespace-nowrap">{{ row.timestampDisplay }}</td>
               </tr>
               {% endfor %}
@@ -1510,5 +1512,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=4"></script>
 <script src="/static/js/live_draw.js?v=4"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20270102-offline-holds"></script>
+<script src="/static/js/portal.js?v=20270101-winner-location"></script>
 {% endblock %}

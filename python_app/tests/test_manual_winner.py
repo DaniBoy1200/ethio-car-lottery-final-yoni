@@ -142,6 +142,8 @@ class ManualWinnerRouteTests(unittest.TestCase):
         self.assertEqual(first.status_code, 200, first.text)
         self.assertEqual(first.json()["winner"]["source"], "manual")
         self.assertEqual(first.json()["winner"]["participantName"], "Alice E.")
+        self.assertEqual(self.db["winners"][0]["country"], "Ethiopia")
+        self.assertEqual(self.db["winners"][0]["city"], "Bole")
         self.assertEqual(self.db["lotteries"][0]["status"], "completed")
         self.assertEqual(len(self.db["customer_messages"]), 1)
         self.assertIn("ip", self.db["operator_audit_logs"][0]["details"])
@@ -149,6 +151,93 @@ class ManualWinnerRouteTests(unittest.TestCase):
         second = self.post_winner(self.payload())
         self.assertEqual(second.status_code, 409)
         self.assertIn("already has a winner", second.json()["detail"])
+
+    def test_manual_winner_stores_corrected_ticket_holder_location(self):
+        self.authorize("operator-a@example.test")
+        payload = self.payload()
+        payload["winnerCity"] = "Addis Ababa"
+
+        response = self.post_winner(payload)
+
+        self.assertEqual(response.status_code, 200, response.text)
+        winner = self.db["winners"][0]
+        self.assertEqual(winner["country"], "Ethiopia")
+        self.assertEqual(winner["city"], "Addis Ababa")
+        self.assertEqual(winner["location"], "Addis Ababa")
+        self.assertNotIn("subCity", winner)
+        self.assertEqual(
+            main._winner_location_display(winner),
+            "Ethiopia · Addis Ababa · —",
+        )
+
+    def test_legacy_winner_location_displays_dashes_for_missing_parts(self):
+        self.assertEqual(
+            main._winner_location_display({"country": "Ethiopia"}),
+            "Ethiopia · — · —",
+        )
+
+    def test_customer_apis_do_not_return_winner_city_or_sub_city(self):
+        private_location = {
+            "city": "Private City",
+            "subCity": "Private Sub-city",
+            "country": "Ethiopia",
+            "location": "Private Location",
+        }
+        self.db["winners"] = [
+            {
+                "auditRef": "DRAW-PRIVATE",
+                "drawId": "DRAW-PRIVATE",
+                "winningTicketId": "TKT-PRIVATE",
+                **private_location,
+            }
+        ]
+        self.db["draw_results"] = [
+            {
+                "drawId": "DRAW-PRIVATE",
+                "winningTicketId": "TKT-PRIVATE",
+                "outcomeStatus": "REGISTERED_MATCH",
+                **private_location,
+            }
+        ]
+        self.db["prizes"] = [{"prizeId": "PRIZE-PRIVATE", **private_location}]
+
+        state = self.client.get("/api/state")
+        self.assertEqual(state.status_code, 200, state.text)
+        response_text = state.text
+        self.assertNotIn("Private City", response_text)
+        self.assertNotIn("Private Sub-city", response_text)
+        self.assertNotIn("Private Location", response_text)
+        self.assertNotIn('"city"', response_text)
+        self.assertNotIn('"subCity"', response_text)
+
+        self.db["participants"] = [
+            {
+                "id": "customer-private",
+                "compactPhone": "+251911222333",
+                "phoneNumber": "+251 911 222 333",
+                "maskedPhone": "+251 9** *** 333",
+                "participantName": "Customer",
+                "country": "Ethiopia",
+                "location": "Private Location",
+                "pinHash": "existing-hash",
+                "verified": True,
+            }
+        ]
+        self.client.cookies.set(
+            main.CUSTOMER_SESSION_COOKIE,
+            main._sign_customer_session("customer-private", "+251911222333"),
+        )
+        self.db["orders"][0].update(private_location)
+        member_history = self.client.get("/api/members-by-lottery")
+        self.assertEqual(member_history.status_code, 200, member_history.text)
+        self.assertNotIn("Private City", member_history.text)
+        self.assertNotIn("Private Sub-city", member_history.text)
+        self.assertNotIn("Private Location", member_history.text)
+
+        customer = self.client.get("/api/customer/me")
+        self.assertEqual(customer.status_code, 200, customer.text)
+        self.assertNotIn("location", customer.json()["customer"])
+        self.assertNotIn("Private Location", customer.text)
 
     def test_operator_cannot_record_a_winner_for_another_operators_lottery(self):
         self.authorize("operator-b@example.test")

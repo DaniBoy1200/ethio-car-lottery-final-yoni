@@ -564,6 +564,30 @@ def build_members_by_lottery(
         for participant in db.get("participants", [])
     }
 
+    def location_fields(
+        order: dict[str, Any], participant: dict[str, Any] | None
+    ) -> tuple[str, str]:
+        participant = participant or {}
+        city = str(
+            order.get("city")
+            or participant.get("city")
+            or order.get("location")
+            or participant.get("location")
+            or ""
+        )
+        sub_city = str(
+            order.get("subCity")
+            or order.get("subcity")
+            or order.get("sub_city")
+            or order.get("neighborhood")
+            or participant.get("subCity")
+            or participant.get("subcity")
+            or participant.get("sub_city")
+            or participant.get("neighborhood")
+            or ""
+        )
+        return city, sub_city
+
     for lottery in db.get("lotteries", []):
         lottery_id = str(lottery.get("id") or "")
         if not lottery_id or (lottery_ids is not None and lottery_id not in lottery_ids):
@@ -582,6 +606,7 @@ def build_members_by_lottery(
             member = members.get(member_key)
             if member is None:
                 participant = participants_by_phone.get(phone_key) if phone_key else None
+                city, sub_city = location_fields(order, participant)
                 stored_masked_phone = str(order.get("maskedPhone") or "")
                 member = {
                     "fullName": str(order.get("participantName") or "Verified Buyer"),
@@ -593,6 +618,8 @@ def build_members_by_lottery(
                     "phoneNumber": phone if show_full_phone else "",
                     "country": str(order.get("country") or (participant or {}).get("country") or ""),
                     "location": str(order.get("location") or (participant or {}).get("location") or ""),
+                    "city": city,
+                    "subCity": sub_city,
                     "tickets": [],
                     "references": [],
                 }
@@ -646,6 +673,7 @@ def build_members_by_lottery(
                 member = members.get(member_key)
                 if member is None:
                     participant = participants_by_phone.get(phone_key) if phone_key else None
+                    city, sub_city = location_fields(order, participant)
                     stored_masked_phone = str(order.get("maskedPhone") or "")
                     member = {
                         "fullName": str(order.get("participantName") or "Buyer"),
@@ -657,6 +685,8 @@ def build_members_by_lottery(
                         "phoneNumber": phone,
                         "country": str(order.get("country") or (participant or {}).get("country") or ""),
                         "location": str(order.get("location") or (participant or {}).get("location") or ""),
+                        "city": city,
+                        "subCity": sub_city,
                         "tickets": [],
                         "references": [],
                     }
@@ -682,6 +712,8 @@ def build_members_by_lottery(
                     member["fullName"],
                     member["maskedPhone"],
                     member["country"],
+                    member["city"],
+                    member["subCity"],
                     member["location"],
                 ]
             )
@@ -1095,6 +1127,24 @@ def get_lottery_registered_tickets(db: dict[str, Any], lottery_id: str) -> list[
                         or participant.get("country")
                     ),
                     "location": str(order.get("location") or participant.get("location") or ""),
+                    "city": str(
+                        order.get("city")
+                        or participant.get("city")
+                        or order.get("location")
+                        or participant.get("location")
+                        or ""
+                    ),
+                    "subCity": str(
+                        order.get("subCity")
+                        or order.get("subcity")
+                        or order.get("sub_city")
+                        or order.get("neighborhood")
+                        or participant.get("subCity")
+                        or participant.get("subcity")
+                        or participant.get("sub_city")
+                        or participant.get("neighborhood")
+                        or ""
+                    ),
                 }
             )
     return tickets

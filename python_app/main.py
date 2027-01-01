@@ -1325,6 +1325,8 @@ def _template_globals(lang: Language) -> dict[str, Any]:
             "memberStatusArchived": "Archived",
             "memberStatusUnknown": "Status unavailable",
             "winnerNeighborhoodCity": "Winner Neighborhood / City",
+            "winnerLocationLabel": "Winner location",
+            "memberLocationLabel": "Location",
             "stepLockTicketPool": "Step 1: Lock Ticket Pool & Show Participant Board",
             "exportLockedList": "Export Locked List (CSV)",
             "ticketId": "Ticket ID",
@@ -1477,6 +1479,8 @@ def _template_globals(lang: Language) -> dict[str, Any]:
             "memberStatusArchived": "በማህደር የተቀመጠ",
             "memberStatusUnknown": "ሁኔታው አልታወቀም",
             "winnerNeighborhoodCity": "የአሸናፊ ሰፈር / ከተማ",
+            "winnerLocationLabel": "የአሸናፊ አካባቢ",
+            "memberLocationLabel": "አካባቢ",
             "stepLockTicketPool": "ደረጃ 1: የትኬት ስብስብ ቆልፍ እና ተሳታፊዎችን አሳይ",
             "exportLockedList": "የተቆለፈ ዝርዝር ላክ (CSV)",
             "ticketId": "የትኬት መለያ",
@@ -1629,6 +1633,8 @@ def _template_globals(lang: Language) -> dict[str, Any]:
             "memberStatusArchived": "Kuufame",
             "memberStatusUnknown": "Haalli hin beekamne",
             "winnerNeighborhoodCity": "Naannoo / Magaalaa Mo’ataa",
+            "winnerLocationLabel": "Bakka mo'ataa",
+            "memberLocationLabel": "Bakka",
             "stepLockTicketPool": "Sadarkaa 1: Kuusaa Tikeetii Cufi & Garee Hirmaattotaa Agarsiisi",
             "exportLockedList": "Tarree Cufame Alatti Baasi (CSV)",
             "ticketId": "ID Tikeetii",
@@ -1987,7 +1993,6 @@ def _sanitize_participant(participant: dict[str, Any]) -> dict[str, Any]:
         "compactPhone": participant.get("compactPhone", ""),
         "maskedPhone": participant.get("maskedPhone", ""),
         "participantName": participant.get("participantName", ""),
-        "location": participant.get("location", ""),
         "country": participant.get("country", ""),
         "hasPin": bool(participant.get("pinHash")),
         "verified": bool(participant.get("verified", True)),
@@ -2029,6 +2034,118 @@ def _customer_public_record(value: Any) -> Any:
     if isinstance(value, list):
         return [_customer_public_record(item) for item in value]
     return value
+
+
+def _customer_public_location_record(value: Any) -> Any:
+    hidden_location_keys = {
+        "address",
+        "addressline",
+        "addressline1",
+        "addressline2",
+        "city",
+        "location",
+        "neighborhood",
+        "region",
+        "street",
+        "streetaddress",
+        "suburb",
+        "subcity",
+        "winnerlocation",
+        "winnerlocationdisplay",
+        "winnercity",
+    }
+    if isinstance(value, dict):
+        return {
+            key: _customer_public_location_record(item)
+            for key, item in value.items()
+            if re.sub(r"[^a-z0-9]", "", str(key).lower()) not in hidden_location_keys
+        }
+    if isinstance(value, list):
+        return [_customer_public_location_record(item) for item in value]
+    return value
+
+
+def _winner_location_display(record: dict[str, Any]) -> str:
+    def cleaned(*values: Any) -> str:
+        for value in values:
+            text = str(value or "").strip()
+            if text and text not in {"-", "—"}:
+                return text
+        return "—"
+
+    country = cleaned(record.get("country"))
+    city = cleaned(
+        record.get("city"),
+        record.get("location"),
+        record.get("winnerCity"),
+    )
+    if city.casefold() == country.casefold():
+        city = "—"
+    sub_city = cleaned(
+        record.get("subCity"),
+        record.get("subcity"),
+        record.get("sub_city"),
+        record.get("neighborhood"),
+    )
+    return f"{country} · {city} · {sub_city}"
+
+
+def _with_winner_location_display(record: dict[str, Any]) -> dict[str, Any]:
+    return {**record, "winnerLocationDisplay": _winner_location_display(record)}
+
+
+def _mask_operator_member_phones(
+    rounds: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    for round_data in rounds:
+        search_terms = [
+            str(round_data.get("vehicleName") or ""),
+            str(round_data.get("status") or ""),
+        ]
+        for member in round_data.get("members", []):
+            member["phoneNumber"] = str(member.get("maskedPhone") or "")
+            search_terms.extend(
+                [
+                    str(member.get("fullName") or ""),
+                    str(member.get("maskedPhone") or ""),
+                    str(member.get("country") or ""),
+                    str(member.get("city") or ""),
+                    str(member.get("subCity") or ""),
+                    *[str(reference) for reference in member.get("references", [])],
+                    *[str(ticket.get("number") or "") for ticket in member.get("tickets", [])],
+                    *[
+                        str(ticket.get("ticketId") or "")
+                        for ticket in member.get("tickets", [])
+                    ],
+                ]
+            )
+        round_data["searchText"] = " ".join(search_terms)
+    return rounds
+
+
+def _customer_member_rounds(db: dict[str, Any]) -> list[dict[str, Any]]:
+    rounds = build_members_by_lottery(db)
+    for round_data in rounds:
+        search_terms = [
+            str(round_data.get("vehicleName") or ""),
+            str(round_data.get("status") or ""),
+        ]
+        for member in round_data.get("members", []):
+            search_terms.extend(
+                [
+                    str(member.get("fullName") or ""),
+                    str(member.get("maskedPhone") or ""),
+                    str(member.get("country") or ""),
+                    *[
+                        str(ticket.get("number") or "")
+                        for ticket in member.get("tickets", [])
+                    ],
+                ]
+            )
+        round_data["searchText"] = " ".join(search_terms)
+    return _customer_public_location_record(
+        _customer_public_record(rounds)
+    )
 
 
 def _prize_configuration(db: dict[str, Any], lottery_id: str) -> dict[str, Any] | None:
@@ -2112,7 +2229,7 @@ def _customer_public_order(
     order: dict[str, Any],
     db: dict[str, Any],
 ) -> dict[str, Any]:
-    public_order = _customer_public_record(order)
+    public_order = _customer_public_location_record(_customer_public_record(order))
     lottery = next(
         (
             item
@@ -3226,13 +3343,17 @@ def _render_customer_page(
         "pending_combinations_map": _build_pending_combinations_map(db),
         "taken_ticket_numbers_map": _build_taken_ticket_numbers_map(db),
         "pending_ticket_numbers_map": _build_pending_ticket_numbers_map(db),
-        "live_draw_showcase": _build_live_draw_showcase(db),
+        "live_draw_showcase": _customer_public_location_record(
+            _build_live_draw_showcase(db)
+        ),
         "winners": _public_winner_records(db),
         "audit_logs": db["audit_logs"],
-        "prizes": _sanitize_prizes(db.get("prizes", [])),
-        "draw_results": db.get("draw_results", []),
-        "verified_participants": build_verified_participants(
-            {**db, "orders": customer_orders}
+        "prizes": _customer_public_location_record(
+            _sanitize_prizes(db.get("prizes", []))
+        ),
+        "draw_results": _customer_public_location_record(db.get("draw_results", [])),
+        "verified_participants": _customer_public_location_record(
+            build_verified_participants({**db, "orders": customer_orders})
         ),
         "orders": customer_orders,
         "sms_receipts": [
@@ -3241,7 +3362,7 @@ def _render_customer_page(
         ],
         "customer_session": customer_session_payload,
         "members_by_lottery": (
-            build_members_by_lottery(db)
+            _customer_member_rounds(db)
             if customer_session_payload.get("authenticated")
             else []
         ),
@@ -3600,7 +3721,9 @@ def company_portal(
         [p for p in db.get("prizes", []) if p.get("lotteryId") in assigned_lottery_ids]
     )
     assigned_draw_results = [
-        r for r in db.get("draw_results", []) if r.get("lotteryId") in assigned_lottery_ids
+        _with_winner_location_display(r)
+        for r in db.get("draw_results", [])
+        if r.get("lotteryId") in assigned_lottery_ids
     ]
     assigned_ops_logs = [
         log
@@ -3649,10 +3772,12 @@ def company_portal(
                 if lottery_id in assigned_lottery_ids
             },
             "live_draw_showcase": _build_live_draw_showcase(db),
-            "members_by_lottery": build_members_by_lottery(
-                db,
-                lottery_ids=assigned_lottery_ids,
-                show_full_phone=True,
+            "members_by_lottery": _mask_operator_member_phones(
+                build_members_by_lottery(
+                    db,
+                    lottery_ids=assigned_lottery_ids,
+                    show_full_phone=True,
+                )
             ),
         },
     )
@@ -3760,11 +3885,17 @@ def admin_portal(
             "lotteries": lotteries_with_inputs,
             "orders": admin_orders,
             "notification_members": _build_notification_members(db),
-            "winners": db["winners"],
+            "winners": [
+                _with_winner_location_display(winner)
+                for winner in db["winners"]
+            ],
             "audit_logs": db["audit_logs"],
             "prizes": _sanitize_prizes(db.get("prizes", [])),
             "configured_lottery_prizes": _admin_prize_configuration_rows(db),
-            "draw_results": db.get("draw_results", []),
+            "draw_results": [
+                _with_winner_location_display(result)
+                for result in db.get("draw_results", [])
+            ],
             "financial_summaries": build_financial_summaries(db),
             "audit_logs_ops": db.get("operator_audit_logs", [])[:200],
             "notifications": admin_notifs[:100],
@@ -4108,6 +4239,7 @@ class ManualWinnerPayload(BaseModel):
     drawAt: str = Field(..., min_length=1, max_length=64)
     tiktokUrl: str = Field(..., min_length=1, max_length=500)
     prizeName: str = Field(..., min_length=1, max_length=160)
+    winnerCity: str = Field(default="", max_length=160)
     note: str = Field(default="", max_length=500)
     extraWinners: list[ManualExtraWinnerPayload] = Field(default_factory=list)
 
@@ -4202,7 +4334,7 @@ def get_members_by_lottery(request: Request, response: Response):
     customer_session = _resolve_customer_session_payload(request, db)
     if not customer_session.get("authenticated"):
         raise HTTPException(status_code=401, detail="Please sign in to view member ticket history.")
-    return {"rounds": build_members_by_lottery(db)}
+    return {"rounds": _customer_member_rounds(db)}
 
 
 @app.get("/api/state")
@@ -4251,12 +4383,16 @@ def get_platform_state(request: Request, response: Response):
         "smsReceipts": sms_receipts,
         "winners": _public_winner_records(db),
         "auditLogs": db.get("audit_logs", []),
-        "prizes": _sanitize_prizes(db.get("prizes", [])),
-        "drawResults": db.get("draw_results", []),
-        "verifiedParticipants": build_verified_participants(
-            {**db, "orders": customer_session.get("orders", [])}
+        "prizes": _customer_public_location_record(
+            _sanitize_prizes(db.get("prizes", []))
         ),
-        "latestDraw": db.get("latest_draw"),
+        "drawResults": _customer_public_location_record(db.get("draw_results", [])),
+        "verifiedParticipants": _customer_public_location_record(
+            build_verified_participants(
+                {**db, "orders": customer_session.get("orders", [])}
+            )
+        ),
+        "latestDraw": _customer_public_location_record(db.get("latest_draw")),
         "takenCombinations": _build_taken_combinations_map(db),
         "pendingCombinations": _build_pending_combinations_map(db),
         "takenTicketNumbers": _build_taken_ticket_numbers_map(db),
@@ -4918,10 +5054,12 @@ def list_operator_members(request: Request):
         store.save_all(db)
     staff = _require_operator(_current_staff_user(request, db))
     return {
-        "rounds": build_members_by_lottery(
-            db,
-            lottery_ids=_operator_lottery_ids(db, staff),
-            show_full_phone=True,
+        "rounds": _mask_operator_member_phones(
+            build_members_by_lottery(
+                db,
+                lottery_ids=_operator_lottery_ids(db, staff),
+                show_full_phone=True,
+            )
         )
     }
 
@@ -5240,7 +5378,7 @@ def get_lottery_availability(lottery_id: str, response: Response):
 def get_live_draw_showcase():
     _require_automated_draw_enabled()
     db = store.get_all()
-    return _build_live_draw_showcase(db)
+    return _customer_public_location_record(_build_live_draw_showcase(db))
 
 
 @app.post("/api/draws/verify")
@@ -6808,6 +6946,8 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
         "Ticket ID",
         "Buyer Name",
         "Country / Region",
+        "City / Location",
+        "Sub-city / Neighborhood",
         "Phone Number",
         "Payment Channel",
         "Transaction Ref",
@@ -6821,9 +6961,18 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
         "Approved At",
     ]
     lines = [",".join(escape_csv_cell(col) for col in header)]
+    participants_by_phone = {
+        normalize_phone_key(
+            participant.get("compactPhone") or participant.get("phoneNumber")
+        ): participant
+        for participant in db.get("participants", [])
+    }
     for order in db.get("orders", []):
         if order.get("lotteryId") != lottery["id"]:
             continue
+        participant = participants_by_phone.get(
+            normalize_phone_key(order.get("phoneNumber"))
+        ) or {}
         nums = list(order.get("ticketNumbers") or [])
         ticket_ids = list(order.get("ticketIds") or [])
         qty = max(1, len(nums))
@@ -6846,8 +6995,22 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
                 t_num,
                 t_id,
                 order.get("participantName", ""),
-                order.get("country") or "—",
-                order.get("phoneNumber", ""),
+                order.get("country") or participant.get("country") or "—",
+                order.get("city")
+                or order.get("location")
+                or participant.get("city")
+                or participant.get("location")
+                or "—",
+                order.get("subCity")
+                or order.get("subcity")
+                or order.get("sub_city")
+                or order.get("neighborhood")
+                or participant.get("subCity")
+                or participant.get("subcity")
+                or participant.get("sub_city")
+                or participant.get("neighborhood")
+                or "—",
+                mask_phone_number(order.get("phoneNumber") or ""),
                 order.get("paymentChannel") or "Telebirr",
                 order.get("transactionRef") or order.get("telebirrRef") or "",
                 order.get("agentCode") or "",
@@ -7907,6 +8070,7 @@ def _build_manual_winner_rows(
     operator_name: str,
     winners: list[tuple[dict[str, Any], str, int]],
     note: str,
+    winner_city: str = "",
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     draw_at_eat = draw_at.astimezone(timezone(timedelta(hours=3)))
     draw_at_local = draw_at_eat.strftime("%Y-%m-%dT%H:%M")
@@ -7919,7 +8083,13 @@ def _build_manual_winner_rows(
         public_name, initials = _public_winner_name(
             str(ticket.get("participantName") or "")
         )
-        region = str(ticket.get("location") or ticket.get("country") or "—")
+        city = str(
+            (winner_city if tier == 1 else "")
+            or ticket.get("city")
+            or ticket.get("location")
+            or ""
+        )
+        sub_city = str(ticket.get("subCity") or ticket.get("neighborhood") or "")
         common = {
             "drawId": draw_id,
             "lotteryId": str(lottery.get("id") or ""),
@@ -7935,9 +8105,9 @@ def _build_manual_winner_rows(
             "initials": initials,
             "maskedPhone": str(ticket.get("maskedPhone") or ""),
             "country": str(ticket.get("country") or ""),
-            "location": region,
-            "city": region,
-            "region": region,
+            "location": city,
+            "city": city,
+            "region": city or str(ticket.get("country") or ""),
             "drawDate": draw_display,
             "timestampDisplay": draw_display,
             "drawAt": draw_at.isoformat(),
@@ -7952,6 +8122,8 @@ def _build_manual_winner_rows(
             "combination": ticket_number,
             "displayCombination": f"#{ticket_number}",
         }
+        if sub_city:
+            common["subCity"] = sub_city
         winner_rows.append({"auditRef": draw_id, **common})
         result_rows.append(
             {
@@ -8038,11 +8210,14 @@ def _public_winner_records(db: dict[str, Any]) -> list[dict[str, Any]]:
         for record in db.get("manual_draws", [])
         if isinstance(record, dict) and str(record.get("status") or "").upper() == "VOID"
     }
-    return [
-        winner
-        for winner in get_real_draw_winners(db)
-        if str(winner.get("auditRef") or winner.get("drawId") or "") not in voided_draw_ids
-    ]
+    return _customer_public_location_record(
+        [
+            winner
+            for winner in get_real_draw_winners(db)
+            if str(winner.get("auditRef") or winner.get("drawId") or "")
+            not in voided_draw_ids
+        ]
+    )
 
 
 @app.get("/api/operator/manual-winner-data")
@@ -8147,7 +8322,11 @@ def preview_operator_manual_winner(
             "ticketId": ticket["ticketId"],
             "participantName": ticket["participantName"],
             "maskedPhone": ticket["maskedPhone"],
-            "region": ticket.get("location") or ticket.get("country") or "—",
+            "country": ticket.get("country") or "",
+            "city": ticket.get("city") or ticket.get("location") or "",
+            "subCity": ticket.get("subCity") or "",
+            "location": ticket.get("location") or "",
+            "region": _winner_location_display(ticket),
             "orderReference": ticket["orderId"],
         },
     }
@@ -8172,6 +8351,7 @@ def _record_manual_winner(
         operator_name=operator_name,
         winners=resolved,
         note=payload.note,
+        winner_city=payload.winnerCity.strip(),
     )
     now = datetime.now(timezone.utc).isoformat()
     record = {
@@ -8283,6 +8463,7 @@ def _apply_manual_winner_correction(
         operator_name=operator_name,
         winners=resolved,
         note=payload.note,
+        winner_city=payload.winnerCity.strip(),
     )
     record.update(
         {
