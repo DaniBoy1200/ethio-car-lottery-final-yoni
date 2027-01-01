@@ -1254,10 +1254,6 @@
                 <span data-i18n="portal.serviceFeesCollectedLabel" class="text-slate-500 dark:text-zinc-400">{{ t.portal.serviceFeesCollectedLabel }}</span>
                 <span data-financial-value="serviceFeesCollectedEtb" class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.serviceFeesCollectedEtb) }}</span>
               </div>
-              <div class="flex items-center justify-between gap-3 text-xs">
-                <span data-i18n="portal.platformFeeDueThisMonthLabel" class="text-slate-500 dark:text-zinc-400">{{ t.portal.platformFeeDueThisMonthLabel }}</span>
-                <span data-financial-value="platformServiceFeeThisMonthEtb" class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.platformServiceFeeThisMonthEtb) }}</span>
-              </div>
               <p
                 data-held-potential-label
                 data-held-count="{{ fs.heldTicketCount }}"
@@ -1269,35 +1265,57 @@
           </div>
         </div>
 
-        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B]">
           <div class="px-6 py-4 border-b border-slate-200 dark:border-zinc-800">
-            <h2 class="font-display text-base font-semibold"><span data-i18n="portal.auditLogTitle">{{ t.portal.auditLogTitle }}</span> ({{ audit_logs_ops|length }})</h2>
+            <h2 class="font-display text-base font-semibold"><span data-i18n="portal.auditLogTitle">{{ t.portal.auditLogTitle }}</span> (<span data-audit-count>{{ audit_logs_ops|length }}</span>)</h2>
             <p class="text-xs text-slate-500 dark:text-zinc-400 mt-0.5"><span data-i18n="portal.auditLogSubtitle">{{ t.portal.auditLogSubtitle }}</span></p>
           </div>
-          {% if audit_logs_ops|length == 0 %}
-          <div class="p-8 text-center text-sm text-slate-500 dark:text-zinc-400"><span data-i18n="portal.auditNoLogs">{{ t.portal.auditNoLogs }}</span></div>
-          {% else %}
-          <table class="w-full text-left text-sm">
-            <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
-              <tr>
-                <th class="py-3 px-5 font-medium"><span data-i18n="portal.colAuditTime">{{ t.portal.colAuditTime }}</span></th>
-                <th class="py-3 px-4 font-medium"><span data-i18n="portal.colAuditActor">{{ t.portal.colAuditActor }}</span></th>
-                <th class="py-3 px-4 font-medium"><span data-i18n="portal.colAuditAction">{{ t.portal.colAuditAction }}</span></th>
-                <th class="py-3 px-5 font-medium"><span data-i18n="portal.colAuditSummary">{{ t.portal.colAuditSummary }}</span></th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-200 dark:divide-zinc-800">
-              {% for al in audit_logs_ops %}
-              <tr>
-                <td class="py-3 px-5 font-mono-tabular text-xs text-slate-500 dark:text-zinc-400 whitespace-nowrap">{{ al.timestampDisplay }}</td>
-                <td class="py-3 px-4 font-mono-tabular text-xs">{{ al.actorEmail }}</td>
-                <td class="py-3 px-4"><span class="rounded border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-2 py-0.5 font-mono-tabular text-[11px] font-semibold">{{ al.actionType }}</span></td>
-                <td class="py-3 px-5 text-xs text-slate-700 dark:text-zinc-200">{{ al.summary }}</td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-          {% endif %}
+          <div data-audit-loading class="p-6 text-sm text-slate-500 dark:text-zinc-400" role="status" aria-live="polite">
+            <span data-i18n="portal.auditLoading">{{ t.portal.auditLoading }}</span>
+          </div>
+          <div data-audit-error class="hidden p-6 text-sm text-red-700 dark:text-red-300" role="alert">
+            <p data-audit-error-message></p>
+            <button type="button" data-audit-retry data-i18n="portal.auditRetry" class="mt-3 min-h-[44px] rounded-lg border border-red-300 dark:border-red-800 px-4 py-2 font-semibold">{{ t.portal.auditRetry }}</button>
+          </div>
+          <div data-audit-empty class="hidden p-8 text-center text-sm text-slate-500 dark:text-zinc-400" role="status">
+            <span data-i18n="portal.auditNoLogs">{{ t.portal.auditNoLogs }}</span>
+          </div>
+          <div data-audit-content class="hidden">
+            <div class="hidden md:block overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
+                  <tr>
+                    <th class="py-3 px-5 font-medium"><span data-i18n="portal.colAuditTime">{{ t.portal.colAuditTime }}</span></th>
+                    <th class="py-3 px-4 font-medium"><span data-i18n="portal.colAuditActor">{{ t.portal.colAuditActor }}</span></th>
+                    <th class="py-3 px-4 font-medium"><span data-i18n="portal.colAuditAction">{{ t.portal.colAuditAction }}</span></th>
+                    <th class="py-3 px-5 font-medium"><span data-i18n="portal.colAuditSummary">{{ t.portal.colAuditSummary }}</span></th>
+                    <th class="py-3 px-5 font-medium"></th>
+                  </tr>
+                </thead>
+                <tbody data-audit-table-body class="divide-y divide-slate-200 dark:divide-zinc-800"></tbody>
+              </table>
+            </div>
+            <div data-audit-mobile-list class="space-y-3 p-4 md:hidden"></div>
+          </div>
+        </div>
+        <div data-audit-dialog class="hidden fixed inset-0 z-[80] flex items-end justify-center bg-black/75 p-0 opacity-0 transition-opacity duration-200 md:items-center md:p-4" role="dialog" aria-modal="true" aria-label="{{ t.portal.auditDialogTitle }}" data-i18n-aria="portal.auditDialogTitle" aria-hidden="true">
+          <div data-audit-dialog-panel class="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-t-2xl border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] p-5 shadow-2xl translate-y-full opacity-0 transition-all duration-200 md:translate-y-4 md:rounded-2xl" style="padding-bottom: max(1.25rem, env(safe-area-inset-bottom));">
+            <div class="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-zinc-800 pb-3">
+              <h2 id="audit-dialog-title" data-i18n="portal.auditDialogTitle" class="font-display text-lg font-bold">{{ t.portal.auditDialogTitle }}</h2>
+              <button type="button" data-audit-close data-i18n-aria="portal.auditClose" aria-label="{{ t.portal.auditClose }}" class="min-h-[44px] min-w-[44px] rounded-lg text-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-zinc-800">×</button>
+            </div>
+            <dl class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div><dt data-i18n="portal.auditTimestamp" class="text-xs text-slate-500 dark:text-zinc-400">{{ t.portal.auditTimestamp }}</dt><dd data-audit-detail-timestamp class="mt-1 break-words text-sm"></dd></div>
+              <div><dt data-i18n="portal.auditActor" class="text-xs text-slate-500 dark:text-zinc-400">{{ t.portal.auditActor }}</dt><dd data-audit-detail-actor class="mt-1 break-words text-sm"></dd></div>
+              <div class="sm:col-span-2"><dt data-i18n="portal.auditAction" class="text-xs text-slate-500 dark:text-zinc-400">{{ t.portal.auditAction }}</dt><dd data-audit-detail-action class="mt-1 break-words text-sm"></dd></div>
+              <div class="sm:col-span-2"><dt data-i18n="portal.auditFullDetails" class="text-xs text-slate-500 dark:text-zinc-400">{{ t.portal.auditFullDetails }}</dt><dd data-audit-detail-text class="mt-1 whitespace-pre-wrap break-words text-sm"></dd></div>
+              <div class="sm:col-span-2"><dt data-i18n="portal.auditReferences" class="text-xs text-slate-500 dark:text-zinc-400">{{ t.portal.auditReferences }}</dt><dd data-audit-detail-references class="mt-1 break-words text-sm"></dd></div>
+            </dl>
+            <div class="mt-5 flex flex-wrap items-center gap-3 border-t border-slate-200 dark:border-zinc-800 pt-4">
+              <button type="button" data-audit-copy data-i18n="portal.auditCopyDetails" class="min-h-[44px] rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">{{ t.portal.auditCopyDetails }}</button>
+              <p data-audit-copy-status class="text-sm text-slate-500 dark:text-zinc-400" aria-live="polite"></p>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -2129,6 +2147,7 @@
   "unreadNotificationsCount": unread_notifications_count or 0
 }|tojson }}
 </script>
+<script id="operator-audit-log-data" type="application/json">{{ audit_logs_ops|tojson }}</script>
 {% endblock %}
 
 {% block scripts %}
@@ -2146,5 +2165,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20270102-offline-holds"></script>
+<script src="/static/js/portal.js?v=20270111-audit-details"></script>
 {% endblock %}

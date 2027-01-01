@@ -1,6 +1,8 @@
 (function () {
   var bootEl = document.getElementById('portal-boot-data');
   var boot = bootEl ? JSON.parse(bootEl.textContent || '{}') : {};
+  var auditDataEl = document.getElementById('operator-audit-log-data');
+  var initialAuditLogs = auditDataEl ? JSON.parse(auditDataEl.textContent || '[]') : [];
   var LANG_STORAGE_KEY = 'ethio_car_lottery_lang';
   var i18nEl = document.getElementById('operator-i18n-data');
   var operatorI18n = i18nEl ? JSON.parse(i18nEl.textContent || '{}') : {};
@@ -381,6 +383,429 @@
     return ({ en: 'en-US', am: 'am-ET', om: 'om-ET' })[lang] || 'en-US';
   }
 
+  var auditActionKeys = {
+    CUSTOMER_PIN_RESET: 'auditActionCustomerPinReset',
+    CUSTOMER_ACCOUNT_DISABLED: 'auditActionCustomerAccountDisabled',
+    ADMIN_NOTIFICATION_CANCELLED: 'auditActionNotificationCancelled',
+    ADMIN_NOTIFICATION_CREATED: 'auditActionNotificationCreated',
+    ADMIN_NOTIFICATION_DISPATCHED: 'auditActionNotificationDispatched',
+    OPERATOR_BROADCAST_CANCELLED: 'auditActionBroadcastCancelled',
+    OPERATOR_BROADCAST_CREATED: 'auditActionBroadcastCreated',
+    OPERATOR_BROADCAST_DISPATCHED: 'auditActionBroadcastDispatched',
+    INQUIRY_REPLIED: 'auditActionInquiryReplied',
+    DRAW_POOL_LOCKED: 'auditActionDrawPoolLocked',
+    ORDER_APPROVED: 'auditActionOrderApproved',
+    ORDER_REJECTED: 'auditActionOrderRejected',
+    OFFLINE_HOLD_FORCE_RELEASED: 'auditActionHoldForceReleased',
+    ORDER_CANCELLED: 'auditActionOrderCancelled',
+    OFFLINE_CASH_BOOKING: 'auditActionCashBooking',
+    OFFLINE_HOLD_CREATED: 'auditActionHoldCreated',
+    OFFLINE_HOLD_PAID: 'auditActionHoldPaid',
+    OFFLINE_HOLD_EXTENDED: 'auditActionHoldExtended',
+    OFFLINE_HOLD_RELEASED: 'auditActionHoldReleased',
+    CANCELLED_ORDER_PAYMENT_SETTLED: 'auditActionCancelledOrderPaymentSettled',
+    LOTTERY_CLONED: 'auditActionLotteryCloned',
+    LOTTERY_CREATED: 'auditActionLotteryCreated',
+    LOTTERY_UPDATED: 'auditActionLotteryUpdated',
+    DRAW_LOCK_TOGGLED: 'auditActionDrawLockToggled',
+    LOTTERY_STATUS_CHANGED: 'auditActionLotteryStatusChanged',
+    LOTTERY_DELETED: 'auditActionLotteryDeleted',
+    LOTTERY_ARCHIVED: 'auditActionLotteryArchived',
+    ADMIN_LOTTERY_OVERRIDE: 'auditActionAdminLotteryOverride',
+    ADMIN_LOTTERY_ARCHIVED: 'auditActionAdminLotteryArchived',
+    LOTTERY_PRIZES_UPDATED: 'auditActionLotteryPrizesUpdated',
+    MANUAL_WINNER_RECORDED: 'auditActionManualWinnerRecorded',
+    MANUAL_WINNER_CORRECTED: 'auditActionManualWinnerCorrected',
+    MANUAL_WINNER_VOIDED: 'auditActionManualWinnerVoided',
+    PRIZE_STATUS_UPDATED: 'auditActionPrizeStatusUpdated',
+    OFFICIAL_DRAW_EXECUTED: 'auditActionOfficialDrawExecuted',
+    BACKUP_WINNER_SELECTED: 'auditActionBackupWinnerSelected',
+    WINNER_SMS_SENT: 'auditActionWinnerSmsSent'
+  };
+  var operatorAuditLogs = [];
+  var activeAuditEntry = null;
+  var auditTrigger = null;
+  var auditDialogCloseTimer = null;
+  var auditBodyOverflow = '';
+
+  function auditText(lang, key) {
+    return i18nLookup(lang || boot.lang || 'en', 'portal.' + key);
+  }
+
+  function auditEntryKey(entry, index) {
+    entry = entry || {};
+    return String(entry.id || entry.timestampIso || index);
+  }
+
+  function auditActionLabel(entry, lang) {
+    var rawAction = String(entry.actionType || entry.action || '');
+    var key = auditActionKeys[rawAction];
+    return key ? auditText(lang, key) : rawAction;
+  }
+
+  function auditTimestamp(entry, lang) {
+    var date = entry.timestampIso ? new Date(entry.timestampIso) : null;
+    if (date && Number.isFinite(date.getTime())) {
+      return date.toLocaleString(portalLocale(lang), {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        second: '2-digit',
+        timeZone: 'Africa/Addis_Ababa'
+      });
+    }
+    return String(entry.timestampDisplay || '');
+  }
+
+  function auditElement(tagName, className, text) {
+    var element = document.createElement(tagName);
+    if (className) element.className = className;
+    if (text !== undefined && text !== null) element.textContent = String(text);
+    return element;
+  }
+
+  function auditActionBadge(entry, lang) {
+    return auditElement(
+      'span',
+      'inline-flex max-w-full rounded border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-2 py-1 text-[11px] font-semibold leading-4 break-words',
+      auditActionLabel(entry, lang)
+    );
+  }
+
+  function auditLotteryName(lotteryId) {
+    var lotteries = Array.isArray(boot.lotteries) ? boot.lotteries : [];
+    for (var i = 0; i < lotteries.length; i++) {
+      var lottery = lotteries[i] || {};
+      var id = String(lottery.lotteryId || lottery.id || '');
+      if (id === String(lotteryId)) {
+        return String(lottery.vehicleName || lottery.title || lottery.name || lotteryId);
+      }
+    }
+    return String(lotteryId);
+  }
+
+  function auditReferences(entry, lang) {
+    var references = [];
+    if (entry.orderId) references.push([auditText(lang, 'auditOrderReference'), entry.orderId]);
+    if (entry.lotteryId) references.push([auditText(lang, 'auditLotteryReference'), auditLotteryName(entry.lotteryId)]);
+    if (entry.drawId) references.push([auditText(lang, 'auditDrawReference'), entry.drawId]);
+    var ticketNumbers = entry.ticketNumbers || entry.tickets;
+    if (Array.isArray(ticketNumbers) && ticketNumbers.length) {
+      references.push([auditText(lang, 'auditTicketNumbersReference'), ticketNumbers.join(', ')]);
+    } else if (typeof ticketNumbers === 'string' && ticketNumbers) {
+      references.push([auditText(lang, 'auditTicketNumbersReference'), ticketNumbers]);
+    }
+    var amount = entry.amountEtb;
+    if (amount === undefined) amount = entry.totalEtb;
+    if (amount === undefined) amount = entry.amount;
+    if (amount !== undefined && amount !== null && amount !== '') {
+      references.push([
+        auditText(lang, 'auditAmountReference'),
+        Number(amount).toLocaleString(portalLocale(lang)) + ' ETB'
+      ]);
+    }
+    return references;
+  }
+
+  function setOperatorAuditState(state, errorMessage) {
+    var section = document.querySelector('[data-portal-section="financials"]');
+    if (!section) return;
+    var loading = section.querySelector('[data-audit-loading]');
+    var error = section.querySelector('[data-audit-error]');
+    var empty = section.querySelector('[data-audit-empty]');
+    var content = section.querySelector('[data-audit-content]');
+    if (loading) loading.classList.toggle('hidden', state !== 'loading');
+    if (error) error.classList.toggle('hidden', state !== 'error');
+    if (empty) empty.classList.toggle('hidden', state !== 'empty');
+    if (content) content.classList.toggle('hidden', state !== 'ready');
+    var message = section.querySelector('[data-audit-error-message]');
+    if (message) message.textContent = errorMessage || auditText(boot.lang, 'auditLoadFailed');
+  }
+
+  function renderOperatorAuditLogs(logs) {
+    var section = document.querySelector('[data-portal-section="financials"]');
+    if (!section) return;
+    operatorAuditLogs = Array.isArray(logs) ? logs : [];
+    var tableBody = section.querySelector('[data-audit-table-body]');
+    var mobileList = section.querySelector('[data-audit-mobile-list]');
+    var count = section.querySelector('[data-audit-count]');
+    if (tableBody) tableBody.textContent = '';
+    if (mobileList) mobileList.textContent = '';
+    if (count) count.textContent = operatorAuditLogs.length.toLocaleString(portalLocale(boot.lang || 'en'));
+
+    if (!operatorAuditLogs.length) {
+      setOperatorAuditState('empty');
+      return;
+    }
+
+    operatorAuditLogs.forEach(function (entry, index) {
+      entry = entry || {};
+      var key = auditEntryKey(entry, index);
+      var timestamp = auditTimestamp(entry, boot.lang || 'en');
+      var summary = String(entry.summary || entry.details || '');
+
+      if (tableBody) {
+        var row = document.createElement('tr');
+        row.appendChild(auditElement('td', 'py-3 px-5 text-xs text-slate-500 dark:text-zinc-400 whitespace-nowrap', timestamp));
+        row.appendChild(auditElement('td', 'py-3 px-4 font-mono-tabular text-xs break-all', entry.actorEmail || ''));
+        var actionCell = auditElement('td', 'py-3 px-4');
+        actionCell.appendChild(auditActionBadge(entry, boot.lang || 'en'));
+        row.appendChild(actionCell);
+        row.appendChild(auditElement('td', 'py-3 px-5 text-xs text-slate-700 dark:text-zinc-200 break-words', summary));
+        var detailCell = auditElement('td', 'py-3 px-5 text-right');
+        var desktopDetails = auditElement('button', 'min-h-[44px] rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold', auditText(boot.lang, 'auditDetailsButton'));
+        desktopDetails.type = 'button';
+        desktopDetails.setAttribute('data-audit-open', '');
+        desktopDetails.setAttribute('data-audit-entry-id', key);
+        detailCell.appendChild(desktopDetails);
+        row.appendChild(detailCell);
+        tableBody.appendChild(row);
+      }
+
+      if (mobileList) {
+        var card = auditElement('article', 'min-w-0 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4');
+        var cardHeader = auditElement('div', 'flex min-w-0 items-start justify-between gap-3');
+        var timeElement = auditElement('time', 'min-w-0 break-words text-xs text-slate-500 dark:text-zinc-400', timestamp);
+        if (entry.timestampIso) timeElement.dateTime = entry.timestampIso;
+        cardHeader.appendChild(timeElement);
+        cardHeader.appendChild(auditActionBadge(entry, boot.lang || 'en'));
+        card.appendChild(cardHeader);
+        var summaryElement = auditElement('p', 'mt-3 min-w-0 text-sm text-slate-700 dark:text-zinc-200 break-words', summary);
+        summaryElement.style.display = '-webkit-box';
+        summaryElement.style.webkitBoxOrient = 'vertical';
+        summaryElement.style.webkitLineClamp = '2';
+        summaryElement.style.overflow = 'hidden';
+        card.appendChild(summaryElement);
+        var mobileDetails = auditElement('button', 'mt-3 min-h-[44px] w-full rounded-lg border border-slate-300 dark:border-zinc-700 px-4 py-2 text-sm font-semibold', auditText(boot.lang, 'auditDetailsButton'));
+        mobileDetails.type = 'button';
+        mobileDetails.setAttribute('data-audit-open', '');
+        mobileDetails.setAttribute('data-audit-entry-id', key);
+        card.appendChild(mobileDetails);
+        mobileList.appendChild(card);
+      }
+    });
+    setOperatorAuditState('ready');
+    applyOperatorAuditLanguage(boot.lang || 'en', false);
+  }
+
+  function fillAuditDialog(entry) {
+    var dialog = document.querySelector('[data-audit-dialog]');
+    if (!dialog || !entry) return;
+    var lang = boot.lang || 'en';
+    var setText = function (selector, value) {
+      var element = dialog.querySelector(selector);
+      if (element) element.textContent = String(value || '');
+    };
+    setText('[data-audit-detail-timestamp]', auditTimestamp(entry, lang));
+    setText('[data-audit-detail-actor]', entry.actorEmail || '');
+    setText('[data-audit-detail-action]', auditActionLabel(entry, lang));
+    setText('[data-audit-detail-text]', entry.details || entry.summary || '');
+    var referencesEl = dialog.querySelector('[data-audit-detail-references]');
+    if (referencesEl) {
+      referencesEl.textContent = '';
+      var references = auditReferences(entry, lang);
+      if (!references.length) {
+        referencesEl.textContent = '—';
+      } else {
+        references.forEach(function (reference, index) {
+          if (index) referencesEl.appendChild(document.createElement('br'));
+          referencesEl.appendChild(document.createTextNode(reference[0] + ': ' + reference[1]));
+        });
+      }
+    }
+    var copyStatus = dialog.querySelector('[data-audit-copy-status]');
+    if (copyStatus) copyStatus.textContent = '';
+  }
+
+  function openAuditDialog(entry, trigger) {
+    var dialog = document.querySelector('[data-audit-dialog]');
+    var panel = dialog && dialog.querySelector('[data-audit-dialog-panel]');
+    if (!dialog || !panel || !entry) return;
+    if (auditDialogCloseTimer) window.clearTimeout(auditDialogCloseTimer);
+    activeAuditEntry = entry;
+    auditTrigger = trigger;
+    fillAuditDialog(entry);
+    auditBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    dialog.classList.remove('hidden');
+    dialog.setAttribute('aria-hidden', 'false');
+    window.requestAnimationFrame(function () {
+      dialog.classList.remove('opacity-0');
+      dialog.classList.add('opacity-100');
+      panel.classList.remove('translate-y-full', 'md:translate-y-4', 'opacity-0');
+      panel.classList.add('translate-y-0', 'opacity-100');
+      var closeButton = dialog.querySelector('[data-audit-close]');
+      if (closeButton) closeButton.focus();
+    });
+    document.addEventListener('keydown', handleAuditDialogKeydown);
+  }
+
+  function closeAuditDialog() {
+    var dialog = document.querySelector('[data-audit-dialog]');
+    var panel = dialog && dialog.querySelector('[data-audit-dialog-panel]');
+    if (!dialog || !panel || dialog.classList.contains('hidden')) return;
+    dialog.classList.add('opacity-0');
+    dialog.classList.remove('opacity-100');
+    panel.classList.add('translate-y-full', 'md:translate-y-4', 'opacity-0');
+    panel.classList.remove('translate-y-0', 'opacity-100');
+    dialog.setAttribute('aria-hidden', 'true');
+    document.body.style.overflow = auditBodyOverflow;
+    document.removeEventListener('keydown', handleAuditDialogKeydown);
+    auditDialogCloseTimer = window.setTimeout(function () {
+      dialog.classList.add('hidden');
+      var target = auditTrigger;
+      if (!target || !document.documentElement.contains(target)) {
+        var targetId = target ? target.getAttribute('data-audit-entry-id') : '';
+        var buttons = document.querySelectorAll('[data-audit-open]');
+        for (var i = 0; i < buttons.length; i++) {
+          if (buttons[i].getAttribute('data-audit-entry-id') === targetId) {
+            target = buttons[i];
+            break;
+          }
+        }
+      }
+      if (target && document.documentElement.contains(target)) target.focus();
+      activeAuditEntry = null;
+      auditTrigger = null;
+    }, 220);
+  }
+
+  function handleAuditDialogKeydown(event) {
+    var dialog = document.querySelector('[data-audit-dialog]');
+    if (!dialog || dialog.classList.contains('hidden')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeAuditDialog();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    var focusable = dialog.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])');
+    if (!focusable.length) return;
+    var first = focusable[0];
+    var last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  function applyOperatorAuditLanguage(lang, redraw) {
+    var section = document.querySelector('[data-portal-section="financials"]');
+    if (!section) return;
+    if (redraw !== false && operatorAuditLogs.length) {
+      renderOperatorAuditLogs(operatorAuditLogs);
+      return;
+    }
+    section.querySelectorAll('[data-audit-open]').forEach(function (button) {
+      button.textContent = auditText(lang, 'auditDetailsButton');
+    });
+    section.querySelectorAll('[data-audit-table-body] tr').forEach(function (row, index) {
+      var entry = operatorAuditLogs[index];
+      if (!entry) return;
+      var time = row.querySelector('td');
+      var badge = row.querySelector('td:nth-child(3) span');
+      if (time) time.textContent = auditTimestamp(entry, lang);
+      if (badge) badge.textContent = auditActionLabel(entry, lang);
+    });
+    section.querySelectorAll('[data-audit-mobile-list] article').forEach(function (card, index) {
+      var entry = operatorAuditLogs[index];
+      if (!entry) return;
+      var time = card.querySelector('time');
+      var badge = card.querySelector('div span');
+      if (time) time.textContent = auditTimestamp(entry, lang);
+      if (badge) badge.textContent = auditActionLabel(entry, lang);
+    });
+    if (activeAuditEntry) fillAuditDialog(activeAuditEntry);
+  }
+
+  function auditCopyText(entry, lang) {
+    var lines = [
+      auditText(lang, 'auditTimestamp') + ': ' + auditTimestamp(entry, lang),
+      auditText(lang, 'auditActor') + ': ' + String(entry.actorEmail || ''),
+      auditText(lang, 'auditAction') + ': ' + auditActionLabel(entry, lang),
+      auditText(lang, 'auditFullDetails') + ': ' + String(entry.details || entry.summary || '')
+    ];
+    auditReferences(entry, lang).forEach(function (reference) {
+      lines.push(reference[0] + ': ' + reference[1]);
+    });
+    return lines.join('\n');
+  }
+
+  function fallbackCopyAuditText(text) {
+    var temporary = document.createElement('textarea');
+    var previousFocus = document.activeElement;
+    temporary.value = text;
+    temporary.setAttribute('readonly', '');
+    temporary.style.position = 'fixed';
+    temporary.style.opacity = '0';
+    document.body.appendChild(temporary);
+    temporary.select();
+    var copied = false;
+    try {
+      copied = document.execCommand('copy');
+    } catch (_) {
+      copied = false;
+    } finally {
+      document.body.removeChild(temporary);
+      if (previousFocus && previousFocus.focus) previousFocus.focus();
+    }
+    return copied;
+  }
+
+  var auditSection = document.querySelector('[data-portal-section="financials"]');
+  if (auditSection) {
+    auditSection.addEventListener('click', function (event) {
+      var openButton = event.target.closest('[data-audit-open]');
+      if (openButton) {
+        var entryId = openButton.getAttribute('data-audit-entry-id');
+        var entry = operatorAuditLogs.find(function (item, index) {
+          return auditEntryKey(item, index) === entryId;
+        });
+        openAuditDialog(entry, openButton);
+        return;
+      }
+      if (event.target.closest('[data-audit-retry]')) {
+        loadOperatorPortalSection('financials');
+      }
+    });
+  }
+  var auditDialog = document.querySelector('[data-audit-dialog]');
+  if (auditDialog) {
+    auditDialog.addEventListener('click', function (event) {
+      if (event.target === auditDialog || event.target.closest('[data-audit-close]')) closeAuditDialog();
+      var copyButton = event.target.closest('[data-audit-copy]');
+      if (copyButton && activeAuditEntry) {
+        var copyStatus = auditDialog.querySelector('[data-audit-copy-status]');
+        var text = auditCopyText(activeAuditEntry, boot.lang || 'en');
+        var copied = false;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          var setCopyResult = function (success) {
+            if (copyStatus) copyStatus.textContent = auditText(boot.lang, success ? 'auditCopied' : 'auditCopyFailed');
+          };
+          var useFallback = function () {
+            var fallbackCopied = fallbackCopyAuditText(text);
+            setCopyResult(fallbackCopied);
+          };
+          try {
+            navigator.clipboard.writeText(text).then(function () {
+              setCopyResult(true);
+            }).catch(useFallback);
+          } catch (_) {
+            useFallback();
+          }
+          return;
+        }
+        copied = fallbackCopyAuditText(text);
+        if (copyStatus) copyStatus.textContent = auditText(boot.lang, copied ? 'auditCopied' : 'auditCopyFailed');
+      }
+    });
+  }
+
   function memberNumber(value, lang) {
     var number = Number(value);
     return (Number.isFinite(number) ? number : 0).toLocaleString(portalLocale(lang));
@@ -582,6 +1007,7 @@
     applyManualWinnerLanguage(nextLang);
     applyPrizeConfigurationLanguage(nextLang);
     applyBroadcastPushLanguage(nextLang);
+    applyOperatorAuditLanguage(nextLang);
     if (offlineLotterySelect) renderOfflineTicketPicker();
     if (typeof renderOperatorNotifications === 'function' && notifListEl) {
       renderOperatorNotifications();
@@ -687,6 +1113,7 @@
       activateSection(sectionFromHash);
     }
   }
+  renderOperatorAuditLogs(initialAuditLogs);
   if (isOperatorPortal) {
     window.addEventListener('hashchange', restoreSectionFromLocation);
     window.addEventListener('popstate', restoreSectionFromLocation);
@@ -4698,6 +5125,12 @@
       loadingKey: 'loadingFinancials',
       emptyKey: 'emptyFinancials',
       actionKey: 'createLottery',
+      onLoad: function (data) {
+        if (!Array.isArray(data.logs)) {
+          throw new Error('The server returned an invalid audit log list.');
+        }
+        renderOperatorAuditLogs(data.logs);
+      },
     },
     prizes: {
       url: '/api/operator/prizes',
@@ -5354,6 +5787,7 @@
     if (!section || !config || operatorSectionLoads[sectionName]) return false;
     operatorSectionLoads[sectionName] = true;
     renderState(section, 'loading', config);
+    if (sectionName === 'financials') setOperatorAuditState('loading');
     try {
       var data = await apiRequest(config.url, 'GET');
       var rawItems = data && typeof data === 'object' ? data[config.collection] : null;
@@ -5371,6 +5805,9 @@
       }
       return true;
     } catch (error) {
+      if (sectionName === 'financials') {
+        setOperatorAuditState('error', error && error.message ? error.message : auditText(boot.lang, 'auditLoadFailed'));
+      }
       renderState(section, 'error', Object.assign({}, config, {
         errorText: error && error.message ? error.message : String(error),
       }));
