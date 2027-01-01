@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shutil
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
@@ -172,6 +173,10 @@ def display_combination(combo: str) -> str:
 
 PAID_ORDER_STATUSES = {"PAID", "Confirmed", "Draw Scheduled", "Winner"}
 PENDING_ORDER_STATUSES = {"PENDING"}
+OFFLINE_HOLD_MAX_TICKETS = 10
+OFFLINE_HOLD_MAX_PER_PHONE_PER_LOTTERY = 2
+OFFLINE_HOLD_MAX_TICKETS_PER_LOTTERY = 30
+OFFLINE_HOLD_MAX_HOURS = 168
 
 
 def normalize_ethio_phone(phone: str) -> str:
@@ -236,6 +241,20 @@ def is_pending_order(order: dict[str, Any]) -> bool:
     return (
         str(order.get("status", "")).upper() in PENDING_ORDER_STATUSES
         or str(order.get("paymentStatus", "")).upper() in PENDING_ORDER_STATUSES
+    )
+
+
+def is_offline_hold_order(order: dict[str, Any]) -> bool:
+    return bool(order.get("offlineHold"))
+
+
+def count_active_offline_hold_tickets(db: dict[str, Any], lottery_id: str) -> int:
+    return sum(
+        len(order.get("ticketNumbers") or [])
+        for order in db.get("orders", [])
+        if str(order.get("lotteryId") or "") == lottery_id
+        and is_offline_hold_order(order)
+        and is_pending_order(order)
     )
 
 
@@ -420,7 +439,36 @@ def append_customer_message(
 
 
 def cleanup_expired_pending_orders(db: dict[str, Any], now_ms: int | None = None) -> bool:
-    return False
+    current_ms = int(now_ms if now_ms is not None else time.time() * 1000)
+    changed = False
+    for order in db.get("orders", []):
+        if not is_offline_hold_order(order) or not is_pending_order(order):
+            continue
+        try:
+            expires_at_ms = int(order.get("holdExpiresAtMs") or 0)
+        except (TypeError, ValueError):
+            expires_at_ms = 0
+        if not expires_at_ms or expires_at_ms > current_ms:
+            continue
+
+        ticket_numbers = list(order.get("ticketNumbers") or [])
+        order["status"] = "CANCELLED"
+        order["paymentStatus"] = "CANCELLED"
+        order["holdStatus"] = "EXPIRED"
+        order["holdReleasedAtIso"] = datetime.now(timezone.utc).isoformat()
+        order["holdReleaseReason"] = "expired"
+        append_operator_audit_log(
+            db,
+            action="OFFLINE_HOLD_EXPIRED",
+            actor_email=str(order.get("operatorEmail") or "system"),
+            actor_role="system",
+            lottery_id=str(order.get("lotteryId") or ""),
+            order_id=str(order.get("id") or ""),
+            summary=f"Expired offline hold {order.get('id', '')}; released {len(ticket_numbers)} ticket(s).",
+            details="Tickets: " + ", ".join(str(ticket) for ticket in ticket_numbers) + " · Reason: expired",
+        )
+        changed = True
+    return changed
 
 
 def mask_public_name(full_name: str) -> str:
@@ -577,6 +625,52 @@ def build_members_by_lottery(
                 if reference and reference not in member["references"]:
                     member["references"].append(reference)
 
+        if show_full_phone:
+            now_ms = int(time.time() * 1000)
+            for order in db.get("orders", []):
+                if (
+                    str(order.get("lotteryId") or "") != lottery_id
+                    or not is_offline_hold_order(order)
+                    or not is_pending_order(order)
+                ):
+                    continue
+                try:
+                    if int(order.get("holdExpiresAtMs") or 0) <= now_ms:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+
+                phone = str(order.get("phoneNumber") or "")
+                phone_key = normalize_phone_key(phone)
+                member_key = phone_key or f"order:{order.get('id', '')}"
+                member = members.get(member_key)
+                if member is None:
+                    participant = participants_by_phone.get(phone_key) if phone_key else None
+                    stored_masked_phone = str(order.get("maskedPhone") or "")
+                    member = {
+                        "fullName": str(order.get("participantName") or "Buyer"),
+                        "maskedPhone": (
+                            stored_masked_phone
+                            if "*" in stored_masked_phone
+                            else mask_phone_number(phone)
+                        ),
+                        "phoneNumber": phone,
+                        "country": str(order.get("country") or (participant or {}).get("country") or ""),
+                        "location": str(order.get("location") or (participant or {}).get("location") or ""),
+                        "tickets": [],
+                        "references": [],
+                    }
+                    members[member_key] = member
+
+                ticket_ids = list(order.get("ticketIds") or [])
+                for index, raw_number in enumerate(order.get("ticketNumbers") or []):
+                    parsed_number = parse_ticket_number_001_to_2000(raw_number)
+                    number = parsed_number or display_combination(str(raw_number)) or "Not recorded"
+                    ticket = {"number": number, "status": "Held"}
+                    if index < len(ticket_ids) and ticket_ids[index]:
+                        ticket["ticketId"] = str(ticket_ids[index])
+                    member["tickets"].append(ticket)
+
         member_rows = sorted(
             members.values(),
             key=lambda row: str(row.get("fullName") or "").casefold(),
@@ -626,6 +720,7 @@ def build_financial_summaries(
         cap = min(max(1, int(lot.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY))), MAX_PARTICIPANTS_PER_LOTTERY)
         sold_count = int(lot.get("ticketsSold", 0) or 0)
         pending_count = len(get_pending_ticket_numbers(db, lid))
+        held_ticket_count = count_active_offline_hold_tickets(db, lid)
         telebirr_etb = 0
         cbe_etb = 0
         cash_etb = 0
@@ -654,6 +749,8 @@ def build_financial_summaries(
                 "totalTickets": cap,
                 "ticketsSold": sold_count,
                 "pendingCount": pending_count,
+                "heldTicketCount": held_ticket_count,
+                "heldPotentialEtb": held_ticket_count * int(lot.get("ticketPriceEtb", 0) or 0),
                 "remainingCount": max(0, cap - sold_count),
                 "telebirrApprovedEtb": telebirr_etb,
                 "cbeApprovedEtb": cbe_etb,

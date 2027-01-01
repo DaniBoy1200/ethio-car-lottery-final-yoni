@@ -364,6 +364,7 @@
             <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
               <tr>
                 <th class="py-3 px-5 font-medium">{{ t.checkout.orderRef }}</th>
+                <th class="py-3 px-4 font-medium" data-i18n="portal.colOperator">{{ t.portal.colOperator }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.rules.colVehicle }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.dashboard.colTickets }}</th>
                 <th class="py-3 px-4 font-medium">{{ t.portal.txChannelCol }} / {{ t.portal.txRefCol }}</th>
@@ -376,7 +377,7 @@
               {% for ord in orders %}
               {% set tx_val = ord.transactionRef or ord.telebirrRef %}
               {% set ch_val = ord.paymentChannel or 'Telebirr' %}
-              <tr class="portal-order-row" data-order-status="{{ ord.status }}" data-order-search="{{ (ord.id + ' ' + ord.carName + ' ' + tx_val + ' ' + ch_val + ' ' + (ord.agentCode or '') + ' ' + (ord.phoneNumber or '') + ' ' + (ord.participantName or '') + ' ' + (ord.senderAccountNumber or ''))|lower }}">
+              <tr class="portal-order-row" data-order-status="{{ ord.status }}" data-order-is-hold="{{ '1' if ord.offlineHold else '0' }}" data-order-search="{{ (ord.id + ' ' + ord.carName + ' ' + tx_val + ' ' + ch_val + ' ' + (ord.operatorEmail or '') + ' ' + (ord.operatorUid or '') + ' ' + (ord.agentCode or '') + ' ' + (ord.phoneNumber or '') + ' ' + (ord.participantName or '') + ' ' + (ord.senderAccountNumber or ''))|lower }}">
                 <td class="py-3.5 px-5">
                   <p class="font-mono-tabular text-xs font-semibold">{{ ord.id }}</p>
                   {% if ord.participantName %}
@@ -387,6 +388,7 @@
                   <span class="mt-0.5 inline-flex items-center rounded bg-slate-100 dark:bg-zinc-800 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">{{ t.portal.agentCodeCol }}: {{ ord.agentCode }}</span>
                   {% endif %}
                 </td>
+                <td class="py-3.5 px-4 text-xs font-mono-tabular">{{ ord.operatorEmail or ord.operatorUid or '—' }}</td>
                 <td class="py-3.5 px-4 text-xs font-medium">{{ ord.carName }}</td>
                 <td class="py-3.5 px-4 font-mono-tabular text-xs">
                   {% if ord.ticketIndexNumbers and ord.ticketIndexNumbers != ord.ticketNumbers %}
@@ -451,11 +453,17 @@
                   {% endif %}
                 </td>
                 <td class="py-3.5 px-4 font-mono-tabular text-xs font-semibold">
+                  {% if ord.offlineHold %}
+                  <span class="text-slate-400 dark:text-zinc-500">—</span>
+                  {% else %}
                   {{ format_currency(ord.totalPaidEtb) }}
                   <span class="block text-[10px] font-normal text-slate-500 dark:text-zinc-400">{{ t.dashboard.colServiceFee }}: {{ format_currency(ord.serviceFeeEtb) }}</span>
+                  {% endif %}
                 </td>
                 <td class="py-3.5 px-5 text-right text-xs">
-                  {% if ord.status == 'PENDING' %}
+                  {% if ord.offlineHold and ord.status == 'PENDING' %}
+                  <span class="inline-flex items-center rounded bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300" data-i18n="portal.holdStatusLabel">{{ t.portal.holdStatusLabel }}</span>
+                  {% elif ord.status == 'PENDING' %}
                   <div class="inline-flex items-center justify-end gap-1.5">
                     <button type="button" data-approve-order="{{ ord.id }}" class="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-2.5 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap">
                       {{ icon('check', 'h-3 w-3') }}
@@ -473,9 +481,9 @@
                   {% endif %}
                   <div class="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">
                     {% if ord.canCancel %}
-                    <button type="button" data-cancel-order="{{ ord.id }}" class="inline-flex items-center gap-1 rounded-md border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 dark:text-red-300 cursor-pointer whitespace-nowrap">
+                    <button type="button" data-cancel-order="{{ ord.id }}" data-offline-hold="{{ '1' if ord.offlineHold else '0' }}" class="inline-flex items-center gap-1 rounded-md border border-red-300 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 hover:bg-red-100 dark:hover:bg-red-950/60 px-2.5 py-1.5 text-[11px] font-semibold text-red-700 dark:text-red-300 cursor-pointer whitespace-nowrap">
                       {{ icon('trash-2', 'h-3 w-3') }}
-                      <span>{{ t.portal.cancelOrderBtn }}</span>
+                      <span data-i18n="{{ 'portal.holdForceRelease' if ord.offlineHold else 'portal.cancelOrderBtn' }}">{{ t.portal.holdForceRelease if ord.offlineHold else t.portal.cancelOrderBtn }}</span>
                     </button>
                     {% endif %}
                     {% if ord.hasCustomerAccount %}
@@ -1506,5 +1514,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=4"></script>
 <script src="/static/js/live_draw.js?v=4"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20261230-special-draw-prizes"></script>
+<script src="/static/js/portal.js?v=20270102-offline-holds"></script>
 {% endblock %}

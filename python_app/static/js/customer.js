@@ -1248,6 +1248,7 @@
     showTicketPicker: true,
     holdSeconds: 600,
     holdInterval: null,
+    availabilityInterval: null,
     participantName: '',
     phone: '+251 911 482 910',
     registrationToken: '',
@@ -1702,7 +1703,10 @@
   async function refreshLotteryAvailability(lotteryId) {
     if (!lotteryId) return;
     try {
-      var res = await fetch('/api/lotteries/' + encodeURIComponent(lotteryId) + '/availability');
+      var res = await fetch('/api/lotteries/' + encodeURIComponent(lotteryId) + '/availability', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+      });
       if (!res.ok) return;
       var data = await res.json();
       takenMap[lotteryId] = Array.isArray(data.takenCombinations) ? data.takenCombinations : [];
@@ -1715,10 +1719,12 @@
         var realPaidSet = getTakenTicketNumberSet(lotteryId);
         var pendingSet = getPendingTicketNumberSet(lotteryId);
         var soldSet = computeGridSoldTicketNumbers(checkoutState.lottery, realPaidSet, pendingSet);
-        checkoutState.selectedTickets = checkoutState.selectedTickets.filter(function (c) {
-          var k = parseTicketNumber001To2000(c);
-          return k && !soldSet[k] && !pendingSet[k];
-        });
+        if (checkoutState.step === 'details') {
+          checkoutState.selectedTickets = checkoutState.selectedTickets.filter(function (c) {
+            var k = parseTicketNumber001To2000(c);
+            return k && !soldSet[k] && !pendingSet[k];
+          });
+        }
         renderPoolCapacity();
         renderTicketGridAndSummary();
       }
@@ -2043,7 +2049,16 @@
     if (senderAccountInput) senderAccountInput.value = '';
     if (lotterySelect) lotterySelect.value = found.id;
     refreshReceivingAccounts();
+    if (checkoutState.availabilityInterval) {
+      clearInterval(checkoutState.availabilityInterval);
+      checkoutState.availabilityInterval = null;
+    }
     refreshLotteryAvailability(found.id);
+    checkoutState.availabilityInterval = window.setInterval(function () {
+      if (modal && !modal.classList.contains('hidden') && checkoutState.lottery) {
+        refreshLotteryAvailability(checkoutState.lottery.id);
+      }
+    }, 30000);
     setupTelegramContactHelper();
 
     updateHeaderSubtitle();
@@ -2058,6 +2073,10 @@
     if (checkoutState.holdInterval) {
       clearInterval(checkoutState.holdInterval);
       checkoutState.holdInterval = null;
+    }
+    if (checkoutState.availabilityInterval) {
+      clearInterval(checkoutState.availabilityInterval);
+      checkoutState.availabilityInterval = null;
     }
   }
 

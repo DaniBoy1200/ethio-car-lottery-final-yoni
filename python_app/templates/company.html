@@ -851,16 +851,18 @@
 
       {# Orders Section #}
       <div data-portal-section="orders" class="portal-section hidden space-y-4">
-        {% set cnt_pending = orders | selectattr('status', 'equalto', 'PENDING') | list | length %}
+        {% set cnt_all = orders | rejectattr('offlineHold') | list | length %}
+        {% set cnt_pending = orders | selectattr('status', 'equalto', 'PENDING') | rejectattr('offlineHold') | list | length %}
+        {% set cnt_held = orders | selectattr('status', 'equalto', 'PENDING') | selectattr('offlineHold') | list | length %}
         {% set cnt_confirmed = orders | selectattr('status', 'in', ['PAID', 'CONFIRMED_PAID']) | list | length %}
         {% set cnt_declined = orders | selectattr('status', 'equalto', 'FAILED') | list | length %}
         {% set cnt_cancelled = orders | selectattr('status', 'equalto', 'CANCELLED') | list | length %}
         <div data-operator-summary class="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1.5 w-fit">
           <button type="button" data-portal-order-tab="all" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer bg-emerald-600 text-white">
-            <span data-i18n="portal.ordersTabAll">{{ t.portal.ordersTabAll }}</span> ({{ orders|length }})
+            <span data-i18n="portal.ordersTabAll">{{ t.portal.ordersTabAll }}</span> (<span data-order-tab-count="all">{{ cnt_all }}</span>)
           </button>
           <button type="button" data-portal-order-tab="pending" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white">
-            <span data-i18n="portal.ordersTabPending">{{ t.portal.ordersTabPending }}</span> ({{ cnt_pending }})
+            <span data-i18n="portal.ordersTabPending">{{ t.portal.ordersTabPending }}</span> (<span data-order-tab-count="pending">{{ cnt_pending }}</span>)
           </button>
           <button type="button" data-portal-order-tab="confirmed" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white">
             <span data-i18n="portal.ordersTabConfirmed">{{ t.portal.ordersTabConfirmed }}</span> ({{ cnt_confirmed }})
@@ -870,6 +872,9 @@
           </button>
           <button type="button" data-portal-order-tab="cancelled" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white">
             <span data-i18n="portal.ordersTabCancelled">{{ t.portal.ordersTabCancelled }}</span> ({{ cnt_cancelled }})
+          </button>
+          <button type="button" data-portal-order-tab="held" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white">
+            <span data-i18n="portal.ordersTabHeld">{{ t.portal.ordersTabHeld }}</span> (<span id="portal-held-order-count">{{ cnt_held }}</span>)
           </button>
         </div>
         <div data-operator-load-state="orders" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
@@ -893,7 +898,7 @@
           </button>
         </div>
 
-        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
+        <div id="portal-orders-table-wrap" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
           <table class="w-full text-left text-sm">
             <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
               <tr>
@@ -910,7 +915,7 @@
               {% for ord in orders %}
               {% set tx_val = ord.transactionRef or ord.telebirrRef %}
               {% set ch_val = ord.paymentChannel or 'Telebirr' %}
-              <tr class="portal-order-row" data-order-status="{{ ord.status }}" data-order-search="{{ (ord.id + ' ' + ord.carName + ' ' + tx_val + ' ' + ch_val + ' ' + (ord.agentCode or '') + ' ' + (ord.phoneNumber or '') + ' ' + (ord.participantName or '') + ' ' + (ord.country or '') + ' ' + (ord.senderAccountNumber or ''))|lower }}">
+              <tr class="portal-order-row" data-order-status="{{ ord.status }}" data-order-is-hold="{{ '1' if ord.offlineHold else '0' }}" data-order-search="{{ (ord.id + ' ' + ord.carName + ' ' + tx_val + ' ' + ch_val + ' ' + (ord.agentCode or '') + ' ' + (ord.phoneNumber or '') + ' ' + (ord.participantName or '') + ' ' + (ord.country or '') + ' ' + (ord.senderAccountNumber or ''))|lower }}">
                 <td class="py-3 px-5">
                   <p class="font-mono-tabular text-xs font-semibold">{{ ord.id }}</p>
                   {% if ord.participantName %}
@@ -986,11 +991,17 @@
                   {% endif %}
                 </td>
                 <td class="py-3 px-4 font-mono-tabular text-xs font-semibold">
+                  {% if ord.offlineHold %}
+                  <span class="text-slate-400 dark:text-zinc-500">—</span>
+                  {% else %}
                   {{ format_currency(ord.totalPaidEtb) }}
                   <span class="block text-[10px] font-normal text-slate-500 dark:text-zinc-400"><span data-i18n="dashboard.colServiceFee">{{ t.dashboard.colServiceFee }}</span>: {{ format_currency(ord.serviceFeeEtb) }}</span>
+                  {% endif %}
                 </td>
                 <td class="py-3 px-5 text-right text-xs">
-                  {% if ord.status == 'PENDING' %}
+                  {% if ord.offlineHold and ord.status == 'PENDING' %}
+                  <span class="inline-flex items-center rounded bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-700 dark:text-amber-300" data-i18n="portal.holdStatusLabel">{{ t.portal.holdStatusLabel }}</span>
+                  {% elif ord.status == 'PENDING' %}
                   <div class="inline-flex items-center justify-end gap-1.5">
                     <button type="button" data-approve-order="{{ ord.id }}" class="inline-flex items-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 px-2.5 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap">
                       {{ icon('check', 'h-3 w-3') }}
@@ -1011,6 +1022,22 @@
               {% endfor %}
             </tbody>
           </table>
+        </div>
+        <div id="portal-held-orders-panel" class="hidden space-y-3" aria-live="polite">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <h3 class="font-display text-base font-semibold" data-i18n="portal.heldUnpaidTitle">{{ t.portal.heldUnpaidTitle }}</h3>
+            <button id="portal-held-orders-refresh" type="button" class="rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-1.5 text-xs font-semibold" data-i18n="portal.holdRetry">{{ t.portal.holdRetry }}</button>
+          </div>
+          <p id="portal-held-orders-loading" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm text-slate-500 dark:text-zinc-400" role="status" data-i18n="portal.holdLoading">{{ t.portal.holdLoading }}</p>
+          <div id="portal-held-orders-error" class="hidden rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300" role="alert">
+            <span id="portal-held-orders-error-message"></span>
+            <button id="portal-held-orders-retry" type="button" class="ml-2 font-semibold underline" data-i18n="portal.holdRetry">{{ t.portal.holdRetry }}</button>
+          </div>
+          <div id="portal-held-orders-empty" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 text-sm text-slate-500 dark:text-zinc-400">
+            <p data-i18n="portal.holdNoOrders">{{ t.portal.holdNoOrders }}</p>
+            <button type="button" data-open-offline-booking class="mt-3 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white" data-i18n="portal.bookOfflineCashBtn">{{ t.portal.bookOfflineCashBtn }}</button>
+          </div>
+          <div id="portal-held-orders-list" class="space-y-3"></div>
         </div>
       </div>
 
@@ -1194,11 +1221,11 @@
           </div>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             {% for fs in financial_summaries %}
-            <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 space-y-3">
+            <div data-operator-financial-summary="{{ fs.lotteryId }}" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 space-y-3">
               <div class="flex items-start justify-between gap-3 border-b border-slate-100 dark:border-zinc-800 pb-3">
                 <div>
                   <h3 class="font-display text-base font-bold text-slate-900 dark:text-white">{{ fs.vehicleName }}</h3>
-                  <p class="font-mono-tabular text-xs text-slate-500 dark:text-zinc-400 mt-0.5">{{ fs.ticketsSold }} <span data-i18n="lotteries.sold">{{ t.lotteries.sold }}</span></p>
+                  <p class="font-mono-tabular text-xs text-slate-500 dark:text-zinc-400 mt-0.5"><span data-financial-value="ticketsSold">{{ fs.ticketsSold }}</span> <span data-i18n="lotteries.sold">{{ t.lotteries.sold }}</span></p>
                 </div>
                 <button type="button" data-export-csv="{{ fs.lotteryId }}" class="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer whitespace-nowrap">
                   {{ icon('download', 'h-3.5 w-3.5') }}
@@ -1208,29 +1235,35 @@
               <div class="grid grid-cols-2 gap-2.5 text-xs">
                 <div>
                   <span class="block text-slate-500 dark:text-zinc-400"><span data-i18n="portal.telebirrApprovedLabel">{{ t.portal.telebirrApprovedLabel }}</span></span>
-                  <span class="font-mono-tabular font-semibold">{{ format_currency(fs.telebirrApprovedEtb) }}</span>
+                  <span data-financial-value="telebirrApprovedEtb" class="font-mono-tabular font-semibold">{{ format_currency(fs.telebirrApprovedEtb) }}</span>
                 </div>
                 <div>
                   <span class="block text-slate-500 dark:text-zinc-400"><span data-i18n="portal.cbeApprovedLabel">{{ t.portal.cbeApprovedLabel }}</span></span>
-                  <span class="font-mono-tabular font-semibold">{{ format_currency(fs.cbeApprovedEtb) }}</span>
+                  <span data-financial-value="cbeApprovedEtb" class="font-mono-tabular font-semibold">{{ format_currency(fs.cbeApprovedEtb) }}</span>
                 </div>
                 <div>
                   <span class="block text-slate-500 dark:text-zinc-400"><span data-i18n="portal.cashApprovedLabel">{{ t.portal.cashApprovedLabel }}</span></span>
-                  <span class="font-mono-tabular font-semibold">{{ format_currency(fs.cashApprovedEtb) }}</span>
+                  <span data-financial-value="cashApprovedEtb" class="font-mono-tabular font-semibold">{{ format_currency(fs.cashApprovedEtb) }}</span>
                 </div>
               </div>
               <div class="pt-2.5 border-t border-slate-100 dark:border-zinc-800 flex items-center justify-between text-sm">
                 <span class="font-medium text-slate-600 dark:text-zinc-300"><span data-i18n="portal.grandTotalRevenueLabel">{{ t.portal.grandTotalRevenueLabel }}</span></span>
-                <span class="font-mono-tabular font-bold text-emerald-600 dark:text-emerald-400">{{ format_currency(fs.grandTotalRevenueEtb) }}</span>
+                <span data-financial-value="grandTotalRevenueEtb" class="font-mono-tabular font-bold text-emerald-600 dark:text-emerald-400">{{ format_currency(fs.grandTotalRevenueEtb) }}</span>
               </div>
               <div class="flex items-center justify-between gap-3 text-xs">
                 <span data-i18n="portal.serviceFeesCollectedLabel" class="text-slate-500 dark:text-zinc-400">{{ t.portal.serviceFeesCollectedLabel }}</span>
-                <span class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.serviceFeesCollectedEtb) }}</span>
+                <span data-financial-value="serviceFeesCollectedEtb" class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.serviceFeesCollectedEtb) }}</span>
               </div>
               <div class="flex items-center justify-between gap-3 text-xs">
                 <span data-i18n="portal.platformFeeDueThisMonthLabel" class="text-slate-500 dark:text-zinc-400">{{ t.portal.platformFeeDueThisMonthLabel }}</span>
-                <span class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.platformServiceFeeThisMonthEtb) }}</span>
+                <span data-financial-value="platformServiceFeeThisMonthEtb" class="font-mono-tabular font-semibold text-amber-600 dark:text-amber-400">{{ format_currency(fs.platformServiceFeeThisMonthEtb) }}</span>
               </div>
+              <p
+                data-held-potential-label
+                data-held-count="{{ fs.heldTicketCount }}"
+                data-held-amount="{{ fs.heldPotentialEtb }}"
+                class="text-xs text-slate-500 dark:text-zinc-400"
+              >{{ t.portal.heldPotentialLabel.replace('{count}', fs.heldTicketCount|string).replace('{amount}', format_currency(fs.heldPotentialEtb)) }}</p>
             </div>
             {% endfor %}
           </div>
@@ -1809,10 +1842,43 @@
             {% endfor %}
           </select>
         </div>
+        <fieldset class="space-y-2">
+          <legend class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1" data-i18n="portal.offlineBookingMode">{{ t.portal.offlineBookingMode }}</legend>
+          <div class="flex flex-wrap gap-3">
+            <label class="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs cursor-pointer">
+              <input type="radio" name="offline-booking-mode" value="paid" checked />
+              <span data-i18n="portal.offlinePaidNow">{{ t.portal.offlinePaidNow }}</span>
+            </label>
+            <label class="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-zinc-700 px-3 py-2 text-xs cursor-pointer">
+              <input type="radio" name="offline-booking-mode" value="hold" />
+              <span data-i18n="portal.offlineHoldForLater">{{ t.portal.offlineHoldForLater }}</span>
+            </label>
+          </div>
+        </fieldset>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label for="offline-buyer-name" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1"><span data-i18n="checkout.fullNameLabel">{{ t.checkout.fullNameLabel }}</span></label>
             <input id="offline-buyer-name" type="text" required minlength="2" data-i18n-placeholder="checkout.fullNameInputPlaceholder" placeholder="{{ t.checkout.fullNameInputPlaceholder }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm text-slate-900 dark:text-white" />
+          </div>
+          <div id="offline-hold-options" class="hidden space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+            <div>
+              <label for="offline-hold-duration" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1" data-i18n="portal.offlineHoldDuration">{{ t.portal.offlineHoldDuration }}</label>
+              <select id="offline-hold-duration" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm">
+                <option value="6" data-i18n="portal.offlineHold6Hours">{{ t.portal.offlineHold6Hours }}</option>
+                <option value="24" selected data-i18n="portal.offlineHold24Hours">{{ t.portal.offlineHold24Hours }}</option>
+                <option value="48" data-i18n="portal.offlineHold48Hours">{{ t.portal.offlineHold48Hours }}</option>
+                <option value="72" data-i18n="portal.offlineHold72Hours">{{ t.portal.offlineHold72Hours }}</option>
+                <option value="custom" data-i18n="portal.offlineHoldCustom">{{ t.portal.offlineHoldCustom }}</option>
+              </select>
+            </div>
+            <div id="offline-hold-custom-wrap" class="hidden">
+              <label for="offline-hold-custom-expiry" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1" data-i18n="portal.offlineHoldCustomExpiry">{{ t.portal.offlineHoldCustomExpiry }}</label>
+              <input id="offline-hold-custom-expiry" type="datetime-local" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label for="offline-hold-note" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1" data-i18n="portal.offlineHoldNote">{{ t.portal.offlineHoldNote }}</label>
+              <input id="offline-hold-note" type="text" maxlength="250" data-i18n-placeholder="portal.offlineHoldNotePlaceholder" placeholder="{{ t.portal.offlineHoldNotePlaceholder }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-3 py-2 text-sm" />
+            </div>
           </div>
           <div>
             <label for="offline-buyer-phone" class="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1"><span data-i18n="checkout.mobileLabel">{{ t.checkout.mobileLabel }}</span></label>
@@ -1847,6 +1913,59 @@
         <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200 dark:border-zinc-800">
           <button data-i18n="portal.cancel" type="button" data-close-modal="portal-offline-modal" class="rounded-lg border border-slate-200 dark:border-zinc-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">{{ t.portal.cancel }}</button>
           <button data-i18n="portal.confirmOfflineBooking" type="submit" id="offline-submit-btn" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-xs font-semibold text-white cursor-pointer">{{ t.portal.confirmOfflineBooking }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <div id="portal-hold-action-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-labelledby="portal-hold-action-title">
+    <div class="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] shadow-2xl">
+      <form id="portal-hold-action-form" class="space-y-4 p-5">
+        <div>
+          <h3 id="portal-hold-action-title" class="font-display text-base font-bold text-slate-900 dark:text-white"></h3>
+          <p id="portal-hold-action-summary" class="mt-1 text-xs text-slate-500 dark:text-zinc-400"></p>
+        </div>
+        <div id="portal-hold-pay-fields" class="hidden space-y-3">
+          <div>
+            <label for="portal-hold-receipt-ref" class="mb-1 block text-xs font-semibold" data-i18n="portal.holdReceiptRef">{{ t.portal.holdReceiptRef }}</label>
+            <input id="portal-hold-receipt-ref" type="text" maxlength="64" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label for="portal-hold-amount" class="mb-1 block text-xs font-semibold" data-i18n="portal.holdAmountReceived">{{ t.portal.holdAmountReceived }}</label>
+            <input id="portal-hold-amount" type="number" min="1" step="1" required class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2 text-sm" />
+          </div>
+        </div>
+        <div id="portal-hold-extend-fields" class="hidden space-y-3">
+          <div>
+            <label for="portal-hold-extend-duration" class="mb-1 block text-xs font-semibold" data-i18n="portal.offlineHoldDuration">{{ t.portal.offlineHoldDuration }}</label>
+            <select id="portal-hold-extend-duration" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2 text-sm">
+              <option value="6" data-i18n="portal.offlineHold6Hours">{{ t.portal.offlineHold6Hours }}</option>
+              <option value="24" selected data-i18n="portal.offlineHold24Hours">{{ t.portal.offlineHold24Hours }}</option>
+              <option value="48" data-i18n="portal.offlineHold48Hours">{{ t.portal.offlineHold48Hours }}</option>
+              <option value="72" data-i18n="portal.offlineHold72Hours">{{ t.portal.offlineHold72Hours }}</option>
+              <option value="custom" data-i18n="portal.offlineHoldCustom">{{ t.portal.offlineHoldCustom }}</option>
+            </select>
+          </div>
+          <div id="portal-hold-extend-custom-wrap" class="hidden">
+            <label for="portal-hold-extend-custom-expiry" class="mb-1 block text-xs font-semibold" data-i18n="portal.offlineHoldCustomExpiry">{{ t.portal.offlineHoldCustomExpiry }}</label>
+            <input id="portal-hold-extend-custom-expiry" type="datetime-local" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2 text-sm" />
+          </div>
+        </div>
+        <div id="portal-hold-release-fields" class="hidden space-y-3">
+          <div>
+            <label for="portal-hold-release-reason" class="mb-1 block text-xs font-semibold" data-i18n="portal.holdReasonLabel">{{ t.portal.holdReasonLabel }}</label>
+            <select id="portal-hold-release-reason" required class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2 text-sm">
+              <option value="" selected data-i18n="portal.holdSelectReason">{{ t.portal.holdSelectReason }}</option>
+              <option value="did_not_pay" data-i18n="portal.holdReasonDidNotPay">{{ t.portal.holdReasonDidNotPay }}</option>
+              <option value="customer_cancelled" data-i18n="portal.holdReasonCustomerCancelled">{{ t.portal.holdReasonCustomerCancelled }}</option>
+              <option value="other" data-i18n="portal.holdReasonOther">{{ t.portal.holdReasonOther }}</option>
+            </select>
+          </div>
+          <input id="portal-hold-other-reason" type="text" maxlength="200" class="hidden w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2 text-sm" data-i18n-placeholder="portal.holdCustomReason" placeholder="{{ t.portal.holdCustomReason }}" />
+        </div>
+        <p id="portal-hold-action-error" class="hidden rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300" role="alert"></p>
+        <div class="flex justify-end gap-2 border-t border-slate-200 dark:border-zinc-800 pt-3">
+          <button type="button" data-close-modal="portal-hold-action-modal" class="rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold" data-i18n="portal.cancel">{{ t.portal.cancel }}</button>
+          <button id="portal-hold-action-confirm" type="submit" class="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white" data-i18n="portal.holdPayConfirm">{{ t.portal.holdPayConfirm }}</button>
         </div>
       </form>
     </div>
@@ -2027,5 +2146,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20261231-operator-translations"></script>
+<script src="/static/js/portal.js?v=20270102-offline-holds"></script>
 {% endblock %}

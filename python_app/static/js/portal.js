@@ -337,9 +337,44 @@
       reserved: 'memberStatusReserved',
       refunded: 'memberStatusRefunded',
       sold: 'memberStatusSold',
+      held: 'memberStatusHeld',
       winner: 'memberStatusWinner'
     };
     return memberPortalText(lang, statusKeys[normalized] || 'memberStatusUnknown');
+  }
+
+  function applyHeldPotentialLanguage(lang) {
+    document.querySelectorAll('[data-held-potential-label]').forEach(function (element) {
+      var count = Number(element.getAttribute('data-held-count') || 0).toLocaleString(portalLocale(lang));
+      var amount = Number(element.getAttribute('data-held-amount') || 0).toLocaleString(portalLocale(lang)) + ' ETB';
+      element.textContent = memberPortalText(lang, 'heldPotentialLabel', { count: count, amount: amount });
+    });
+  }
+
+  async function refreshOperatorFinancialSummary() {
+    var cards = document.querySelectorAll('[data-operator-financial-summary]');
+    if (!cards.length) return;
+    var response = await apiRequest('/api/operator/financials', 'GET');
+    var summaries = Array.isArray(response && response.summaries) ? response.summaries : [];
+    cards.forEach(function (card) {
+      var summary = summaries.find(function (item) {
+        return String(item.lotteryId || '') === card.getAttribute('data-operator-financial-summary');
+      });
+      if (!summary) return;
+      card.querySelectorAll('[data-financial-value]').forEach(function (element) {
+        var key = element.getAttribute('data-financial-value');
+        var value = Number(summary[key] || 0);
+        element.textContent = key === 'ticketsSold'
+          ? value.toLocaleString(portalLocale(boot.lang || 'en'))
+          : value.toLocaleString(portalLocale(boot.lang || 'en')) + ' ETB';
+      });
+      var heldLabel = card.querySelector('[data-held-potential-label]');
+      if (heldLabel) {
+        heldLabel.setAttribute('data-held-count', String(summary.heldTicketCount || 0));
+        heldLabel.setAttribute('data-held-amount', String(summary.heldPotentialEtb || 0));
+      }
+    });
+    applyHeldPotentialLanguage(boot.lang || 'en');
   }
 
   function portalLocale(lang) {
@@ -542,6 +577,7 @@
     applyVehicleImageLanguage(nextLang);
     applyOperatorSectionLanguage(nextLang);
     applyMemberPortalLanguage(nextLang);
+    applyHeldPotentialLanguage(nextLang);
     applyOfflineCountryLanguage(nextLang);
     applyManualWinnerLanguage(nextLang);
     applyPrizeConfigurationLanguage(nextLang);
@@ -563,6 +599,9 @@
     if (typeof updateLotteryCountdowns === 'function') updateLotteryCountdowns();
     if (typeof updateHoldCountdowns === 'function') updateHoldCountdowns();
     if (typeof renderLotteryActionDialog === 'function') renderLotteryActionDialog();
+    if (typeof syncOfflineBookingMode === 'function') syncOfflineBookingMode();
+    if (typeof renderOperatorOfflineHolds === 'function') renderOperatorOfflineHolds();
+    if (typeof syncOfflineHoldActionLanguage === 'function') syncOfflineHoldActionLanguage();
   }
 
   if (boot.lang) setLanguage(boot.lang);
@@ -1047,21 +1086,32 @@
   var orderSearchInput = document.getElementById('portal-order-search');
   var orderTabButtons = document.querySelectorAll('[data-portal-order-tab]');
   var activeOrderTab = 'all';
+  var heldOrdersPanel = document.getElementById('portal-held-orders-panel');
+  var ordersTableWrap = document.getElementById('portal-orders-table-wrap');
+  var heldOrdersList = document.getElementById('portal-held-orders-list');
+  var heldOrders = [];
+  var heldOrdersLoaded = false;
+  var heldOrderSelections = {};
 
   function applyPortalOrderFilter() {
     var q = orderSearchInput ? orderSearchInput.value.trim().toLowerCase() : '';
     document.querySelectorAll('.portal-order-row').forEach(function (row) {
       var hay = row.getAttribute('data-order-search') || '';
       var st = row.getAttribute('data-order-status') || '';
+      var isHold = row.getAttribute('data-order-is-hold') === '1';
       var matchesTab =
-        activeOrderTab === 'all' ||
-        (activeOrderTab === 'pending' && st === 'PENDING') ||
+        (activeOrderTab === 'all' && !isHold) ||
+        (activeOrderTab === 'pending' && st === 'PENDING' && !isHold) ||
         (activeOrderTab === 'confirmed' && (st === 'PAID' || st === 'CONFIRMED_PAID')) ||
         (activeOrderTab === 'declined' && st === 'FAILED') ||
         (activeOrderTab === 'cancelled' && st === 'CANCELLED');
       var matchesSearch = !q || hay.indexOf(q) !== -1;
       row.classList.toggle('hidden', !(matchesTab && matchesSearch));
     });
+    if (heldOrdersPanel) heldOrdersPanel.classList.toggle('hidden', activeOrderTab !== 'held');
+    if (ordersTableWrap) ordersTableWrap.classList.toggle('hidden', activeOrderTab === 'held');
+    if (activeOrderTab === 'held' && !heldOrdersLoaded) loadOperatorOfflineHolds();
+    if (activeOrderTab === 'held') applyOfflineHoldSearch();
   }
 
   function setPortalOrderTab(nextTab) {
@@ -1477,15 +1527,24 @@
       if (isOperatorPortal) return;
       var orderId = btn.getAttribute('data-cancel-order');
       if (!orderId) return;
-      var reason = window.prompt('Reason for cancelling this order (required):');
+      var isOfflineHold = btn.getAttribute('data-offline-hold') === '1';
+      var reasonPrompt = isOfflineHold
+        ? (portalLabels.holdForceReleaseConfirm || 'Reason for force-releasing this hold (required):')
+        : 'Reason for cancelling this order (required):';
+      var reason = window.prompt(reasonPrompt);
       if (!reason || reason.trim().length < 3) {
-        showBanner('A reason of at least 3 characters is required.');
+        showBanner(isOfflineHold
+          ? (portalLabels.holdAdminReasonRequired || 'A force-release reason of at least 3 characters is required.')
+          : 'A reason of at least 3 characters is required.');
         return;
       }
       btn.disabled = true;
       try {
         await apiRequest('/api/admin/orders/' + encodeURIComponent(orderId) + '/cancel', 'POST', { reason: reason.trim() });
-        reloadWithFlash((portalLabels.orderCancelledNotice || 'Order cancelled; tickets released and history retained.') + ' (' + orderId + ')');
+        var notice = isOfflineHold
+          ? (portalLabels.holdReleasedSuccess || 'Held tickets released.')
+          : (portalLabels.orderCancelledNotice || 'Order cancelled; tickets released and history retained.');
+        reloadWithFlash(notice + ' (' + orderId + ')');
       } catch (err) {
         showBanner(err.message);
         btn.disabled = false;
@@ -3790,6 +3849,13 @@
   var offlineErrorBox = document.getElementById('offline-booking-error');
   var offlineSubmitBtn = document.getElementById('offline-submit-btn');
   var offlineCountryInput = document.getElementById('offline-buyer-country');
+  var offlineCashRefInput = document.getElementById('offline-cash-ref');
+  var offlineHoldOptions = document.getElementById('offline-hold-options');
+  var offlineHoldDuration = document.getElementById('offline-hold-duration');
+  var offlineHoldCustomWrap = document.getElementById('offline-hold-custom-wrap');
+  var offlineHoldCustomExpiry = document.getElementById('offline-hold-custom-expiry');
+  var offlineHoldNote = document.getElementById('offline-hold-note');
+  var offlineBookingModeInputs = document.querySelectorAll('input[name="offline-booking-mode"]');
   var offlineSelectedTickets = [];
 
   function ticketWidth(total) {
@@ -3814,6 +3880,39 @@
     if (isCountryError) offlineErrorBox.setAttribute('data-offline-country-error', 'true');
     else offlineErrorBox.removeAttribute('data-offline-country-error');
     offlineErrorBox.classList.remove('hidden');
+  }
+
+  function formatDateTimeLocal(date) {
+    var local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 16);
+  }
+
+  function updateHoldExpiryLimits(input, lotteryId) {
+    if (!input) return;
+    var now = new Date();
+    var max = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+    var lottery = findBootLottery(lotteryId);
+    var drawDate = lottery && lottery.drawDateIso ? new Date(lottery.drawDateIso) : null;
+    if (drawDate && !Number.isNaN(drawDate.getTime()) && drawDate < max) max = drawDate;
+    input.min = formatDateTimeLocal(now);
+    input.max = formatDateTimeLocal(max);
+  }
+
+  function syncOfflineBookingMode() {
+    var mode = document.querySelector('input[name="offline-booking-mode"]:checked');
+    var isHold = Boolean(mode && mode.value === 'hold');
+    if (offlineHoldOptions) offlineHoldOptions.classList.toggle('hidden', !isHold);
+    if (offlineCountryInput) offlineCountryInput.required = !isHold;
+    if (offlineCashRefInput) offlineCashRefInput.required = false;
+    if (offlineSubmitBtn) {
+      var key = isHold ? 'portal.holdTickets' : 'portal.confirmOfflineBooking';
+      offlineSubmitBtn.setAttribute('data-i18n', key);
+      offlineSubmitBtn.textContent = i18nLookup(boot.lang || 'en', key);
+    }
+    if (offlineHoldDuration && offlineHoldCustomWrap) {
+      offlineHoldCustomWrap.classList.toggle('hidden', offlineHoldDuration.value !== 'custom');
+    }
+    updateHoldExpiryLimits(offlineHoldCustomExpiry, offlineLotterySelect ? offlineLotterySelect.value : '');
   }
 
   function renderOfflineSelectedPills() {
@@ -3897,7 +3996,7 @@
             } else if (offlineSelectedTickets.length < 10) {
               offlineSelectedTickets.push(ticketCode);
             } else {
-              showOfflineError('Maximum 10 tickets per walk-in booking.');
+              showOfflineError(offlineHoldText('holdMaxSelectionError').replace(/\{limit\}/g, '10'));
               return;
             }
             showOfflineError('');
@@ -3912,14 +4011,36 @@
     offlineTicketGrid.appendChild(frag);
   }
 
+  async function refreshOperatorTicketStatuses(lotteryId) {
+    if (!lotteryId) return;
+    try {
+      var response = await fetch('/api/lotteries/' + encodeURIComponent(lotteryId) + '/availability', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!response.ok) return;
+      var data = await response.json();
+      if (!boot.takenTicketNumbers) boot.takenTicketNumbers = {};
+      if (!boot.pendingTicketNumbers) boot.pendingTicketNumbers = {};
+      boot.takenTicketNumbers[lotteryId] = Array.isArray(data.takenTicketNumbers) ? data.takenTicketNumbers : [];
+      boot.pendingTicketNumbers[lotteryId] = Array.isArray(data.pendingTicketNumbers) ? data.pendingTicketNumbers : [];
+      if (offlineLotterySelect && offlineLotterySelect.value === lotteryId) renderOfflineTicketPicker();
+    } catch (error) {
+      console.warn('Could not refresh operator ticket availability.', error);
+    }
+  }
+
   function openOfflineBookingModal() {
     offlineSelectedTickets = [];
     if (offlineForm) offlineForm.reset();
     if (offlineCountryInput) offlineCountryInput.setCustomValidity('');
     if (offlineTicketSearch) offlineTicketSearch.value = '';
+    if (offlineHoldNote) offlineHoldNote.value = '';
     showOfflineError('');
+    syncOfflineBookingMode();
     renderOfflineTicketPicker();
     openModal('portal-offline-modal');
+    if (offlineLotterySelect) refreshOperatorTicketStatuses(offlineLotterySelect.value);
   }
 
   var openOfflineBtn = document.getElementById('open-offline-booking-btn');
@@ -3933,9 +4054,14 @@
     offlineLotterySelect.addEventListener('change', function () {
       offlineSelectedTickets = [];
       showOfflineError('');
+      updateHoldExpiryLimits(offlineHoldCustomExpiry, offlineLotterySelect.value);
       renderOfflineTicketPicker();
     });
   }
+  offlineBookingModeInputs.forEach(function (input) {
+    input.addEventListener('change', syncOfflineBookingMode);
+  });
+  if (offlineHoldDuration) offlineHoldDuration.addEventListener('change', syncOfflineBookingMode);
   if (offlineTicketSearch) {
     offlineTicketSearch.addEventListener('input', renderOfflineTicketPicker);
   }
@@ -3956,6 +4082,8 @@
     offlineForm.addEventListener('submit', async function (e) {
       e.preventDefault();
       showOfflineError('');
+      var bookingMode = document.querySelector('input[name="offline-booking-mode"]:checked');
+      var isHold = Boolean(bookingMode && bookingMode.value === 'hold');
       var lotteryId = offlineLotterySelect ? offlineLotterySelect.value : '';
       var buyerName = (document.getElementById('offline-buyer-name').value || '').trim();
       var buyerPhone = (document.getElementById('offline-buyer-phone').value || '').trim();
@@ -3964,18 +4092,18 @@
       var cashRef = (document.getElementById('offline-cash-ref').value || '').trim().toUpperCase();
 
       if (!lotteryId) {
-        showOfflineError('Select an active lottery first.');
+        showOfflineError(isHold ? offlineHoldText('holdSelectLotteryError') : 'Select an active lottery first.');
         return;
       }
       if (buyerName.length < 2) {
-        showOfflineError('Enter buyer full name (at least 2 characters).');
+        showOfflineError(isHold ? offlineHoldText('holdNameError') : 'Enter buyer full name (at least 2 characters).');
         return;
       }
       if (!buyerPhone) {
-        showOfflineError('Enter buyer Ethiopian mobile number.');
+        showOfflineError(isHold ? offlineHoldText('holdPhoneError') : 'Enter buyer Ethiopian mobile number.');
         return;
       }
-      if (buyerCountry.length < 2 || buyerCountry.length > 80) {
+      if (!isHold && (buyerCountry.length < 2 || buyerCountry.length > 80)) {
         showOfflineError(offlineCountryText(boot.lang || 'en', 'invalid'), true);
         if (offlineCountryInput) offlineCountryInput.focus();
         return;
@@ -3986,17 +4114,47 @@
       else if (/^9\d{8}$/.test(phoneDigits)) localDigits = phoneDigits;
       else if (/^2519\d{8}$/.test(phoneDigits)) localDigits = phoneDigits.slice(3);
       if (!localDigits) {
-        showOfflineError('Phone must be 09XXXXXXXX, 9XXXXXXXX or +2519XXXXXXXX.');
+        showOfflineError(isHold ? offlineHoldText('holdPhoneFormatError') : 'Phone must be 09XXXXXXXX, 9XXXXXXXX or +2519XXXXXXXX.');
         return;
       }
       buyerPhone = '+251' + localDigits;
       if (offlineSelectedTickets.length === 0) {
-        showOfflineError('Select at least 1 available ticket number.');
+        showOfflineError(isHold ? offlineHoldText('holdSelectTicketsError') : 'Select at least 1 available ticket number.');
         return;
       }
 
       if (offlineSubmitBtn) offlineSubmitBtn.disabled = true;
       try {
+        if (isHold) {
+          var holdPayload = {
+            lotteryId: lotteryId,
+            participantName: buyerName,
+            phoneNumber: buyerPhone,
+            country: buyerCountry,
+            ticketNumbers: offlineSelectedTickets,
+            holdDurationHours: offlineHoldDuration && offlineHoldDuration.value !== 'custom'
+              ? Number(offlineHoldDuration.value)
+              : null,
+            holdExpiresAtIso: offlineHoldDuration && offlineHoldDuration.value === 'custom' && offlineHoldCustomExpiry && offlineHoldCustomExpiry.value
+              ? new Date(offlineHoldCustomExpiry.value).toISOString()
+              : null,
+            note: offlineHoldNote ? offlineHoldNote.value.trim() : '',
+            language: boot.lang || 'en',
+          };
+          if (offlineHoldDuration && offlineHoldDuration.value === 'custom' && !holdPayload.holdExpiresAtIso) {
+            showOfflineError(portalLabels.holdExpiryError || 'Choose a valid hold expiry.');
+            return;
+          }
+          await apiRequest('/api/operator/offline-holds', 'POST', holdPayload);
+          closeModal('portal-offline-modal');
+          await Promise.all([
+            loadOperatorOfflineHolds(),
+            refreshOperatorTicketStatuses(lotteryId),
+          ]);
+          setPortalOrderTab('held');
+          showBanner(portalLabels.holdCreatedSuccess || portalLabels.holdStatusLabel || 'Tickets held.');
+          return;
+        }
         var res = await apiRequest('/api/operator/offline-bookings', 'POST', {
           lotteryId: lotteryId,
           participantName: buyerName,
@@ -4061,6 +4219,368 @@
       }
     });
   }
+
+  var heldOrdersLoading = document.getElementById('portal-held-orders-loading');
+  var heldOrdersError = document.getElementById('portal-held-orders-error');
+  var heldOrdersErrorMessage = document.getElementById('portal-held-orders-error-message');
+  var heldOrdersEmpty = document.getElementById('portal-held-orders-empty');
+  var heldOrdersRetry = document.getElementById('portal-held-orders-retry');
+  var heldOrdersRefresh = document.getElementById('portal-held-orders-refresh');
+  var holdActionModal = document.getElementById('portal-hold-action-modal');
+  var holdActionForm = document.getElementById('portal-hold-action-form');
+  var holdActionTitle = document.getElementById('portal-hold-action-title');
+  var holdActionSummary = document.getElementById('portal-hold-action-summary');
+  var holdActionError = document.getElementById('portal-hold-action-error');
+  var holdActionConfirm = document.getElementById('portal-hold-action-confirm');
+  var holdPayFields = document.getElementById('portal-hold-pay-fields');
+  var holdExtendFields = document.getElementById('portal-hold-extend-fields');
+  var holdReleaseFields = document.getElementById('portal-hold-release-fields');
+  var holdAmountInput = document.getElementById('portal-hold-amount');
+  var holdReceiptRefInput = document.getElementById('portal-hold-receipt-ref');
+  var holdExtendDuration = document.getElementById('portal-hold-extend-duration');
+  var holdExtendCustomWrap = document.getElementById('portal-hold-extend-custom-wrap');
+  var holdExtendCustomExpiry = document.getElementById('portal-hold-extend-custom-expiry');
+  var holdReleaseReason = document.getElementById('portal-hold-release-reason');
+  var holdOtherReason = document.getElementById('portal-hold-other-reason');
+  var activeHoldAction = null;
+  var heldOrdersLoadPromise = null;
+
+  function offlineHoldText(key) {
+    return String(portalLabels[key] || operatorI18n.en.portal[key] || key);
+  }
+
+  function formatHoldDate(iso) {
+    var date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '—';
+    return new Intl.DateTimeFormat(portalLocale(boot.lang || 'en'), {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(date);
+  }
+
+  function updateOperatorOrderTabCounts() {
+    var rows = Array.prototype.slice.call(document.querySelectorAll('.portal-order-row'));
+    var countByTab = {
+      all: rows.filter(function (row) { return row.getAttribute('data-order-is-hold') !== '1'; }).length,
+      pending: rows.filter(function (row) {
+        return row.getAttribute('data-order-status') === 'PENDING' && row.getAttribute('data-order-is-hold') !== '1';
+      }).length,
+      held: heldOrders.length,
+    };
+    Object.keys(countByTab).forEach(function (tab) {
+      var countEl = document.querySelector('[data-order-tab-count="' + tab + '"]');
+      if (countEl) countEl.textContent = Number(countByTab[tab] || 0).toLocaleString(portalLocale(boot.lang || 'en'));
+    });
+    var heldCount = document.getElementById('portal-held-order-count');
+    if (heldCount) heldCount.textContent = heldOrders.length.toLocaleString(portalLocale(boot.lang || 'en'));
+  }
+
+  function applyOfflineHoldSearch() {
+    if (!heldOrdersList) return;
+    var query = orderSearchInput ? orderSearchInput.value.trim().toLowerCase() : '';
+    heldOrdersList.querySelectorAll('[data-offline-hold-card]').forEach(function (card) {
+      var haystack = card.getAttribute('data-offline-hold-search') || '';
+      card.classList.toggle('hidden', Boolean(query) && haystack.indexOf(query) === -1);
+    });
+  }
+
+  function updateOfflineHoldCountdowns() {
+    if (!heldOrdersList) return;
+    heldOrdersList.querySelectorAll('[data-offline-hold-countdown]').forEach(function (element) {
+      var expiry = Date.parse(element.getAttribute('data-offline-hold-countdown') || '');
+      if (!Number.isFinite(expiry)) return;
+      var remaining = expiry - Date.now();
+      element.classList.remove('text-amber-600', 'dark:text-amber-400', 'text-red-600', 'dark:text-red-400');
+      if (remaining <= 0) {
+        element.textContent = offlineHoldText('holdExpiredLabel');
+        element.classList.add('text-red-600', 'dark:text-red-400');
+        if (!element.getAttribute('data-expiry-refresh-requested')) {
+          element.setAttribute('data-expiry-refresh-requested', 'true');
+          loadOperatorOfflineHolds();
+        }
+        return;
+      }
+      var hours = Math.floor(remaining / 3600000);
+      var minutes = Math.floor((remaining % 3600000) / 60000);
+      element.textContent = offlineHoldText('holdCountdown')
+        .replace(/\{hours\}/g, hours.toLocaleString(portalLocale(boot.lang || 'en')))
+        .replace(/\{minutes\}/g, minutes.toLocaleString(portalLocale(boot.lang || 'en')));
+      if (remaining < 2 * 60 * 60 * 1000) {
+        element.classList.add('text-red-600', 'dark:text-red-400');
+      } else if (remaining < 6 * 60 * 60 * 1000) {
+        element.classList.add('text-amber-600', 'dark:text-amber-400');
+      }
+    });
+  }
+
+  function getHoldSelectedTickets(holdId) {
+    var card = null;
+    if (heldOrdersList) {
+      heldOrdersList.querySelectorAll('[data-offline-hold-card]').forEach(function (candidate) {
+        if (candidate.getAttribute('data-offline-hold-card') === holdId) card = candidate;
+      });
+    }
+    if (!card) return [];
+    return Array.prototype.slice.call(card.querySelectorAll('[data-held-ticket-select]:checked'))
+      .map(function (input) { return input.value; });
+  }
+
+  function appendHoldActionButton(container, hold, action, labelKey, className) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.textContent = offlineHoldText(labelKey);
+    button.addEventListener('click', function () {
+      openOfflineHoldAction(hold.id, action);
+    });
+    container.appendChild(button);
+  }
+
+  function renderOperatorOfflineHolds() {
+    if (!heldOrdersList) return;
+    heldOrdersList.textContent = '';
+    heldOrders.forEach(function (hold) {
+      var ticketNumbers = Array.isArray(hold.ticketNumbers) ? hold.ticketNumbers : [];
+      var previousSelection = heldOrderSelections[hold.id];
+      var selection = Array.isArray(previousSelection)
+        ? previousSelection.filter(function (number) { return ticketNumbers.indexOf(number) !== -1; })
+        : ticketNumbers.slice();
+      heldOrderSelections[hold.id] = selection;
+
+      var card = document.createElement('article');
+      card.className = 'rounded-xl border border-amber-500/30 bg-white dark:bg-[#11151B] p-4 space-y-3';
+      card.setAttribute('data-offline-hold-card', hold.id);
+      card.setAttribute('data-offline-hold-search', [
+        hold.id, hold.participantName, hold.maskedPhone, hold.lotteryName, hold.note, ticketNumbers.join(' ')
+      ].join(' ').toLowerCase());
+
+      var header = document.createElement('div');
+      header.className = 'flex flex-wrap items-start justify-between gap-3';
+      var summary = document.createElement('div');
+      var name = document.createElement('p');
+      name.className = 'text-sm font-bold text-slate-900 dark:text-white';
+      name.textContent = hold.participantName || '—';
+      var details = document.createElement('p');
+      details.className = 'mt-1 text-xs text-slate-500 dark:text-zinc-400';
+      details.textContent = (hold.maskedPhone || '—') + ' · ' + (hold.lotteryName || '—');
+      var heldOn = document.createElement('p');
+      heldOn.className = 'mt-1 text-[11px] text-slate-500 dark:text-zinc-400';
+      heldOn.textContent = offlineHoldText('holdHeldOn') + ': ' + formatHoldDate(hold.createdAtIso);
+      summary.appendChild(name);
+      summary.appendChild(details);
+      summary.appendChild(heldOn);
+      var countdown = document.createElement('p');
+      countdown.className = 'text-xs font-semibold text-amber-600 dark:text-amber-400';
+      countdown.setAttribute('data-offline-hold-countdown', hold.holdExpiresAtIso || '');
+      header.appendChild(summary);
+      header.appendChild(countdown);
+      card.appendChild(header);
+
+      var ticketBox = document.createElement('div');
+      ticketBox.className = 'flex flex-wrap gap-2';
+      ticketNumbers.forEach(function (number) {
+        var label = document.createElement('label');
+        label.className = 'inline-flex items-center gap-1.5 rounded-md border border-amber-500/30 bg-amber-500/5 px-2 py-1 font-mono-tabular text-xs';
+        var checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = String(number);
+        checkbox.checked = selection.indexOf(String(number)) !== -1;
+        checkbox.setAttribute('data-held-ticket-select', 'true');
+        checkbox.setAttribute('aria-label', offlineHoldText('holdStatusLabel') + ' ' + String(number));
+        checkbox.addEventListener('change', function () {
+          heldOrderSelections[hold.id] = getHoldSelectedTickets(hold.id);
+        });
+        var ticketText = document.createElement('span');
+        ticketText.textContent = '#' + String(number);
+        label.appendChild(checkbox);
+        label.appendChild(ticketText);
+        ticketBox.appendChild(label);
+      });
+      card.appendChild(ticketBox);
+
+      if (hold.note) {
+        var note = document.createElement('p');
+        note.className = 'text-xs text-slate-600 dark:text-zinc-300';
+        note.textContent = offlineHoldText('holdNoteLabel') + ': ' + hold.note;
+        card.appendChild(note);
+      }
+      var potential = document.createElement('p');
+      potential.className = 'text-xs text-slate-500 dark:text-zinc-400';
+      potential.textContent = ticketNumbers.length.toLocaleString(portalLocale(boot.lang || 'en')) +
+        ' × ' + Number(hold.ticketPriceEtb || 0).toLocaleString(portalLocale(boot.lang || 'en')) +
+        ' ETB · ' + (ticketNumbers.length * Number(hold.ticketPriceEtb || 0)).toLocaleString(portalLocale(boot.lang || 'en')) + ' ETB';
+      card.appendChild(potential);
+
+      var actions = document.createElement('div');
+      actions.className = 'flex flex-wrap gap-2 border-t border-slate-100 dark:border-zinc-800 pt-3';
+      appendHoldActionButton(actions, hold, 'pay', 'holdMarkPaid', 'rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white');
+      appendHoldActionButton(actions, hold, 'extend', 'holdExtend', 'rounded-lg border border-amber-500/40 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300');
+      appendHoldActionButton(actions, hold, 'release', 'holdRelease', 'rounded-lg border border-red-500/40 px-3 py-2 text-xs font-semibold text-red-700 dark:text-red-300');
+      card.appendChild(actions);
+      heldOrdersList.appendChild(card);
+    });
+    updateOperatorOrderTabCounts();
+    applyOfflineHoldSearch();
+    updateOfflineHoldCountdowns();
+  }
+
+  async function loadOperatorOfflineHolds() {
+    if (!heldOrdersList || heldOrdersLoadPromise) return heldOrdersLoadPromise;
+    heldOrdersLoaded = false;
+    if (heldOrdersLoading) heldOrdersLoading.classList.remove('hidden');
+    if (heldOrdersError) heldOrdersError.classList.add('hidden');
+    if (heldOrdersEmpty) heldOrdersEmpty.classList.add('hidden');
+    heldOrdersLoadPromise = (async function () {
+      try {
+        var response = await apiRequest('/api/operator/offline-holds', 'GET');
+        heldOrders = Array.isArray(response && response.holds) ? response.holds : [];
+        heldOrdersLoaded = true;
+        renderOperatorOfflineHolds();
+        if (heldOrdersEmpty) heldOrdersEmpty.classList.toggle('hidden', heldOrders.length > 0);
+        refreshOperatorFinancialSummary().catch(function (error) {
+          showBanner(error && error.message ? error.message : offlineHoldText('holdLoadError'));
+        });
+      } catch (error) {
+        if (heldOrdersErrorMessage) heldOrdersErrorMessage.textContent = error && error.message ? error.message : offlineHoldText('holdLoadError');
+        if (heldOrdersError) heldOrdersError.classList.remove('hidden');
+      } finally {
+        if (heldOrdersLoading) heldOrdersLoading.classList.add('hidden');
+        heldOrdersLoadPromise = null;
+      }
+    })();
+    return heldOrdersLoadPromise;
+  }
+
+  var heldRetryButtons = [heldOrdersRetry, heldOrdersRefresh];
+  heldRetryButtons.forEach(function (button) {
+    if (button) button.addEventListener('click', loadOperatorOfflineHolds);
+  });
+
+  function syncOfflineHoldActionLanguage() {
+    if (!activeHoldAction || !holdActionTitle || !holdActionConfirm) return;
+    var titleKey = activeHoldAction.action === 'pay'
+      ? 'holdPaidTitle'
+      : activeHoldAction.action === 'extend' ? 'holdExtendTitle' : 'holdReleaseTitle';
+    var confirmKey = activeHoldAction.action === 'pay'
+      ? 'holdPayConfirm'
+      : activeHoldAction.action === 'extend' ? 'holdConfirmExtend' : 'holdConfirmRelease';
+    holdActionTitle.textContent = offlineHoldText(titleKey);
+    holdActionConfirm.setAttribute('data-i18n', 'portal.' + confirmKey);
+    holdActionConfirm.textContent = offlineHoldText(confirmKey);
+  }
+
+  function openOfflineHoldAction(holdId, action) {
+    var hold = heldOrders.find(function (item) { return item.id === holdId; });
+    var selected = getHoldSelectedTickets(holdId);
+    if (!hold) return;
+    if (!selected.length) {
+      showBanner(offlineHoldText('holdPartialSelection'));
+      return;
+    }
+    activeHoldAction = { id: holdId, hold: hold, action: action, ticketNumbers: selected };
+    if (holdActionForm) holdActionForm.reset();
+    if (holdActionError) {
+      holdActionError.textContent = '';
+      holdActionError.classList.add('hidden');
+    }
+    if (holdActionSummary) {
+      holdActionSummary.textContent = hold.participantName + ' · ' + selected.map(function (number) { return '#' + number; }).join(', ');
+    }
+    if (holdPayFields) holdPayFields.classList.toggle('hidden', action !== 'pay');
+    if (holdExtendFields) holdExtendFields.classList.toggle('hidden', action !== 'extend');
+    if (holdReleaseFields) holdReleaseFields.classList.toggle('hidden', action !== 'release');
+    if (holdAmountInput) {
+      holdAmountInput.value = String(selected.length * Number(hold.ticketPriceEtb || 0));
+      holdAmountInput.required = action === 'pay';
+    }
+    if (holdExtendCustomWrap && holdExtendDuration) {
+      holdExtendCustomWrap.classList.toggle('hidden', holdExtendDuration.value !== 'custom');
+    }
+    updateHoldExpiryLimits(holdExtendCustomExpiry, hold.lotteryId);
+    if (holdOtherReason) {
+      holdOtherReason.value = '';
+      holdOtherReason.classList.add('hidden');
+    }
+    if (holdReleaseReason) holdReleaseReason.value = '';
+    syncOfflineHoldActionLanguage();
+    openModal('portal-hold-action-modal');
+  }
+
+  if (holdExtendDuration) {
+    holdExtendDuration.addEventListener('change', function () {
+      if (holdExtendCustomWrap) holdExtendCustomWrap.classList.toggle('hidden', holdExtendDuration.value !== 'custom');
+    });
+  }
+  if (holdReleaseReason) {
+    holdReleaseReason.addEventListener('change', function () {
+      if (holdOtherReason) {
+        var isOther = holdReleaseReason.value === 'other';
+        holdOtherReason.classList.toggle('hidden', !isOther);
+        holdOtherReason.required = isOther;
+      }
+    });
+  }
+  if (holdActionForm) {
+    holdActionForm.addEventListener('submit', async function (event) {
+      event.preventDefault();
+      if (!activeHoldAction) return;
+      if (holdActionError) {
+        holdActionError.textContent = '';
+        holdActionError.classList.add('hidden');
+      }
+      if (holdActionConfirm) holdActionConfirm.disabled = true;
+      var payload = { language: boot.lang || 'en' };
+      var url = '/api/operator/offline-holds/' + encodeURIComponent(activeHoldAction.id);
+      var successKey = '';
+      try {
+        if (activeHoldAction.action === 'pay') {
+          payload.ticketNumbers = activeHoldAction.ticketNumbers;
+          payload.transactionRef = holdReceiptRefInput ? holdReceiptRefInput.value.trim() : '';
+          payload.amountReceivedEtb = Number(holdAmountInput && holdAmountInput.value);
+          url += '/pay';
+          successKey = 'holdPaidSuccess';
+        } else if (activeHoldAction.action === 'extend') {
+          var durationValue = holdExtendDuration ? holdExtendDuration.value : '24';
+          payload.holdDurationHours = durationValue === 'custom' ? null : Number(durationValue);
+          payload.holdExpiresAtIso = durationValue === 'custom' && holdExtendCustomExpiry && holdExtendCustomExpiry.value
+            ? new Date(holdExtendCustomExpiry.value).toISOString()
+            : null;
+          if (durationValue === 'custom' && !payload.holdExpiresAtIso) {
+            throw new Error(offlineHoldText('holdExpiryError'));
+          }
+          url += '/extend';
+          successKey = 'holdExtendedSuccess';
+        } else {
+          payload.ticketNumbers = activeHoldAction.ticketNumbers;
+          payload.reason = holdReleaseReason ? holdReleaseReason.value : '';
+          payload.otherReason = holdOtherReason ? holdOtherReason.value.trim() : '';
+          if (!payload.reason || (payload.reason === 'other' && payload.otherReason.length < 3)) {
+            throw new Error(offlineHoldText('holdReasonRequired'));
+          }
+          url += '/release';
+          successKey = 'holdReleasedSuccess';
+        }
+        await apiRequest(url, 'POST', payload);
+        var lotteryId = activeHoldAction.hold.lotteryId;
+        closeModal('portal-hold-action-modal');
+        activeHoldAction = null;
+        await Promise.all([
+          loadOperatorOfflineHolds(),
+          refreshOperatorTicketStatuses(lotteryId),
+        ]);
+        showBanner(offlineHoldText(successKey));
+      } catch (error) {
+        if (holdActionError) {
+          holdActionError.textContent = error && error.message ? error.message : offlineHoldText('holdLoadError');
+          holdActionError.classList.remove('hidden');
+        }
+      } finally {
+        if (holdActionConfirm) holdActionConfirm.disabled = false;
+      }
+    });
+  }
+
+  setInterval(updateOfflineHoldCountdowns, 1000);
 
   // Staff-Authenticated CSV Export
   document.querySelectorAll('[data-export-csv]').forEach(function (btn) {

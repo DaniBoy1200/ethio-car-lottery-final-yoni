@@ -70,6 +70,10 @@ from app.store import (
     HERO_BANNER_IMAGE,
     MAX_TICKETS,
     MAX_PARTICIPANTS_PER_LOTTERY,
+    OFFLINE_HOLD_MAX_HOURS,
+    OFFLINE_HOLD_MAX_PER_PHONE_PER_LOTTERY,
+    OFFLINE_HOLD_MAX_TICKETS,
+    OFFLINE_HOLD_MAX_TICKETS_PER_LOTTERY,
     MAX_PICK_DIGIT,
     MIN_PICK_DIGIT,
     MIN_TICKETS,
@@ -88,6 +92,7 @@ from app.store import (
     build_verified_participants,
     calculate_paid_ticket_service_fees_etb,
     calculate_order_ticket_revenue_etb,
+    count_active_offline_hold_tickets,
     cleanup_expired_pending_orders,
     compute_grid_sold_ticket_numbers,
     display_combination,
@@ -102,6 +107,7 @@ from app.store import (
     get_pending_ticket_numbers,
     get_taken_combinations,
     get_taken_ticket_numbers,
+    is_offline_hold_order,
     is_duplicate_active_transaction_ref,
     is_paid_order,
     is_payment_collected_order,
@@ -2217,7 +2223,9 @@ def _customer_messages_for_phone(db: dict[str, Any], compact_phone: str) -> list
 
 def _build_customer_tickets_payload(db: dict[str, Any], compact_phone: str) -> dict[str, Any]:
     matched_orders = [
-        o for o in db.get("orders", []) if normalize_phone_key(o.get("phoneNumber")) == compact_phone
+        o for o in db.get("orders", [])
+        if normalize_phone_key(o.get("phoneNumber")) == compact_phone
+        and not is_offline_hold_order(o)
     ]
     public_orders = [_customer_public_order(order, db) for order in matched_orders]
     pending_tickets: list[dict[str, Any]] = []
@@ -2893,12 +2901,58 @@ def _recover_interrupted_admin_notifications() -> None:
 
 
 async def _admin_notification_scheduler_loop() -> None:
+    last_hold_maintenance = 0.0
     while True:
         try:
             await asyncio.to_thread(_dispatch_due_admin_notifications)
         except Exception:
             logging.exception("Scheduled notification polling failed.")
+        if time.monotonic() - last_hold_maintenance >= 60:
+            try:
+                await asyncio.to_thread(_process_offline_hold_maintenance)
+            except Exception:
+                logging.exception("Offline hold maintenance failed.")
+            last_hold_maintenance = time.monotonic()
         await asyncio.sleep(10)
+
+
+def _process_offline_hold_maintenance() -> None:
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        changed = cleanup_expired_pending_orders(db)
+        now_ms = int(time.time() * 1000)
+        for order in db.get("orders", []):
+            if not is_offline_hold_order(order) or not is_pending_order(order) or order.get("holdReminderSent"):
+                continue
+            try:
+                expires_at_ms = int(order.get("holdExpiresAtMs") or 0)
+            except (TypeError, ValueError):
+                continue
+            if now_ms >= expires_at_ms or expires_at_ms - now_ms > 2 * 60 * 60 * 1000:
+                continue
+            ticket_numbers = list(order.get("ticketNumbers") or [])
+            append_operator_notification(
+                db,
+                notif_type="OFFLINE_HOLD_EXPIRING",
+                title="Offline ticket hold expires soon",
+                message=(
+                    f"Hold {order.get('id', '')} for {order.get('carName', '')} expires within 2 hours. "
+                    f"Tickets: {', '.join(str(ticket) for ticket in ticket_numbers)}."
+                ),
+                participant_name="",
+                phone_number="",
+                masked_phone="",
+                lottery_id=str(order.get("lotteryId") or ""),
+                car_name=str(order.get("carName") or ""),
+                order_id=str(order.get("id") or ""),
+                ticket_numbers=ticket_numbers,
+                operator_email=str(order.get("operatorEmail") or ""),
+                operator_uid=str(order.get("operatorUid") or ""),
+            )
+            order["holdReminderSent"] = True
+            changed = True
+        if changed:
+            store.save_all(db)
 
 
 def _resolve_customer_session_payload(request: Request, db: dict[str, Any]) -> dict[str, Any]:
@@ -3990,6 +4044,38 @@ class OfflineCashBookingPayload(BaseModel):
     transactionRef: str | None = Field(default=None, max_length=64)
 
 
+class OfflineHoldCreatePayload(BaseModel):
+    lotteryId: str
+    participantName: str = Field(..., min_length=2, max_length=120)
+    phoneNumber: str = Field(..., min_length=8, max_length=32)
+    country: str = Field(default="", max_length=80)
+    ticketNumbers: list[str] = Field(..., min_length=1, max_length=OFFLINE_HOLD_MAX_TICKETS)
+    holdDurationHours: Literal[6, 24, 48, 72] | None = 24
+    holdExpiresAtIso: str | None = Field(default=None, max_length=64)
+    note: str = Field(default="", max_length=250)
+    language: Literal["en", "am", "om"] = "en"
+
+
+class OfflineHoldPaymentPayload(BaseModel):
+    ticketNumbers: list[str] = Field(..., min_length=1, max_length=OFFLINE_HOLD_MAX_TICKETS)
+    transactionRef: str = Field(default="", max_length=64)
+    amountReceivedEtb: int | None = Field(default=None, gt=0)
+    language: Literal["en", "am", "om"] = "en"
+
+
+class OfflineHoldExtendPayload(BaseModel):
+    holdDurationHours: Literal[6, 24, 48, 72] | None = 24
+    holdExpiresAtIso: str | None = Field(default=None, max_length=64)
+    language: Literal["en", "am", "om"] = "en"
+
+
+class OfflineHoldReleasePayload(BaseModel):
+    ticketNumbers: list[str] = Field(..., min_length=1, max_length=OFFLINE_HOLD_MAX_TICKETS)
+    reason: Literal["did_not_pay", "customer_cancelled", "other"]
+    otherReason: str = Field(default="", max_length=200)
+    language: Literal["en", "am", "om"] = "en"
+
+
 class DrawExecutePayload(BaseModel):
     lotteryId: str
     lockId: str
@@ -4828,6 +4914,8 @@ def get_operator_notifications(request: Request):
 @app.get("/api/operator/members")
 def list_operator_members(request: Request):
     db = store.get_all()
+    if cleanup_expired_pending_orders(db):
+        store.save_all(db)
     staff = _require_operator(_current_staff_user(request, db))
     return {
         "rounds": build_members_by_lottery(
@@ -5414,7 +5502,8 @@ async def create_ticket_order(
 
     with ORDER_TX_LOCK:
         db = store.get_all()
-        cleanup_expired_pending_orders(db)
+        if cleanup_expired_pending_orders(db):
+            store.save_all(db)
 
         if normalized_tx_ref and is_duplicate_active_transaction_ref(db, normalized_tx_ref):
             return JSONResponse(
@@ -5611,6 +5700,8 @@ def approve_ticket_order(order_id: str, request: Request):
     with ORDER_TX_LOCK:
         db = store.get_all()
         expired_cleaned = cleanup_expired_pending_orders(db)
+        if expired_cleaned:
+            store.save_all(db)
         staff = _current_staff_user(request, db)
         if not staff:
             if expired_cleaned:
@@ -5624,6 +5715,10 @@ def approve_ticket_order(order_id: str, request: Request):
             if expired_cleaned:
                 store.save_all(db)
             raise HTTPException(status_code=404, detail="Order not found.")
+        if is_offline_hold_order(order):
+            if expired_cleaned:
+                store.save_all(db)
+            raise HTTPException(status_code=409, detail="Offline holds must be marked paid from the Held tickets list.")
 
         if not staff["is_admin"] and str(order.get("lotteryId") or "") not in _operator_lottery_ids(db, staff):
             if expired_cleaned:
@@ -5756,7 +5851,8 @@ async def reject_ticket_order(order_id: str, request: Request):
 
     with ORDER_TX_LOCK:
         db = store.get_all()
-        cleanup_expired_pending_orders(db)
+        if cleanup_expired_pending_orders(db):
+            store.save_all(db)
         staff = _current_staff_user(request, db)
         if not staff:
             raise HTTPException(status_code=401, detail="Unauthorized.")
@@ -5766,6 +5862,8 @@ async def reject_ticket_order(order_id: str, request: Request):
         order = next((o for o in db.get("orders", []) if o.get("id") == order_id), None)
         if not order:
             raise HTTPException(status_code=404, detail="Order not found.")
+        if is_offline_hold_order(order):
+            raise HTTPException(status_code=409, detail="Offline holds must be released from the Held tickets list.")
 
         if not staff["is_admin"] and str(order.get("lotteryId") or "") not in _operator_lottery_ids(db, staff):
             raise HTTPException(status_code=403, detail="Forbidden for this order.")
@@ -5847,6 +5945,7 @@ def cancel_ticket_order(order_id: str, request: Request, payload: AdminOrderCanc
         if str(order.get("status") or "").upper() == "CANCELLED":
             return {"ok": True, "idempotent": True, "order": order}
 
+        was_hold = is_offline_hold_order(order)
         was_paid = is_paid_order(order)
         if not was_paid and not is_pending_order(order):
             raise HTTPException(
@@ -5885,21 +5984,32 @@ def cancel_ticket_order(order_id: str, request: Request, payload: AdminOrderCanc
         order["cancellationReason"] = reason
         order["status"] = "CANCELLED"
         order["paymentStatus"] = "PAID" if was_paid else "CANCELLED"
+        if was_hold:
+            order["holdStatus"] = "FORCE_RELEASED"
+            order["holdReleasedAtIso"] = now
+            order["holdReleaseReason"] = reason
 
         resolve_operator_notifications_for_order(db, order["id"])
         append_operator_audit_log(
             db,
-            action="ORDER_CANCELLED",
+            action="OFFLINE_HOLD_FORCE_RELEASED" if was_hold else "ORDER_CANCELLED",
             actor_email=staff["email"],
             actor_role="admin",
             lottery_id=order.get("lotteryId"),
             order_id=order.get("id"),
             summary=(
+                f"Force-released offline hold {order['id']} and released {quantity} ticket(s). Reason: {reason}"
+                if was_hold
+                else (
                 f"Cancelled order {order['id']} and released {quantity} ticket(s); "
                 f"payment history retained and no refund processed. Reason: {reason}"
+                )
             ),
-            details="Released tickets: "
-            + ", ".join(display_combination(ticket) for ticket in (order.get("ticketNumbers") or [])),
+            details=(
+                "Released tickets: "
+                + ", ".join(display_combination(ticket) for ticket in (order.get("ticketNumbers") or []))
+                + f" · Reason: {reason}"
+            ),
         )
         store.save_all(db)
         return {
@@ -5915,7 +6025,8 @@ def cancel_ticket_order(order_id: str, request: Request, payload: AdminOrderCanc
 def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPayload):
     with ORDER_TX_LOCK:
         db = store.get_all()
-        cleanup_expired_pending_orders(db)
+        if cleanup_expired_pending_orders(db):
+            store.save_all(db)
         staff = _current_staff_user(request, db)
         staff = _require_operator(staff)
 
@@ -6058,6 +6169,528 @@ def create_offline_cash_booking(request: Request, payload: OfflineCashBookingPay
         return JSONResponse(status_code=201, content={"ok": True, "order": record, "ticketsSold": lottery["ticketsSold"]})
 
 
+def _offline_hold_error(
+    language: str,
+    key: str,
+    status_code: int = 400,
+    **values: Any,
+) -> HTTPException:
+    lang = language if language in ("en", "am", "om") else "en"
+    message = str(TRANSLATIONS[lang]["portal"].get(key) or TRANSLATIONS["en"]["portal"][key])
+    try:
+        message = message.format(**values)
+    except (KeyError, ValueError):
+        pass
+    return HTTPException(status_code=status_code, detail=message)
+
+
+def _offline_hold_expiry(
+    lottery: dict[str, Any],
+    language: str,
+    duration_hours: int | None,
+    custom_expiry_iso: str | None,
+) -> datetime:
+    now = datetime.now(timezone.utc)
+    raw_draw_date = str(lottery.get("drawDateIso") or "").strip()
+    try:
+        draw_date = datetime.fromisoformat(raw_draw_date.replace("Z", "+00:00"))
+    except ValueError:
+        raise _offline_hold_error(language, "holdExpiryError")
+    if draw_date.tzinfo is None:
+        draw_date = draw_date.replace(tzinfo=timezone(timedelta(hours=3), "EAT"))
+    draw_date = draw_date.astimezone(timezone.utc)
+
+    if custom_expiry_iso:
+        try:
+            expiry = datetime.fromisoformat(custom_expiry_iso.strip().replace("Z", "+00:00"))
+        except ValueError:
+            raise _offline_hold_error(language, "holdExpiryError")
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone(timedelta(hours=3), "EAT"))
+        expiry = expiry.astimezone(timezone.utc)
+    else:
+        if duration_hours not in (6, 24, 48, 72):
+            raise _offline_hold_error(language, "holdExpiryError")
+        expiry = now + timedelta(hours=duration_hours)
+
+    if expiry <= now or expiry > now + timedelta(hours=OFFLINE_HOLD_MAX_HOURS) or expiry > draw_date:
+        raise _offline_hold_error(language, "holdExpiryError")
+    return expiry
+
+
+def _operator_hold_view(
+    order: dict[str, Any],
+    lottery: dict[str, Any] | None,
+) -> dict[str, Any]:
+    return {
+        "id": str(order.get("id") or ""),
+        "lotteryId": str(order.get("lotteryId") or ""),
+        "lotteryName": str(order.get("carName") or (lottery or {}).get("name") or ""),
+        "ticketNumbers": list(order.get("ticketNumbers") or []),
+        "participantName": str(order.get("participantName") or ""),
+        "maskedPhone": str(order.get("maskedPhone") or mask_phone_number(str(order.get("phoneNumber") or ""))),
+        "country": str(order.get("country") or ""),
+        "createdAtIso": str(order.get("createdAtIso") or ""),
+        "holdExpiresAtIso": str(order.get("holdExpiresAtIso") or ""),
+        "note": str(order.get("holdNote") or ""),
+        "ticketPriceEtb": int(order.get("ticketPriceEtb") or (lottery or {}).get("ticketPriceEtb") or 0),
+        "holdStatus": str(order.get("holdStatus") or "ACTIVE"),
+    }
+
+
+def _normalize_hold_ticket_selection(
+    order: dict[str, Any],
+    submitted_numbers: list[str],
+    language: str,
+) -> list[str]:
+    held_numbers = [
+        parse_ticket_number_001_to_2000(number) or ""
+        for number in (order.get("ticketNumbers") or [])
+    ]
+    selected: list[str] = []
+    seen: set[str] = set()
+    for raw in submitted_numbers:
+        ticket_number = parse_ticket_number_001_to_2000(raw)
+        if not ticket_number or ticket_number not in held_numbers or ticket_number in seen:
+            raise _offline_hold_error(language, "holdSelectionError")
+        seen.add(ticket_number)
+        selected.append(ticket_number)
+    if not selected:
+        raise _offline_hold_error(language, "holdSelectionError")
+    return selected
+
+
+def _retain_unselected_hold_tickets(
+    order: dict[str, Any],
+    selected_numbers: set[str],
+) -> list[str]:
+    old_numbers = list(order.get("ticketNumbers") or [])
+    old_indices = list(order.get("ticketIndexNumbers") or [])
+    old_ids = list(order.get("ticketIds") or [])
+    keep_indexes = [
+        index
+        for index, raw_number in enumerate(old_numbers)
+        if (parse_ticket_number_001_to_2000(raw_number) or str(raw_number)) not in selected_numbers
+    ]
+    remaining = [old_numbers[index] for index in keep_indexes]
+    order["ticketNumbers"] = remaining
+    order["ticketIndexNumbers"] = [
+        old_indices[index] if index < len(old_indices) else old_numbers[index]
+        for index in keep_indexes
+    ]
+    order["ticketIds"] = [
+        old_ids[index] for index in keep_indexes if index < len(old_ids)
+    ]
+    return remaining
+
+
+def _require_operator_hold(
+    db: dict[str, Any],
+    staff: dict[str, Any],
+    order_id: str,
+    language: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    order = next((item for item in db.get("orders", []) if str(item.get("id") or "") == order_id), None)
+    if not order or not is_offline_hold_order(order):
+        raise _offline_hold_error(language, "holdNotActiveError", 404)
+    lottery_id = str(order.get("lotteryId") or "")
+    if (
+        lottery_id not in _operator_lottery_ids(db, staff)
+        or not _operator_owns_record(
+            db,
+            staff,
+            order.get("operatorEmail"),
+            order.get("operatorUid"),
+        )
+    ):
+        raise _offline_hold_error(language, "holdForbiddenError", 403)
+    lottery = next(
+        (item for item in db.get("lotteries", []) if str(item.get("id") or "") == lottery_id),
+        None,
+    )
+    if not lottery:
+        raise _offline_hold_error(language, "holdNotActiveError", 404)
+    if not is_pending_order(order):
+        raise _offline_hold_error(language, "holdNotActiveError", 409)
+    return order, lottery
+
+
+@app.post("/api/operator/offline-holds")
+def create_operator_offline_hold(request: Request, payload: OfflineHoldCreatePayload):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        expired_cleaned = cleanup_expired_pending_orders(db)
+        if expired_cleaned:
+            store.save_all(db)
+        staff = _require_operator(_current_staff_user(request, db))
+        lottery = _require_operator_lottery(db, staff, payload.lotteryId)
+        if lottery.get("status", "active") != "active":
+            raise _offline_hold_error(payload.language, "holdLotteryUnavailableError", 404)
+
+        participant_name = payload.participantName.strip()
+        if len(participant_name) < 2:
+            raise _offline_hold_error(payload.language, "holdNameError")
+        phone_number = normalize_ethio_phone(payload.phoneNumber)
+        phone_key = normalize_phone_key(phone_number)
+        if not phone_key:
+            raise _offline_hold_error(payload.language, "holdPhoneError")
+        clean_phone = phone_number
+
+        cap = min(int(lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY)), MAX_PARTICIPANTS_PER_LOTTERY)
+        grid_total = min(cap, TICKET_GRID_MAX)
+        sold_numbers = compute_grid_sold_ticket_numbers(db, lottery)
+        pending_numbers = get_pending_ticket_numbers(db, lottery["id"])
+        canonical_numbers: list[str] = []
+        seen: set[str] = set()
+        for raw_number in payload.ticketNumbers:
+            ticket_number = parse_ticket_number_001_to_2000(raw_number)
+            if not ticket_number or int(ticket_number) > grid_total:
+                raise _offline_hold_error(payload.language, "holdSelectionError")
+            if ticket_number in seen:
+                raise _offline_hold_error(payload.language, "holdSelectionError")
+            if ticket_number in sold_numbers or ticket_number in pending_numbers:
+                raise _offline_hold_error(payload.language, "holdUnavailableError", 409, ticket=ticket_number)
+            seen.add(ticket_number)
+            canonical_numbers.append(ticket_number)
+
+        quantity = len(canonical_numbers)
+        if quantity > OFFLINE_HOLD_MAX_TICKETS:
+            raise _offline_hold_error(
+                payload.language,
+                "holdMaxSelectionError",
+                400,
+                limit=OFFLINE_HOLD_MAX_TICKETS,
+            )
+        phone_holds = sum(
+            1
+            for order in db.get("orders", [])
+            if str(order.get("lotteryId") or "") == lottery["id"]
+            and is_offline_hold_order(order)
+            and is_pending_order(order)
+            and normalize_phone_key(str(order.get("phoneNumber") or "")) == phone_key
+        )
+        if phone_holds >= OFFLINE_HOLD_MAX_PER_PHONE_PER_LOTTERY:
+            raise _offline_hold_error(
+                payload.language,
+                "holdPhoneLimitError",
+                409,
+                limit=OFFLINE_HOLD_MAX_PER_PHONE_PER_LOTTERY,
+            )
+        if count_active_offline_hold_tickets(db, lottery["id"]) + quantity > OFFLINE_HOLD_MAX_TICKETS_PER_LOTTERY:
+            raise _offline_hold_error(
+                payload.language,
+                "holdLotteryLimitError",
+                409,
+                limit=OFFLINE_HOLD_MAX_TICKETS_PER_LOTTERY,
+            )
+        sold_now = int(lottery.get("ticketsSold", 0) or 0)
+        if sold_now + quantity > cap:
+            raise _offline_hold_error(payload.language, "holdLotteryLimitError", 409, limit=cap)
+
+        expires_at = _offline_hold_expiry(
+            lottery,
+            payload.language,
+            payload.holdDurationHours,
+            payload.holdExpiresAtIso,
+        )
+        now = datetime.now(timezone.utc)
+        order_id = f"ORD-HOLD-{secrets.token_hex(5).upper()}"
+        record: dict[str, Any] = {
+            "id": order_id,
+            "lotteryId": lottery["id"],
+            "operatorEmail": _normalize_operator_email(staff.get("email")),
+            "operatorUid": _operator_uid_for_staff(db, staff),
+            "participantName": participant_name,
+            "country": payload.country.strip(),
+            "carName": lottery["name"],
+            "drawDateDisplay": lottery.get("drawDateDisplay", ""),
+            "ticketNumbers": canonical_numbers,
+            "ticketIndexNumbers": canonical_numbers.copy(),
+            "ticketIds": [],
+            "ticketPriceEtb": int(lottery["ticketPriceEtb"]),
+            "serviceFeeEtb": 0,
+            "totalPaidEtb": 0,
+            "phoneNumber": clean_phone,
+            "maskedPhone": mask_phone_number(clean_phone),
+            "paymentChannel": "Cash / In-Person",
+            "transactionRef": "",
+            "telebirrRef": "",
+            "purchasedAtMs": int(now.timestamp() * 1000),
+            "purchasedAt": now.strftime("%b %d, %Y · %H:%M"),
+            "createdAtIso": now.isoformat(),
+            "offlineHold": True,
+            "holdStatus": "ACTIVE",
+            "holdExpiresAtMs": int(expires_at.timestamp() * 1000),
+            "holdExpiresAtIso": expires_at.isoformat(),
+            "expiresAtIso": expires_at.isoformat(),
+            "holdNote": payload.note.strip(),
+            "paymentStatus": "PENDING",
+            "status": "PENDING",
+        }
+        db.setdefault("orders", []).insert(0, record)
+        append_operator_audit_log(
+            db,
+            action="OFFLINE_HOLD_CREATED",
+            actor_email=staff["email"],
+            actor_role="operator",
+            lottery_id=lottery["id"],
+            order_id=order_id,
+            summary=f"Placed offline hold {order_id} for {participant_name}.",
+            details=(
+                "Tickets: " + ", ".join(canonical_numbers)
+                + f" · Expires: {expires_at.isoformat()} · Note: {payload.note.strip()}"
+            ),
+        )
+        store.save_all(db)
+        return JSONResponse(
+            status_code=201,
+            content={"ok": True, "hold": _operator_hold_view(record, lottery)},
+        )
+
+
+@app.get("/api/operator/offline-holds")
+def list_operator_offline_holds(request: Request):
+    db = store.get_all()
+    if cleanup_expired_pending_orders(db):
+        store.save_all(db)
+    staff = _require_operator(_current_staff_user(request, db))
+    owned_ids = _operator_lottery_ids(db, staff)
+    lotteries = {
+        str(lottery.get("id") or ""): lottery
+        for lottery in db.get("lotteries", [])
+    }
+    holds = [
+        _operator_hold_view(order, lotteries.get(str(order.get("lotteryId") or "")))
+        for order in db.get("orders", [])
+        if is_offline_hold_order(order)
+        and is_pending_order(order)
+        and str(order.get("lotteryId") or "") in owned_ids
+        and _operator_owns_record(
+            db,
+            staff,
+            order.get("operatorEmail"),
+            order.get("operatorUid"),
+        )
+    ]
+    holds.sort(key=lambda hold: str(hold.get("holdExpiresAtIso") or ""))
+    return {"holds": holds}
+
+
+@app.post("/api/operator/offline-holds/{order_id}/pay")
+def pay_operator_offline_hold(
+    order_id: str,
+    request: Request,
+    payload: OfflineHoldPaymentPayload,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        if cleanup_expired_pending_orders(db):
+            store.save_all(db)
+        staff = _require_operator(_current_staff_user(request, db))
+        hold, lottery = _require_operator_hold(db, staff, order_id, payload.language)
+        selected = _normalize_hold_ticket_selection(hold, payload.ticketNumbers, payload.language)
+        selected_set = set(selected)
+        taken = get_taken_ticket_numbers(db, str(lottery["id"]))
+        if selected_set & taken:
+            raise _offline_hold_error(payload.language, "holdSelectionError", 409)
+
+        ticket_price = int(lottery.get("ticketPriceEtb") or 0)
+        expected_amount = len(selected) * ticket_price
+        amount_received = payload.amountReceivedEtb or expected_amount
+        if amount_received != expected_amount:
+            raise _offline_hold_error(
+                payload.language,
+                "holdAmountError",
+                400,
+                amount=f"{expected_amount:,}",
+            )
+        cash_ref = normalize_transaction_ref(payload.transactionRef)
+        if cash_ref and is_duplicate_active_transaction_ref(db, cash_ref):
+            raise _offline_hold_error(
+                payload.language,
+                "holdDuplicateRefError",
+                409,
+                reference=cash_ref,
+            )
+        if not cash_ref:
+            cash_ref = f"CASH-{secrets.token_hex(5).upper()}"
+
+        sold = int(lottery.get("ticketsSold", 0) or 0)
+        cap = min(int(lottery.get("totalTickets", MAX_PARTICIPANTS_PER_LOTTERY)), MAX_PARTICIPANTS_PER_LOTTERY)
+        if sold + len(selected) > cap:
+            raise _offline_hold_error(payload.language, "holdSelectionError", 409)
+        clean_phone = str(hold.get("phoneNumber") or "")
+        _upsert_registered_participant(
+            db,
+            clean_phone=clean_phone,
+            compact_phone=normalize_phone_key(clean_phone),
+            participant_name=str(hold.get("participantName") or ""),
+            country=str(hold.get("country") or ""),
+        )
+        now = datetime.now(timezone.utc)
+        order_num = secrets.token_hex(4).upper()
+        paid_order: dict[str, Any] = {
+            "id": f"ORD-CASH-{order_num}",
+            "lotteryId": lottery["id"],
+            "operatorEmail": _normalize_operator_email(staff.get("email")),
+            "operatorUid": _operator_uid_for_staff(db, staff),
+            "participantName": hold.get("participantName", ""),
+            "country": hold.get("country", ""),
+            "carName": lottery["name"],
+            "drawDateDisplay": lottery.get("drawDateDisplay", ""),
+            "ticketNumbers": selected,
+            "ticketIndexNumbers": selected.copy(),
+            "ticketIds": [f"TKT-{order_num}-{index + 1}" for index in range(len(selected))],
+            "ticketPriceEtb": ticket_price,
+            "serviceFeeEtb": len(selected) * SERVICE_FEE_PER_TICKET_ETB,
+            "totalPaidEtb": expected_amount,
+            "amountReceivedEtb": amount_received,
+            "phoneNumber": clean_phone,
+            "maskedPhone": hold.get("maskedPhone") or mask_phone_number(clean_phone),
+            "prepayId": cash_ref,
+            "telebirrRef": cash_ref,
+            "transactionRef": cash_ref,
+            "paymentChannel": "Cash / In-Person",
+            "purchasedAtMs": int(now.timestamp() * 1000),
+            "purchasedAt": now.strftime("%b %d, %Y · %H:%M"),
+            "paidAt": now.strftime("%b %d, %Y · %H:%M"),
+            "approvedAt": now.isoformat(),
+            "paymentStatus": "PAID",
+            "status": "PAID",
+        }
+        remaining = _retain_unselected_hold_tickets(hold, selected_set)
+        hold.setdefault("holdPaidOrderIds", []).append(paid_order["id"])
+        hold["holdLastActionAtIso"] = now.isoformat()
+        if remaining:
+            hold["holdStatus"] = "PARTIALLY_PAID"
+        else:
+            hold["status"] = "CANCELLED"
+            hold["paymentStatus"] = "CANCELLED"
+            hold["holdStatus"] = "PAID"
+            hold["holdReleasedAtIso"] = now.isoformat()
+        lottery["ticketsSold"] = min(cap, sold + len(selected))
+        db["orders"].insert(0, paid_order)
+        append_operator_audit_log(
+            db,
+            action="OFFLINE_HOLD_PAID",
+            actor_email=staff["email"],
+            actor_role="operator",
+            lottery_id=lottery["id"],
+            order_id=hold["id"],
+            summary=f"Marked {len(selected)} held ticket(s) as paid for {hold.get('participantName', '')}.",
+            details=(
+                "Tickets: " + ", ".join(selected)
+                + f" · Paid order: {paid_order['id']} · Amount: {expected_amount:,} ETB · Ref: {cash_ref}"
+            ),
+        )
+        store.save_all(db)
+        return {
+            "ok": True,
+            "order": paid_order,
+            "remainingHold": _operator_hold_view(hold, lottery) if remaining else None,
+            "ticketsSold": lottery["ticketsSold"],
+        }
+
+
+@app.post("/api/operator/offline-holds/{order_id}/extend")
+def extend_operator_offline_hold(
+    order_id: str,
+    request: Request,
+    payload: OfflineHoldExtendPayload,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        if cleanup_expired_pending_orders(db):
+            store.save_all(db)
+        staff = _require_operator(_current_staff_user(request, db))
+        hold, lottery = _require_operator_hold(db, staff, order_id, payload.language)
+        expires_at = _offline_hold_expiry(
+            lottery,
+            payload.language,
+            payload.holdDurationHours,
+            payload.holdExpiresAtIso,
+        )
+        if int(expires_at.timestamp() * 1000) <= int(hold.get("holdExpiresAtMs") or 0):
+            raise _offline_hold_error(payload.language, "holdExpiryError")
+        old_expiry = str(hold.get("holdExpiresAtIso") or "")
+        hold["holdExpiresAtMs"] = int(expires_at.timestamp() * 1000)
+        hold["holdExpiresAtIso"] = expires_at.isoformat()
+        hold["expiresAtIso"] = expires_at.isoformat()
+        hold["holdReminderSent"] = False
+        append_operator_audit_log(
+            db,
+            action="OFFLINE_HOLD_EXTENDED",
+            actor_email=staff["email"],
+            actor_role="operator",
+            lottery_id=lottery["id"],
+            order_id=hold["id"],
+            summary=f"Extended offline hold {hold['id']}.",
+            details=(
+                "Tickets: " + ", ".join(str(ticket) for ticket in hold.get("ticketNumbers") or [])
+                + f" · Old expiry: {old_expiry} · New expiry: {expires_at.isoformat()}"
+            ),
+        )
+        store.save_all(db)
+        return {"ok": True, "hold": _operator_hold_view(hold, lottery)}
+
+
+@app.post("/api/operator/offline-holds/{order_id}/release")
+def release_operator_offline_hold(
+    order_id: str,
+    request: Request,
+    payload: OfflineHoldReleasePayload,
+):
+    if not _verify_same_origin_ajax(request):
+        raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
+    with ORDER_TX_LOCK:
+        db = store.get_all()
+        if cleanup_expired_pending_orders(db):
+            store.save_all(db)
+        staff = _require_operator(_current_staff_user(request, db))
+        hold, lottery = _require_operator_hold(db, staff, order_id, payload.language)
+        if payload.reason == "other" and len(payload.otherReason.strip()) < 3:
+            raise _offline_hold_error(payload.language, "holdReasonRequired")
+        selected = _normalize_hold_ticket_selection(hold, payload.ticketNumbers, payload.language)
+        reason_labels = {
+            "did_not_pay": "did not pay",
+            "customer_cancelled": "cancelled by customer",
+            "other": payload.otherReason.strip(),
+        }
+        reason = reason_labels[payload.reason]
+        remaining = _retain_unselected_hold_tickets(hold, set(selected))
+        now = datetime.now(timezone.utc)
+        hold["holdLastActionAtIso"] = now.isoformat()
+        hold["holdReleaseReason"] = reason
+        if remaining:
+            hold["holdStatus"] = "PARTIALLY_RELEASED"
+        else:
+            hold["status"] = "CANCELLED"
+            hold["paymentStatus"] = "CANCELLED"
+            hold["holdStatus"] = "RELEASED"
+            hold["holdReleasedAtIso"] = now.isoformat()
+        append_operator_audit_log(
+            db,
+            action="OFFLINE_HOLD_RELEASED",
+            actor_email=staff["email"],
+            actor_role="operator",
+            lottery_id=lottery["id"],
+            order_id=hold["id"],
+            summary=f"Released {len(selected)} held ticket(s) for {hold.get('participantName', '')}.",
+            details="Tickets: " + ", ".join(selected) + f" · Reason: {reason}",
+        )
+        store.save_all(db)
+        return {
+            "ok": True,
+            "remainingHold": _operator_hold_view(hold, lottery) if remaining else None,
+        }
+
+
 @app.get("/api/operator/audit-logs")
 def list_operator_audit_logs(request: Request):
     db = store.get_all()
@@ -6194,9 +6827,17 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
         nums = list(order.get("ticketNumbers") or [])
         ticket_ids = list(order.get("ticketIds") or [])
         qty = max(1, len(nums))
-        per_base = int(order.get("ticketPriceEtb") or lottery["ticketPriceEtb"])
-        per_fee = round(int(order.get("serviceFeeEtb") or 0) / qty)
-        per_total = per_base
+        is_held = is_offline_hold_order(order) and is_pending_order(order)
+        per_base = 0 if is_held else int(order.get("ticketPriceEtb") or lottery["ticketPriceEtb"])
+        per_fee = 0 if is_held else round(int(order.get("serviceFeeEtb") or 0) / qty)
+        per_total = 0 if is_held else per_base
+        exported_status = (
+            "Held"
+            if is_held
+            else "Sold"
+            if is_payment_collected_order(order)
+            else str(order.get("status") or "")
+        )
         for idx, raw in enumerate(nums):
             t_num = parse_ticket_number_001_to_2000(raw) or str(raw)
             t_id = str(ticket_ids[idx]) if idx < len(ticket_ids) and ticket_ids[idx] else f"{order['id']}-{idx + 1}"
@@ -6213,7 +6854,7 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
                 per_base,
                 per_fee,
                 per_total,
-                order.get("status", ""),
+                exported_status,
                 order.get("rejectionReason") or "",
                 order.get("purchasedAt", ""),
                 order.get("approvedAt") or order.get("paidAt") or "",
@@ -6234,8 +6875,10 @@ def export_lottery_participants_csv(lottery_id: str, request: Request):
 @app.get("/api/orders/{order_id}")
 def get_order_detail(order_id: str):
     db = store.get_all()
+    if cleanup_expired_pending_orders(db):
+        store.save_all(db)
     order = next((o for o in db.get("orders", []) if o.get("id") == order_id), None)
-    if not order:
+    if not order or is_offline_hold_order(order):
         raise HTTPException(status_code=404, detail="Order not found.")
     sms_receipt = next(
         (s for s in db.get("sms_receipts", []) if s.get("orderId") == order_id),
