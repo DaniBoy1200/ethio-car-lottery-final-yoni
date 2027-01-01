@@ -125,6 +125,7 @@
           {% endif %}
         </div>
 
+        <div id="featured-special-draw" class="mb-6" data-special-draw-featured></div>
         {% include "partials/lottery_cards.html" %}
       </div>
     </section>
@@ -296,7 +297,7 @@
                 <div>
                   <span class="block text-xs text-slate-500 dark:text-zinc-400">{{ t.winners.vehicleWon }}</span>
                   <span class="font-display text-base font-semibold text-slate-900 dark:text-white">
-                    {{ t.winners.wonPrefix }} {{ winner.carWon }}
+                    <span data-special-draw-prize-label>Prize:</span> {{ winner.prizeName or winner.carWon }}
                   </span>
                 </div>
 

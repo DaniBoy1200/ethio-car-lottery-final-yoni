@@ -84,6 +84,205 @@
     });
   }
 
+  var specialDrawI18n = {
+    en: {
+      label: 'SPECIAL DRAW',
+      subtitle: 'Amazing prizes waiting for you',
+      discover: 'Discover our lucky winners',
+      viewWinners: 'VIEW WINNERS',
+      grandPrize: 'Grand prize',
+      prize: 'Prize:',
+      titleSuffix: 'LUCKY WINNERS!',
+      firstMedal: 'First place medal',
+      secondMedal: 'Second place medal',
+      thirdMedal: 'Third place medal'
+    },
+    am: {
+      label: 'ልዩ ዕጣ',
+      subtitle: 'አስደናቂ ሽልማቶች ይጠብቁዎታል',
+      discover: 'እድለኛ አሸናፊዎቻችንን ያግኙ',
+      viewWinners: 'አሸናፊዎችን ይመልከቱ',
+      grandPrize: 'ዋና ሽልማት',
+      prize: 'ሽልማት፦',
+      titleSuffix: 'እድለኛ አሸናፊዎች!',
+      firstMedal: 'የመጀመሪያ ደረጃ ሜዳሊያ',
+      secondMedal: 'የሁለተኛ ደረጃ ሜዳሊያ',
+      thirdMedal: 'የሶስተኛ ደረጃ ሜዳሊያ'
+    },
+    om: {
+      label: 'SPECIAL DRAW',
+      subtitle: 'Badhaasni dinqisiisaan isin eeggata',
+      discover: 'Mo’attoota carraa keenya argadhaa',
+      viewWinners: 'MO’ATTOOTA ILAALI',
+      grandPrize: 'Badhaasa guddaa',
+      prize: 'Badhaasa:',
+      titleSuffix: 'MO’ATTOOTA CARAA!',
+      firstMedal: 'Meedaaliyaa sadarkaa jalqabaa',
+      secondMedal: 'Meedaaliyaa sadarkaa lammaffaa',
+      thirdMedal: 'Meedaaliyaa sadarkaa sadaffaa'
+    }
+  };
+  var customerLotteriesForPrizes = [];
+
+  function specialDrawText(key, selectedLang) {
+    var dictionary = specialDrawI18n[selectedLang] || specialDrawI18n.en;
+    return dictionary[key] || specialDrawI18n.en[key] || key;
+  }
+
+  function clearElement(element) {
+    while (element.firstChild) element.removeChild(element.firstChild);
+  }
+
+  function formatPrizeAmount(amountEtb) {
+    var amount = Number(amountEtb);
+    return Number.isFinite(amount) && amount > 0
+      ? new Intl.NumberFormat('en-US').format(amount) + ' ETB'
+      : '';
+  }
+
+  function renderSpecialDraw(target, lottery, selectedLang, compact) {
+    if (!target) return;
+    clearElement(target);
+    if (!lottery || String(lottery.status || 'active').toLowerCase() !== 'active') return;
+    var prizeConfiguration = lottery.prizeConfiguration || {};
+    var prizes = Array.isArray(prizeConfiguration.prizes) ? prizeConfiguration.prizes : [];
+    var banner = lottery.specialDrawBanner;
+    var hasBanner = banner && Array.isArray(banner.prizes) && banner.prizes.length >= 2;
+    if (!hasBanner && prizes.length !== 1) return;
+
+    if (!hasBanner) {
+      var single = document.createElement('p');
+      single.className = 'special-draw-grand-prize';
+      var singleLabel = document.createElement('strong');
+      singleLabel.textContent = specialDrawText('grandPrize', selectedLang) + ': ';
+      single.appendChild(singleLabel);
+      var singlePrize = prizes[0];
+      var singleName = document.createElement('span');
+      singleName.textContent = String(singlePrize.name || '');
+      single.appendChild(singleName);
+      var singleAmount = formatPrizeAmount(singlePrize.amountEtb);
+      if (singleAmount) {
+        var amount = document.createElement('span');
+        amount.className = 'special-draw-prize-amount';
+        amount.textContent = ' · ' + singleAmount;
+        single.appendChild(amount);
+      }
+      target.appendChild(single);
+      return;
+    }
+
+    var section = document.createElement('section');
+    section.className = 'special-draw-banner' + (compact ? ' is-compact' : '');
+    section.setAttribute('aria-label', specialDrawText('subtitle', selectedLang));
+    var content = document.createElement('div');
+    content.className = 'special-draw-banner__content';
+    if (banner.showSpecialLabel) {
+      var label = document.createElement('p');
+      label.className = 'special-draw-banner__label';
+      label.textContent = specialDrawText('label', selectedLang);
+      content.appendChild(label);
+    }
+
+    var title = document.createElement('h2');
+    title.className = 'special-draw-banner__title';
+    title.textContent = String(banner.title || '').trim() ||
+      banner.prizes.length + ' ' + specialDrawText('titleSuffix', selectedLang);
+    content.appendChild(title);
+
+    var subtitle = document.createElement('p');
+    subtitle.className = 'special-draw-banner__subtitle';
+    subtitle.textContent = specialDrawText('subtitle', selectedLang);
+    content.appendChild(subtitle);
+
+    var list = document.createElement('ol');
+    list.className = 'special-draw-banner__prizes';
+    banner.prizes.slice().sort(function (a, b) {
+      return Number(a.rank || 0) - Number(b.rank || 0);
+    }).forEach(function (prize) {
+      var row = document.createElement('li');
+      row.className = 'special-draw-banner__prize';
+      var rank = Number(prize.rank || 0);
+      var badge = document.createElement('span');
+      badge.className = 'special-draw-banner__medal';
+      badge.setAttribute('role', 'img');
+      if (rank === 1 || rank === 2 || rank === 3) {
+        badge.textContent = rank === 1 ? '🥇' : rank === 2 ? '🥈' : '🥉';
+        badge.setAttribute('aria-label', specialDrawText(
+          rank === 1 ? 'firstMedal' : rank === 2 ? 'secondMedal' : 'thirdMedal',
+          selectedLang
+        ));
+      } else {
+        badge.textContent = String(rank);
+        badge.setAttribute('aria-label', rank + '.');
+      }
+      row.appendChild(badge);
+
+      var detail = document.createElement('div');
+      detail.className = 'special-draw-banner__prize-detail';
+      var name = document.createElement('strong');
+      name.className = 'special-draw-banner__prize-name';
+      name.textContent = String(prize.name || '');
+      detail.appendChild(name);
+      var amountText = prize.kind === 'cash' ? formatPrizeAmount(prize.amountEtb) : '';
+      var normalizedName = String(prize.name || '').replace(/,/g, '').toLowerCase();
+      var normalizedAmount = amountText.replace(/,/g, '').toLowerCase();
+      if (amountText && normalizedName !== normalizedAmount) {
+        var amountNode = document.createElement('span');
+        amountNode.className = 'special-draw-banner__prize-amount';
+        amountNode.textContent = amountText;
+        detail.appendChild(amountNode);
+      }
+      if (prize.label) {
+        var prizeLabel = document.createElement('span');
+        prizeLabel.className = 'special-draw-banner__prize-label';
+        prizeLabel.textContent = String(prize.label);
+        detail.appendChild(prizeLabel);
+      }
+      row.appendChild(detail);
+      list.appendChild(row);
+    });
+    content.appendChild(list);
+
+    var winnersLink = document.createElement('div');
+    winnersLink.className = 'special-draw-banner__winners';
+    var discover = document.createElement('span');
+    discover.textContent = specialDrawText('discover', selectedLang);
+    winnersLink.appendChild(discover);
+    var link = document.createElement('a');
+    link.href = '/winners?lang=' + encodeURIComponent(selectedLang);
+    link.textContent = specialDrawText('viewWinners', selectedLang);
+    winnersLink.appendChild(link);
+    content.appendChild(winnersLink);
+    section.appendChild(content);
+
+    var imageCard = document.createElement('div');
+    imageCard.className = 'special-draw-banner__image-card';
+    var image = document.createElement('img');
+    image.src = String(lottery.image || '');
+    image.alt = String(lottery.name || '');
+    image.loading = 'lazy';
+    imageCard.appendChild(image);
+    section.appendChild(imageCard);
+    target.appendChild(section);
+  }
+
+  function applySpecialDrawLanguage(selectedLang) {
+    document.querySelectorAll('[data-special-draw-prize-label]').forEach(function (element) {
+      element.textContent = specialDrawText('prize', selectedLang);
+    });
+    var featured = document.querySelector('[data-special-draw-featured]');
+    if (featured && customerLotteriesForPrizes.length) {
+      renderSpecialDraw(featured, customerLotteriesForPrizes[0], selectedLang, true);
+    }
+    document.querySelectorAll('[data-special-draw-lottery]').forEach(function (element) {
+      var lotteryId = element.getAttribute('data-special-draw-lottery');
+      var lottery = customerLotteriesForPrizes.find(function (item) {
+        return String(item.id || '') === lotteryId;
+      });
+      renderSpecialDraw(element, lottery, selectedLang, false);
+    });
+  }
+
   applyCustomerPushLanguage(lang);
   var isHomeHero = Boolean(document.querySelector('[data-home-hero]'));
   if (isHomeHero) {
@@ -155,6 +354,8 @@
     return String(lottery.operatorEmail || '').trim().length > 0 &&
       (lottery.status || 'active') === 'active';
   });
+  customerLotteriesForPrizes = lotteries;
+  applySpecialDrawLanguage(lang);
   var activeLotteryCounter = document.querySelector('[data-platform-stat="active-lotteries"]');
   if (activeLotteryCounter) {
     activeLotteryCounter.setAttribute('data-counter-target', String(lotteries.length));
@@ -230,6 +431,7 @@
     lang = selectedLang;
     document.documentElement.lang = selectedLang;
     applyCustomerPushLanguage(selectedLang);
+    applySpecialDrawLanguage(selectedLang);
     var homeHero = document.querySelector('[data-home-hero]');
     if (homeHero) homeHero.setAttribute('data-home-language', selectedLang);
     var languageLabel = document.querySelector('[data-home-language-label]');
@@ -384,6 +586,7 @@
       var u = new URL(window.location.href);
       u.searchParams.set('lang', e.newValue);
       applyCustomerPushLanguage(e.newValue);
+      applySpecialDrawLanguage(e.newValue);
       window.location.href = u.toString();
     }
   });
@@ -401,6 +604,7 @@
         document.cookie = LANG_STORAGE_KEY + '=' + nextLang + '; path=/; max-age=31536000; SameSite=Lax';
       } catch (_) {}
       applyCustomerPushLanguage(nextLang);
+      applySpecialDrawLanguage(nextLang);
       var u = new URL(window.location.href);
       u.searchParams.set('lang', nextLang);
       window.location.href = u.toString();

@@ -1265,6 +1265,52 @@ def _template_globals(lang: Language) -> dict[str, Any]:
             "days": "days",
             "hour": "hour",
             "hours": "hours",
+            "prizeConfigTitle": "Lottery prize setup",
+            "prizeConfigHint": "Configure up to five truthful prizes for this lottery. The first prize starts as its car.",
+            "prizeConfigLottery": "Choose a lottery",
+            "prizeConfigType": "Prize type",
+            "prizeConfigName": "Prize name",
+            "prizeConfigAmount": "Amount (ETB)",
+            "prizeConfigLabel": "Short label",
+            "prizeConfigAdd": "Add prize",
+            "prizeConfigSave": "Save prizes",
+            "prizeConfigSpecialLabel": "Show “Special Draw” label",
+            "prizeConfigBannerTitle": "Custom banner title (optional)",
+            "prizeConfigPreview": "Live preview",
+            "prizeConfigMoveUp": "Move up",
+            "prizeConfigMoveDown": "Move down",
+            "prizeConfigRemove": "Remove",
+            "prizeConfigSaved": "Prize configuration saved.",
+            "prizeConfigError": "Prize configuration could not be saved.",
+            "prizeConfigMax": "A lottery can have up to 5 prizes.",
+            "prizeConfigDuplicateRanks": "Prize ranks must be unique.",
+            "prizeConfigInvalidRank": "Prize rank must be from 1 to 5.",
+            "prizeConfigInvalidKind": "Choose car, cash, or other for each prize.",
+            "prizeConfigNameRequired": "Enter a name for every prize.",
+            "prizeConfigNameLength": "Prize names must be 120 characters or fewer.",
+            "prizeConfigLabelLength": "Prize labels must be 60 characters or fewer.",
+            "prizeConfigTitleLength": "Banner titles must be 120 characters or fewer.",
+            "prizeConfigCashAmount": "Cash prizes need an amount greater than zero.",
+            "prizeConfigLoadError": "Prize configurations could not be loaded.",
+            "prizeConfigFirst": "1st Prize",
+            "prizeConfigSecond": "2nd Prize",
+            "prizeConfigThird": "3rd Prize",
+            "prizeConfigOther": "Other",
+            "prizeConfigCar": "Car",
+            "prizeConfigCash": "Cash",
+            "prizeConfigEmpty": "No configured prize lists yet.",
+            "prizeConfigAdminReadonly": "Configured lottery prizes (read-only)",
+            "prizeConfigDefaultSubtitle": "Amazing prizes waiting for you",
+            "prizeConfigDiscover": "Discover our lucky winners",
+            "prizeConfigViewWinners": "VIEW WINNERS",
+            "prizeConfigGrandPrize": "Grand prize",
+            "prizeConfigSpecialDraw": "SPECIAL DRAW",
+            "prizeConfigMedalFirst": "First place medal",
+            "prizeConfigMedalSecond": "Second place medal",
+            "prizeConfigMedalThird": "Third place medal",
+            "prizeConfigRank": "Rank",
+            "prizeConfigKind": "Kind",
+            "prizeConfigTitleDefault": "LUCKY WINNERS!",
         },
         "am": {
             "publishedTotal": "የታተመ / ጠቅላላ",
@@ -1306,6 +1352,52 @@ def _template_globals(lang: Language) -> dict[str, Any]:
             "days": "ቀናት",
             "hour": "ሰዓት",
             "hours": "ሰዓታት",
+            "prizeConfigTitle": "የሎተሪ ሽልማት ማዋቀሪያ",
+            "prizeConfigHint": "ለዚህ ዕጣ እስከ አምስት እውነተኛ ሽልማቶችን ያዋቅሩ። የመጀመሪያው ሽልማት በዚህ ዕጣ መኪና ይጀምራል።",
+            "prizeConfigLottery": "ዕጣ ይምረጡ",
+            "prizeConfigType": "የሽልማት አይነት",
+            "prizeConfigName": "የሽልማት ስም",
+            "prizeConfigAmount": "መጠን (ETB)",
+            "prizeConfigLabel": "አጭር መግለጫ",
+            "prizeConfigAdd": "ሽልማት ጨምር",
+            "prizeConfigSave": "ሽልማቶችን አስቀምጥ",
+            "prizeConfigSpecialLabel": "“ልዩ ዕጣ” መለያ አሳይ",
+            "prizeConfigBannerTitle": "ብጁ የባነር ርዕስ (አማራጭ)",
+            "prizeConfigPreview": "ቀጥታ ቅድመ እይታ",
+            "prizeConfigMoveUp": "ወደ ላይ አንቀሳቅስ",
+            "prizeConfigMoveDown": "ወደ ታች አንቀሳቅስ",
+            "prizeConfigRemove": "አስወግድ",
+            "prizeConfigSaved": "የሽልማት ማዋቀሪያው ተቀምጧል።",
+            "prizeConfigError": "የሽልማት ማዋቀሪያውን ማስቀመጥ አልተቻለም።",
+            "prizeConfigMax": "ለአንድ ዕጣ እስከ 5 ሽልማቶች ሊኖሩ ይችላሉ።",
+            "prizeConfigDuplicateRanks": "የሽልማት ደረጃዎች ልዩ መሆን አለባቸው።",
+            "prizeConfigInvalidRank": "የሽልማት ደረጃ ከ1 እስከ 5 መሆን አለበት።",
+            "prizeConfigInvalidKind": "ለእያንዳንዱ ሽልማት መኪና፣ ገንዘብ ወይም ሌላ ይምረጡ።",
+            "prizeConfigNameRequired": "ለእያንዳንዱ ሽልማት ስም ያስገቡ።",
+            "prizeConfigNameLength": "የሽልማት ስሞች ከ120 ቁምፊዎች መብለጥ የለባቸውም።",
+            "prizeConfigLabelLength": "የሽልማት መግለጫዎች ከ60 ቁምፊዎች መብለጥ የለባቸውም።",
+            "prizeConfigTitleLength": "የባነር ርዕሶች ከ120 ቁምፊዎች መብለጥ የለባቸውም።",
+            "prizeConfigCashAmount": "ለገንዘብ ሽልማት ከዜሮ በላይ መጠን ያስፈልጋል።",
+            "prizeConfigLoadError": "የሽልማት ማዋቀሪያዎችን መጫን አልተቻለም።",
+            "prizeConfigFirst": "1ኛ ሽልማት",
+            "prizeConfigSecond": "2ኛ ሽልማት",
+            "prizeConfigThird": "3ኛ ሽልማት",
+            "prizeConfigOther": "ሌላ",
+            "prizeConfigCar": "መኪና",
+            "prizeConfigCash": "ገንዘብ",
+            "prizeConfigEmpty": "እስካሁን የተዋቀሩ ሽልማቶች የሉም።",
+            "prizeConfigAdminReadonly": "የተዋቀሩ የሎተሪ ሽልማቶች (ለማየት ብቻ)",
+            "prizeConfigDefaultSubtitle": "አስደናቂ ሽልማቶች ይጠብቁዎታል",
+            "prizeConfigDiscover": "እድለኛ አሸናፊዎቻችንን ያግኙ",
+            "prizeConfigViewWinners": "አሸናፊዎችን ይመልከቱ",
+            "prizeConfigGrandPrize": "ዋና ሽልማት",
+            "prizeConfigSpecialDraw": "ልዩ ዕጣ",
+            "prizeConfigMedalFirst": "የመጀመሪያ ደረጃ ሜዳሊያ",
+            "prizeConfigMedalSecond": "የሁለተኛ ደረጃ ሜዳሊያ",
+            "prizeConfigMedalThird": "የሶስተኛ ደረጃ ሜዳሊያ",
+            "prizeConfigRank": "ደረጃ",
+            "prizeConfigKind": "አይነት",
+            "prizeConfigTitleDefault": "እድለኛ አሸናፊዎች!",
         },
         "om": {
             "publishedTotal": "Maxxansi'ame / Ida'ama",
@@ -1347,6 +1439,52 @@ def _template_globals(lang: Language) -> dict[str, Any]:
             "days": "guyaa",
             "hour": "sa’aatii",
             "hours": "sa’aatii",
+            "prizeConfigTitle": "Qophii badhaasa lootoo",
+            "prizeConfigHint": "Lootoo kanaaf badhaasota dhugaa hanga shan qindeessaa. Badhaasni jalqabaa konkolaataa lootoo kanaan jalqaba.",
+            "prizeConfigLottery": "Lootoo filadhaa",
+            "prizeConfigType": "Gosa badhaasaa",
+            "prizeConfigName": "Maqaa badhaasaa",
+            "prizeConfigAmount": "Hamma (ETB)",
+            "prizeConfigLabel": "Ibsa gabaabaa",
+            "prizeConfigAdd": "Badhaasa dabali",
+            "prizeConfigSave": "Badhaasota olkaa’i",
+            "prizeConfigSpecialLabel": "Mallattoo “Special Draw” agarsiisi",
+            "prizeConfigBannerTitle": "Mata-duree banner filannoo",
+            "prizeConfigPreview": "Agarsiisa kallattii",
+            "prizeConfigMoveUp": "Ol siqsi",
+            "prizeConfigMoveDown": "Gadi siqsi",
+            "prizeConfigRemove": "Haqi",
+            "prizeConfigSaved": "Qophiin badhaasaa olkaa’ameera.",
+            "prizeConfigError": "Qophii badhaasaa olkaa’uun hin danda’amne.",
+            "prizeConfigMax": "Lootoon tokko badhaasota hanga 5 qabaachuu danda’a.",
+            "prizeConfigDuplicateRanks": "Sadarkaan badhaasaa addaa ta’uu qaba.",
+            "prizeConfigInvalidRank": "Sadarkaan badhaasaa 1 hanga 5 ta’uu qaba.",
+            "prizeConfigInvalidKind": "Badhaasa hundaaf konkolaataa, maallaqa ykn kan biraa filadhaa.",
+            "prizeConfigNameRequired": "Badhaasa hundaaf maqaa galchaa.",
+            "prizeConfigNameLength": "Maqaan badhaasaa qubee 120 ol ta’uu hin qabu.",
+            "prizeConfigLabelLength": "Ibsi badhaasaa qubee 60 ol ta’uu hin qabu.",
+            "prizeConfigTitleLength": "Mata-dureen banner qubee 120 ol ta’uu hin qabu.",
+            "prizeConfigCashAmount": "Badhaasni maallaqaa hamma zeeroo ol ta’e qabaachuu qaba.",
+            "prizeConfigLoadError": "Qophii badhaasaa fe’uun hin danda’amne.",
+            "prizeConfigFirst": "Badhaasa 1ffaa",
+            "prizeConfigSecond": "Badhaasa 2ffaa",
+            "prizeConfigThird": "Badhaasa 3ffaa",
+            "prizeConfigOther": "Kan biraa",
+            "prizeConfigCar": "Konkolaataa",
+            "prizeConfigCash": "Maallaqa",
+            "prizeConfigEmpty": "Qophiin badhaasaa ammaaf hin jiru.",
+            "prizeConfigAdminReadonly": "Badhaasota lootoo qindaa’an (ilaaluu qofa)",
+            "prizeConfigDefaultSubtitle": "Badhaasni dinqisiisaan isin eeggata",
+            "prizeConfigDiscover": "Mo’attoota carraa keenya argadhaa",
+            "prizeConfigViewWinners": "MO’ATTOOTA ILAALI",
+            "prizeConfigGrandPrize": "Badhaasa guddaa",
+            "prizeConfigSpecialDraw": "SPECIAL DRAW",
+            "prizeConfigMedalFirst": "Meedaaliyaa sadarkaa jalqabaa",
+            "prizeConfigMedalSecond": "Meedaaliyaa sadarkaa lammaffaa",
+            "prizeConfigMedalThird": "Meedaaliyaa sadarkaa sadaffaa",
+            "prizeConfigRank": "Sadarkaa",
+            "prizeConfigKind": "Gosa",
+            "prizeConfigTitleDefault": "MO’ATTOOTA CARAA!",
         },
     }
     operator_i18n = {}
@@ -1685,6 +1823,83 @@ def _customer_public_record(value: Any) -> Any:
     if isinstance(value, list):
         return [_customer_public_record(item) for item in value]
     return value
+
+
+def _prize_configuration(db: dict[str, Any], lottery_id: str) -> dict[str, Any] | None:
+    return next(
+        (
+            configuration
+            for configuration in db.get("lottery_prize_configurations", [])
+            if isinstance(configuration, dict)
+            and str(configuration.get("lotteryId") or "") == lottery_id
+        ),
+        None,
+    )
+
+
+def _admin_prize_configuration_rows(db: dict[str, Any]) -> list[dict[str, Any]]:
+    lotteries_by_id = {
+        str(lottery.get("id") or ""): lottery
+        for lottery in db.get("lotteries", [])
+        if isinstance(lottery, dict)
+    }
+    rows = []
+    for configuration in db.get("lottery_prize_configurations", []):
+        if not isinstance(configuration, dict):
+            continue
+        lottery = lotteries_by_id.get(str(configuration.get("lotteryId") or ""))
+        prizes = configuration.get("prizes")
+        if not lottery or not isinstance(prizes, list) or not prizes:
+            continue
+        rows.append(
+            {
+                "lotteryId": str(lottery.get("id") or ""),
+                "lotteryName": str(lottery.get("name") or ""),
+                "status": str(lottery.get("status") or ""),
+                "prizes": prizes,
+                "showSpecialLabel": bool(configuration.get("showSpecialLabel")),
+                "bannerTitle": str(configuration.get("bannerTitle") or ""),
+            }
+        )
+    return rows
+
+
+def _customer_public_lottery(
+    db: dict[str, Any], lottery: dict[str, Any]
+) -> dict[str, Any]:
+    public_lottery = _customer_public_record(lottery)
+    if str(lottery.get("status") or "active").lower() != "active":
+        return public_lottery
+
+    configuration = _prize_configuration(db, str(lottery.get("id") or ""))
+    prizes = configuration.get("prizes") if configuration else None
+    if not isinstance(prizes, list) or not prizes:
+        return public_lottery
+
+    safe_prizes = [
+        {
+            "rank": prize["rank"],
+            "kind": prize["kind"],
+            "name": prize["name"],
+            "amountEtb": prize.get("amountEtb"),
+            "label": prize.get("label", ""),
+        }
+        for prize in prizes
+        if isinstance(prize, dict)
+        and isinstance(prize.get("name"), str)
+        and prize.get("kind") in ("car", "cash", "other")
+    ]
+    if not safe_prizes:
+        return public_lottery
+
+    public_lottery["prizeConfiguration"] = {"prizes": safe_prizes}
+    if len(safe_prizes) >= 2:
+        public_lottery["specialDrawBanner"] = {
+            "prizes": safe_prizes,
+            "showSpecialLabel": bool(configuration.get("showSpecialLabel")),
+            "title": str(configuration.get("bannerTitle") or ""),
+        }
+    return public_lottery
 
 
 def _customer_public_order(
@@ -2676,7 +2891,7 @@ def _render_customer_page(
                 exclusion_reason,
             )
             continue
-        active_lotteries.append(_customer_public_record(l))
+        active_lotteries.append(_customer_public_lottery(db, l))
     twitch_setting = next(
         (
             lottery
@@ -2737,7 +2952,7 @@ def _render_customer_page(
     ]
 
     public_lottery_detail = (
-        _customer_public_record(lottery_detail) if lottery_detail else None
+        _customer_public_lottery(db, lottery_detail) if lottery_detail else None
     )
     context = {
         "request": request,
@@ -3294,6 +3509,7 @@ def admin_portal(
             "winners": db["winners"],
             "audit_logs": db["audit_logs"],
             "prizes": _sanitize_prizes(db.get("prizes", [])),
+            "configured_lottery_prizes": _admin_prize_configuration_rows(db),
             "draw_results": db.get("draw_results", []),
             "financial_summaries": build_financial_summaries(db),
             "audit_logs_ops": db.get("operator_audit_logs", [])[:200],
@@ -3734,11 +3950,14 @@ def get_platform_state(request: Request, response: Response):
     ]
     return {
         "lotteries": [
-            _customer_public_record(
+            _customer_public_lottery(
+                db,
                 {
                     **l,
-                    "requireFullSoldBeforeDraw": bool(l.get("requireFullSoldBeforeDraw", False)),
-                }
+                    "requireFullSoldBeforeDraw": bool(
+                        l.get("requireFullSoldBeforeDraw", False)
+                    ),
+                },
             )
             for l in public_lotteries
         ],
@@ -6481,6 +6700,143 @@ def list_prizes(request: Request):
     return {"prizes": _sanitize_prizes(prizes)}
 
 
+def _validate_lottery_prize_configuration(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    raw_prizes = payload.get("prizes")
+    if not isinstance(raw_prizes, list):
+        raise HTTPException(status_code=422, detail="Provide a prize list.")
+    if len(raw_prizes) > 5:
+        raise HTTPException(status_code=422, detail="A lottery can have up to 5 prizes.")
+
+    prizes = []
+    seen_ranks: set[int] = set()
+    for item in raw_prizes:
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=422, detail="Each prize must be an object.")
+        rank = item.get("rank")
+        if type(rank) is not int or rank < 1 or rank > 5:
+            raise HTTPException(status_code=422, detail="Prize rank must be from 1 to 5.")
+        if rank in seen_ranks:
+            raise HTTPException(status_code=422, detail="Prize ranks must be unique.")
+        seen_ranks.add(rank)
+
+        kind = item.get("kind")
+        if kind not in ("car", "cash", "other"):
+            raise HTTPException(status_code=422, detail="Prize kind must be car, cash, or other.")
+        name = item.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise HTTPException(status_code=422, detail="Enter a name for every prize.")
+        name = name.strip()
+        if len(name) > 120:
+            raise HTTPException(status_code=422, detail="Prize names must be 120 characters or fewer.")
+
+        label = item.get("label", "")
+        if not isinstance(label, str):
+            raise HTTPException(status_code=422, detail="Prize labels must be text.")
+        label = label.strip()
+        if len(label) > 60:
+            raise HTTPException(status_code=422, detail="Prize labels must be 60 characters or fewer.")
+
+        amount = item.get("amountEtb")
+        if kind == "cash":
+            if type(amount) is not int or amount <= 0:
+                raise HTTPException(
+                    status_code=422,
+                    detail="Cash prizes need an amount greater than zero.",
+                )
+        else:
+            amount = None
+
+        prizes.append(
+            {
+                "rank": rank,
+                "kind": kind,
+                "name": name,
+                "amountEtb": amount,
+                "label": label,
+            }
+        )
+
+    banner_title = payload.get("bannerTitle", "")
+    if not isinstance(banner_title, str):
+        raise HTTPException(status_code=422, detail="Banner title must be text.")
+    banner_title = banner_title.strip()
+    if len(banner_title) > 120:
+        raise HTTPException(status_code=422, detail="Banner titles must be 120 characters or fewer.")
+
+    show_special_label = payload.get("showSpecialLabel", False)
+    if not isinstance(show_special_label, bool):
+        raise HTTPException(status_code=422, detail="Show Special Draw label must be true or false.")
+
+    return {
+        "prizes": sorted(prizes, key=lambda prize: prize["rank"]),
+        "showSpecialLabel": show_special_label,
+        "bannerTitle": banner_title,
+    }
+
+
+@app.get("/api/operator/prize-configurations")
+def list_operator_prize_configurations(request: Request):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    owned_ids = _operator_lottery_ids(db, staff)
+    return {
+        "configurations": [
+            {
+                "lotteryId": str(configuration.get("lotteryId") or ""),
+                "prizes": configuration.get("prizes", []),
+                "showSpecialLabel": bool(configuration.get("showSpecialLabel")),
+                "bannerTitle": str(configuration.get("bannerTitle") or ""),
+            }
+            for configuration in db.get("lottery_prize_configurations", [])
+            if isinstance(configuration, dict)
+            and str(configuration.get("lotteryId") or "") in owned_ids
+        ]
+    }
+
+
+@app.put("/api/operator/lotteries/{lottery_id}/prize-configuration")
+def save_operator_prize_configuration(
+    lottery_id: str,
+    request: Request,
+    payload: dict[str, Any],
+):
+    db = store.get_all()
+    staff = _require_operator(_current_staff_user(request, db))
+    lottery = _require_operator_lottery(db, staff, lottery_id)
+    configuration_values = _validate_lottery_prize_configuration(payload)
+    configuration = _prize_configuration(db, lottery_id)
+    if configuration is None:
+        configuration = {
+            "lotteryId": lottery_id,
+            "operatorEmail": _normalize_operator_email(staff.get("email")),
+            "operatorUid": _operator_uid_for_staff(db, staff),
+        }
+        db.setdefault("lottery_prize_configurations", []).append(configuration)
+    configuration.update(configuration_values)
+    configuration["updatedAt"] = datetime.now(timezone.utc).isoformat()
+    configuration["operatorEmail"] = _normalize_operator_email(staff.get("email"))
+    configuration["operatorUid"] = _operator_uid_for_staff(db, staff)
+
+    append_operator_audit_log(
+        db,
+        action="LOTTERY_PRIZES_UPDATED",
+        actor_email=staff["email"],
+        actor_role="operator",
+        lottery_id=lottery_id,
+        summary=f"Updated configured prizes for lottery {lottery.get('name') or lottery_id}.",
+    )
+    store.save_all(db)
+    return {
+        "configuration": {
+            "lotteryId": lottery_id,
+            **configuration_values,
+            "updatedAt": configuration["updatedAt"],
+        }
+    }
+
+
 @app.get("/api/operator/prizes")
 def list_operator_prizes(request: Request):
     db = store.get_all()
@@ -6869,6 +7225,11 @@ def get_operator_manual_winner_data(request: Request):
                 "soldCount": sold_count,
                 "totalTickets": int(lottery.get("totalTickets") or 0),
                 "prizeName": str(lottery.get("name") or ""),
+                "prizes": (
+                    list(_prize_configuration(db, lottery_id).get("prizes") or [])
+                    if _prize_configuration(db, lottery_id)
+                    else []
+                ),
                 "progressPercent": round(
                     sold_count * 100 / max(1, int(lottery.get("totalTickets") or 1))
                 ),

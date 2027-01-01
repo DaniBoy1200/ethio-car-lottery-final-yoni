@@ -41,6 +41,7 @@ OPERATOR_EMAIL_COLLECTIONS = (
     "admin_notifications",
     "operator_notifications",
     "prizes",
+    "lottery_prize_configurations",
     "draw_results",
 )
 
@@ -1011,6 +1012,7 @@ def default_seed_data() -> dict[str, Any]:
         "orders": [],
         "sms_receipts": [],
         "prizes": [],
+        "lottery_prize_configurations": [],
         "draw_results": [],
         "inquiries": [],
         "operators": [

@@ -443,6 +443,7 @@
     applyOperatorSectionLanguage(nextLang);
     applyOfflineCountryLanguage(nextLang);
     applyManualWinnerLanguage(nextLang);
+    applyPrizeConfigurationLanguage(nextLang);
     applyBroadcastPushLanguage(nextLang);
     if (operatorI18n[nextLang] && operatorI18n[nextLang].portal) {
       portalLabels = operatorI18n[nextLang].portal;
@@ -3132,6 +3133,409 @@
     });
   }
 
+  var prizeConfigLotterySelect = document.getElementById('prize-config-lottery');
+  var prizeConfigList = document.getElementById('prize-config-list');
+  var prizeConfigState = [];
+  var prizeConfigByLottery = {};
+  var prizeConfigText = function (key) {
+    return i18nLookup(boot.lang || 'en', 'portal.prizeConfig' + key);
+  };
+  function localizedPrizeConfigurationError(error) {
+    var message = String(error && error.message || '');
+    var mappings = [
+      ['up to 5 prizes', 'Max'],
+      ['ranks must be unique', 'DuplicateRanks'],
+      ['rank must be from 1 to 5', 'InvalidRank'],
+      ['kind must be car, cash, or other', 'InvalidKind'],
+      ['name for every prize', 'NameRequired'],
+      ['Cash prizes need an amount', 'CashAmount'],
+      ['names must be 120 characters', 'NameLength'],
+      ['labels must be 60 characters', 'LabelLength'],
+      ['Banner titles must be 120 characters', 'TitleLength'],
+    ];
+    var match = mappings.find(function (entry) {
+      return message.toLowerCase().indexOf(entry[0].toLowerCase()) >= 0;
+    });
+    return match ? prizeConfigText(match[1]) : prizeConfigText('Error') +
+      (message ? ' ' + message : '');
+  }
+
+  function applyPrizeConfigurationLanguage() {
+    if (prizeConfigList) renderPrizeConfigurationPreview();
+  }
+
+  function selectedPrizeConfigurationLottery() {
+    var id = prizeConfigLotterySelect ? prizeConfigLotterySelect.value : '';
+    return (Array.isArray(boot.lotteries) ? boot.lotteries : []).find(function (lottery) {
+      return String(lottery.id || '') === id;
+    }) || null;
+  }
+
+  function defaultPrizeConfiguration(lottery) {
+    return {
+      prizes: lottery ? [{
+        rank: 1,
+        kind: 'car',
+        name: String(lottery.name || ''),
+        amountEtb: null,
+        label: 'Grand Prize'
+      }] : [],
+      showSpecialLabel: true,
+      bannerTitle: ''
+    };
+  }
+
+  function updatePrizeConfigFromInputs() {
+    if (!prizeConfigList) return;
+    prizeConfigState.forEach(function (prize, index) {
+      var row = prizeConfigList.querySelector('[data-prize-config-row="' + index + '"]');
+      if (!row) return;
+      var kind = row.querySelector('[data-prize-config-field="kind"]');
+      var name = row.querySelector('[data-prize-config-field="name"]');
+      var amount = row.querySelector('[data-prize-config-field="amount"]');
+      var label = row.querySelector('[data-prize-config-field="label"]');
+      if (kind) prize.kind = kind.value;
+      if (name) prize.name = name.value;
+      if (amount) prize.amountEtb = amount.value ? Number(amount.value) : null;
+      if (label) prize.label = label.value;
+      prize.rank = index + 1;
+    });
+  }
+
+  function renderPrizeConfigurationRows() {
+    if (!prizeConfigList) return;
+    prizeConfigList.textContent = '';
+    prizeConfigState.slice(0, 5).forEach(function (prize, index) {
+      var row = document.createElement('div');
+      row.className = 'rounded-lg border border-slate-200 dark:border-zinc-800 p-3 space-y-3';
+      row.setAttribute('data-prize-config-row', String(index));
+
+      var top = document.createElement('div');
+      top.className = 'flex items-center justify-between gap-2';
+      var rank = document.createElement('strong');
+      rank.className = 'text-xs';
+      rank.textContent = prizeConfigText(index === 0 ? 'First' : index === 1 ? 'Second' : index === 2 ? 'Third' : 'Rank') +
+        (index > 2 ? ' ' + String(index + 1) : '');
+      top.appendChild(rank);
+      var actions = document.createElement('div');
+      actions.className = 'flex gap-1';
+      [['MoveUp', -1], ['MoveDown', 1], ['Remove', 0]].forEach(function (entry) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'rounded border border-slate-300 dark:border-zinc-700 px-2 py-1 text-[10px]';
+        button.setAttribute('data-i18n', 'portal.prizeConfig' + entry[0]);
+        button.textContent = prizeConfigText(entry[0]);
+        button.disabled = entry[1] < 0 && index === 0 || entry[1] > 0 && index === prizeConfigState.length - 1;
+        button.addEventListener('click', function () {
+          updatePrizeConfigFromInputs();
+          if (entry[1] === 0) {
+            prizeConfigState.splice(index, 1);
+          } else {
+            var other = index + entry[1];
+            var currentPrize = prizeConfigState[index];
+            prizeConfigState[index] = prizeConfigState[other];
+            prizeConfigState[other] = currentPrize;
+          }
+          prizeConfigState.forEach(function (item, itemIndex) { item.rank = itemIndex + 1; });
+          renderPrizeConfigurationRows();
+          renderPrizeConfigurationPreview();
+        });
+        actions.appendChild(button);
+      });
+      top.appendChild(actions);
+      row.appendChild(top);
+
+      var fields = document.createElement('div');
+      fields.className = 'grid gap-2 sm:grid-cols-2';
+      var kindSelect = document.createElement('select');
+      kindSelect.className = 'rounded border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-2 py-2 text-xs';
+      kindSelect.setAttribute('data-prize-config-field', 'kind');
+      kindSelect.setAttribute('data-i18n-aria', 'portal.prizeConfigType');
+      [['car', 'Car'], ['cash', 'Cash'], ['other', 'Other']].forEach(function (optionData) {
+        var option = document.createElement('option');
+        option.value = optionData[0];
+        option.setAttribute('data-i18n', 'portal.prizeConfig' + optionData[1]);
+        option.textContent = prizeConfigText(optionData[1]);
+        kindSelect.appendChild(option);
+      });
+      kindSelect.value = prize.kind || 'other';
+      fields.appendChild(kindSelect);
+
+      function makeInput(field, type, value, placeholderKey) {
+        var input = document.createElement('input');
+        input.type = type;
+        input.value = value == null ? '' : String(value);
+        input.className = 'min-w-0 rounded border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-2 py-2 text-xs';
+        input.setAttribute('data-prize-config-field', field);
+        input.setAttribute('data-i18n-placeholder', 'portal.prizeConfig' + placeholderKey);
+        input.setAttribute('data-i18n-aria', 'portal.prizeConfig' + placeholderKey);
+        input.maxLength = field === 'name' ? 120 : field === 'label' ? 60 : 8;
+        if (type === 'number') {
+          input.min = '1';
+          input.step = '1';
+        }
+        return input;
+      }
+
+      fields.appendChild(makeInput('name', 'text', prize.name, 'Name'));
+      var amountInput = makeInput('amount', 'number', prize.amountEtb, 'Amount');
+      amountInput.classList.toggle('hidden', kindSelect.value !== 'cash');
+      fields.appendChild(amountInput);
+      fields.appendChild(makeInput('label', 'text', prize.label, 'Label'));
+      row.appendChild(fields);
+      kindSelect.addEventListener('change', function () {
+        amountInput.classList.toggle('hidden', kindSelect.value !== 'cash');
+        updatePrizeConfigFromInputs();
+        renderPrizeConfigurationPreview();
+      });
+      row.addEventListener('input', function () {
+        updatePrizeConfigFromInputs();
+        renderPrizeConfigurationPreview();
+      });
+      prizeConfigList.appendChild(row);
+    });
+    document.querySelectorAll('[data-i18n]').forEach(function (element) {
+      var text = i18nLookup(boot.lang || 'en', element.getAttribute('data-i18n'));
+      if (text) element.textContent = text;
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(function (element) {
+      var text = i18nLookup(boot.lang || 'en', element.getAttribute('data-i18n-placeholder'));
+      if (text) element.placeholder = text;
+    });
+    document.querySelectorAll('[data-i18n-aria]').forEach(function (element) {
+      var text = i18nLookup(boot.lang || 'en', element.getAttribute('data-i18n-aria'));
+      if (text) element.setAttribute('aria-label', text);
+    });
+  }
+
+  function renderPrizeConfigurationPreview() {
+    var preview = document.getElementById('prize-config-preview');
+    if (!preview) return;
+    updatePrizeConfigFromInputs();
+    preview.textContent = '';
+    var lottery = selectedPrizeConfigurationLottery();
+    var prizes = prizeConfigState.slice().sort(function (a, b) { return a.rank - b.rank; });
+    if (!lottery || prizes.length === 0) return;
+    if (prizes.length === 1) {
+      var single = document.createElement('p');
+      single.className = 'special-draw-grand-prize';
+      single.textContent = prizeConfigText('GrandPrize') + ': ' + prizes[0].name;
+      preview.appendChild(single);
+      return;
+    }
+
+    var banner = document.createElement('section');
+    banner.className = 'special-draw-banner is-compact';
+    var content = document.createElement('div');
+    content.className = 'special-draw-banner__content';
+    if (document.getElementById('prize-config-show-special').checked) {
+      var tag = document.createElement('p');
+      tag.className = 'special-draw-banner__label';
+      tag.textContent = prizeConfigText('SpecialDraw');
+      content.appendChild(tag);
+    }
+    var title = document.createElement('h3');
+    title.className = 'special-draw-banner__title';
+    title.textContent = document.getElementById('prize-config-banner-title').value.trim() ||
+      prizes.length + ' ' + prizeConfigText('TitleDefault');
+    content.appendChild(title);
+    var subtitle = document.createElement('p');
+    subtitle.className = 'special-draw-banner__subtitle';
+    subtitle.textContent = prizeConfigText('DefaultSubtitle');
+    content.appendChild(subtitle);
+    var list = document.createElement('ol');
+    list.className = 'special-draw-banner__prizes';
+    prizes.forEach(function (prize) {
+      var item = document.createElement('li');
+      item.className = 'special-draw-banner__prize';
+      var medal = document.createElement('span');
+      medal.className = 'special-draw-banner__medal';
+      medal.setAttribute('role', 'img');
+      medal.textContent = prize.rank <= 3 ? ['🥇', '🥈', '🥉'][prize.rank - 1] : String(prize.rank);
+      medal.setAttribute('aria-label', prizeConfigText(
+        prize.rank === 1 ? 'MedalFirst' : prize.rank === 2 ? 'MedalSecond' : prize.rank === 3 ? 'MedalThird' : 'Rank'
+      ));
+      item.appendChild(medal);
+      var details = document.createElement('div');
+      details.className = 'special-draw-banner__prize-detail';
+      var name = document.createElement('strong');
+      name.className = 'special-draw-banner__prize-name';
+      name.textContent = prize.name || '';
+      details.appendChild(name);
+      if (prize.kind === 'cash' && prize.amountEtb) {
+        var amount = document.createElement('span');
+        amount.className = 'special-draw-banner__prize-amount';
+        amount.textContent = Number(prize.amountEtb).toLocaleString('en-US') + ' ETB';
+        details.appendChild(amount);
+      }
+      if (prize.label) {
+        var label = document.createElement('span');
+        label.className = 'special-draw-banner__prize-label';
+        label.textContent = prize.label;
+        details.appendChild(label);
+      }
+      item.appendChild(details);
+      list.appendChild(item);
+    });
+    content.appendChild(list);
+    var winners = document.createElement('div');
+    winners.className = 'special-draw-banner__winners';
+    var discover = document.createElement('span');
+    discover.textContent = prizeConfigText('Discover');
+    winners.appendChild(discover);
+    var link = document.createElement('span');
+    link.textContent = prizeConfigText('ViewWinners');
+    winners.appendChild(link);
+    content.appendChild(winners);
+    banner.appendChild(content);
+    var imageCard = document.createElement('div');
+    imageCard.className = 'special-draw-banner__image-card';
+    var image = document.createElement('img');
+    image.src = lottery.image || '';
+    image.alt = lottery.name || '';
+    imageCard.appendChild(image);
+    banner.appendChild(imageCard);
+    preview.appendChild(banner);
+  }
+
+  function loadPrizeConfigurationForSelection() {
+    var lottery = selectedPrizeConfigurationLottery();
+    if (!lottery) {
+      prizeConfigState = [];
+      renderPrizeConfigurationRows();
+      renderPrizeConfigurationPreview();
+      return;
+    }
+    var saved = prizeConfigByLottery[String(lottery.id || '')];
+    var configuration = saved || defaultPrizeConfiguration(lottery);
+    prizeConfigState = (configuration.prizes || []).map(function (prize) {
+      return {
+        rank: Number(prize.rank) || 1,
+        kind: prize.kind || 'other',
+        name: String(prize.name || ''),
+        amountEtb: prize.amountEtb == null ? null : Number(prize.amountEtb),
+        label: String(prize.label || '')
+      };
+    }).sort(function (a, b) { return a.rank - b.rank; });
+    prizeConfigState.forEach(function (prize, index) { prize.rank = index + 1; });
+    document.getElementById('prize-config-show-special').checked =
+      saved ? Boolean(saved.showSpecialLabel) : true;
+    document.getElementById('prize-config-banner-title').value =
+      saved ? String(saved.bannerTitle || '') : '';
+    renderPrizeConfigurationRows();
+    renderPrizeConfigurationPreview();
+  }
+
+  async function initializePrizeConfigurationEditor() {
+    if (!prizeConfigLotterySelect || !prizeConfigList || !isOperatorPortal) return;
+    var lotteries = Array.isArray(boot.lotteries) ? boot.lotteries : [];
+    prizeConfigLotterySelect.textContent = '';
+    lotteries.forEach(function (lottery) {
+      var option = document.createElement('option');
+      option.value = String(lottery.id || '');
+      option.textContent = String(lottery.name || lottery.id || '');
+      prizeConfigLotterySelect.appendChild(option);
+    });
+    prizeConfigLotterySelect.disabled = lotteries.length === 0;
+    try {
+      var response = await apiRequest('/api/operator/prize-configurations', 'GET');
+      (response.configurations || []).forEach(function (configuration) {
+        prizeConfigByLottery[String(configuration.lotteryId || '')] = configuration;
+      });
+    } catch (error) {
+      var status = document.getElementById('prize-config-status');
+      if (status) {
+        status.textContent = prizeConfigText('LoadError') +
+          (error.message ? ' ' + error.message : '');
+        status.classList.add('text-red-600');
+      }
+    }
+    if (lotteries.length) prizeConfigLotterySelect.selectedIndex = 0;
+    loadPrizeConfigurationForSelection();
+  }
+
+  if (prizeConfigLotterySelect) {
+    prizeConfigLotterySelect.addEventListener('change', loadPrizeConfigurationForSelection);
+  }
+  var prizeConfigAddButton = document.getElementById('prize-config-add');
+  if (prizeConfigAddButton) {
+    prizeConfigAddButton.addEventListener('click', function () {
+      updatePrizeConfigFromInputs();
+      if (prizeConfigState.length >= 5) {
+        showBanner(prizeConfigText('Max'));
+        return;
+      }
+      prizeConfigState.push({
+        rank: prizeConfigState.length + 1,
+        kind: 'other',
+        name: '',
+        amountEtb: null,
+        label: ''
+      });
+      renderPrizeConfigurationRows();
+      renderPrizeConfigurationPreview();
+    });
+  }
+  var prizeConfigBannerTitle = document.getElementById('prize-config-banner-title');
+  var prizeConfigShowSpecial = document.getElementById('prize-config-show-special');
+  if (prizeConfigBannerTitle) prizeConfigBannerTitle.addEventListener('input', renderPrizeConfigurationPreview);
+  if (prizeConfigShowSpecial) prizeConfigShowSpecial.addEventListener('change', renderPrizeConfigurationPreview);
+  var prizeConfigSaveButton = document.getElementById('prize-config-save');
+  if (prizeConfigSaveButton) {
+    prizeConfigSaveButton.addEventListener('click', async function () {
+      updatePrizeConfigFromInputs();
+      var lottery = selectedPrizeConfigurationLottery();
+      var status = document.getElementById('prize-config-status');
+      if (!lottery) return;
+      if (prizeConfigState.some(function (prize) { return !String(prize.name || '').trim(); })) {
+        if (status) {
+          status.textContent = prizeConfigText('NameRequired');
+          status.classList.add('text-red-600');
+        }
+        return;
+      }
+      if (prizeConfigState.some(function (prize) {
+        return prize.kind === 'cash' && (!Number.isInteger(prize.amountEtb) || prize.amountEtb <= 0);
+      })) {
+        if (status) {
+          status.textContent = prizeConfigText('CashAmount');
+          status.classList.add('text-red-600');
+        }
+        return;
+      }
+      prizeConfigState.forEach(function (prize, index) { prize.rank = index + 1; });
+      prizeConfigSaveButton.disabled = true;
+      if (status) {
+        status.textContent = '';
+        status.classList.remove('text-red-600');
+      }
+      try {
+        var saved = await apiRequest(
+          '/api/operator/lotteries/' + encodeURIComponent(lottery.id) + '/prize-configuration',
+          'PUT',
+          {
+            prizes: prizeConfigState,
+            showSpecialLabel: Boolean(prizeConfigShowSpecial && prizeConfigShowSpecial.checked),
+            bannerTitle: prizeConfigBannerTitle ? prizeConfigBannerTitle.value.trim() : ''
+          }
+        );
+        prizeConfigByLottery[String(lottery.id)] = saved.configuration;
+        if (status) {
+          status.textContent = prizeConfigText('Saved');
+          status.classList.remove('text-red-600');
+        }
+      } catch (error) {
+        if (status) {
+          status.textContent = localizedPrizeConfigurationError(error);
+          status.classList.add('text-red-600');
+        }
+      } finally {
+        prizeConfigSaveButton.disabled = false;
+      }
+    });
+  }
+  initializePrizeConfigurationEditor();
+
   // Prize Claim Status update
   document.querySelectorAll('[data-prize-claim-select]').forEach(function (sel) {
     sel.addEventListener('change', async function () {
@@ -3895,12 +4299,36 @@
       select.disabled = eligible.length === 0;
       if (!document.getElementById('manual-winner-correction-id').value) {
         var selectedLottery = eligible.find(function (item) { return String(item.id || '') === select.value; });
-        var prize = document.getElementById('manual-winner-prize');
-        if (prize && selectedLottery && !prize.value) prize.value = selectedLottery.prizeName || selectedLottery.name || '';
+        syncManualWinnerPrizeNames(selectedLottery);
       }
       updateManualWinnerProgress();
     }
     renderManualWinnerHistory(manualWinnerData.winners || []);
+  }
+
+  function syncManualWinnerPrizeNames(lottery) {
+    if (!lottery) return;
+    var prizes = Array.isArray(lottery.prizes) ? lottery.prizes : [];
+    var prizeForRank = function (rank) {
+      return prizes.find(function (prize) { return Number(prize.rank) === rank; });
+    };
+    var firstPrize = document.getElementById('manual-winner-prize');
+    var secondPrize = document.getElementById('manual-winner-second-prize');
+    var thirdPrize = document.getElementById('manual-winner-third-prize');
+    var first = prizeForRank(1);
+    var second = prizeForRank(2);
+    var third = prizeForRank(3);
+    if (firstPrize) firstPrize.value = first ? first.name : (lottery.prizeName || lottery.name || '');
+    if (secondPrize) {
+      secondPrize.value = '';
+      secondPrize.placeholder = second ? second.name : '';
+      secondPrize.setAttribute('data-configured-prize', second ? second.name : '');
+    }
+    if (thirdPrize) {
+      thirdPrize.value = '';
+      thirdPrize.placeholder = third ? third.name : '';
+      thirdPrize.setAttribute('data-configured-prize', third ? third.name : '');
+    }
   }
 
   function updateManualWinnerProgress() {
@@ -4099,15 +4527,27 @@
         var current = (manualWinnerData && manualWinnerData.lotteries || []).find(function (item) {
           return String(item.id || '') === manualWinnerLottery.value;
         });
-        var prize = document.getElementById('manual-winner-prize');
-        if (prize && current && !document.getElementById('manual-winner-correction-id').value) {
-          prize.value = current.prizeName || current.name || '';
+        if (current && !document.getElementById('manual-winner-correction-id').value) {
+          syncManualWinnerPrizeNames(current);
         }
       });
     }
     if (manualWinnerTicket) {
       manualWinnerTicket.addEventListener('input', clearManualWinnerPreview);
     }
+    [
+      ['manual-winner-second-ticket', 'manual-winner-second-prize'],
+      ['manual-winner-third-ticket', 'manual-winner-third-prize'],
+    ].forEach(function (ids) {
+      var ticketInput = document.getElementById(ids[0]);
+      var prizeInput = document.getElementById(ids[1]);
+      if (!ticketInput || !prizeInput) return;
+      ticketInput.addEventListener('input', function () {
+        if (ticketInput.value.trim() && !prizeInput.value.trim()) {
+          prizeInput.value = prizeInput.getAttribute('data-configured-prize') || '';
+        }
+      });
+    });
     document.getElementById('manual-winner-preview-button').addEventListener('click', previewManualWinnerTicket);
     document.getElementById('manual-winner-confirm-button').addEventListener('click', function () {
       clearManualWinnerError();

@@ -1286,6 +1286,41 @@
           </div>
         </div>
 
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-5 space-y-4">
+          <div>
+            <h2 class="font-display text-base font-semibold" data-i18n="portal.prizeConfigTitle">{{ operator_i18n[lang].portal.prizeConfigTitle }}</h2>
+            <p class="mt-1 text-xs text-slate-500 dark:text-zinc-400" data-i18n="portal.prizeConfigHint">{{ operator_i18n[lang].portal.prizeConfigHint }}</p>
+          </div>
+          <div class="grid gap-4 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]">
+            <div class="space-y-4">
+              <div>
+                <label for="prize-config-lottery" class="mb-1.5 block text-xs font-semibold" data-i18n="portal.prizeConfigLottery">{{ operator_i18n[lang].portal.prizeConfigLottery }}</label>
+                <select id="prize-config-lottery" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2.5 text-sm"></select>
+              </div>
+              <div id="prize-config-list" class="space-y-3"></div>
+              <button type="button" id="prize-config-add" class="rounded-lg border border-slate-300 dark:border-zinc-700 px-3 py-2 text-xs font-semibold" data-i18n="portal.prizeConfigAdd">{{ operator_i18n[lang].portal.prizeConfigAdd }}</button>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="flex items-center gap-2 text-xs font-medium">
+                  <input id="prize-config-show-special" type="checkbox" class="rounded border-slate-300" />
+                  <span data-i18n="portal.prizeConfigSpecialLabel">{{ operator_i18n[lang].portal.prizeConfigSpecialLabel }}</span>
+                </label>
+                <div>
+                  <label for="prize-config-banner-title" class="mb-1.5 block text-xs font-medium" data-i18n="portal.prizeConfigBannerTitle">{{ operator_i18n[lang].portal.prizeConfigBannerTitle }}</label>
+                  <input id="prize-config-banner-title" type="text" maxlength="120" class="w-full rounded-lg border border-slate-200 dark:border-zinc-700 bg-slate-50 dark:bg-[#090B0E] px-3 py-2 text-sm" />
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-3">
+                <button type="button" id="prize-config-save" class="rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white" data-i18n="portal.prizeConfigSave">{{ operator_i18n[lang].portal.prizeConfigSave }}</button>
+                <p id="prize-config-status" class="text-xs" role="status" aria-live="polite"></p>
+              </div>
+            </div>
+            <div>
+              <h3 class="mb-2 text-xs font-semibold" data-i18n="portal.prizeConfigPreview">{{ operator_i18n[lang].portal.prizeConfigPreview }}</h3>
+              <div id="prize-config-preview" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+
         <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
           <div class="px-6 py-4 border-b border-slate-200 dark:border-zinc-800">
             <h2 class="font-display text-base font-semibold">{{ t.portal.prizes }} ({{ prizes|length }})</h2>
@@ -1991,5 +2026,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20261230-ticket-only-totals"></script>
+<script src="/static/js/portal.js?v=20261230-special-draw-prizes"></script>
 {% endblock %}

@@ -11,6 +11,192 @@
   --text-secondary: #CBD5E1;
 }
 
+.special-draw-banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid rgba(245, 184, 28, 0.38);
+  border-radius: 1.25rem;
+  background: linear-gradient(125deg, #0b1528 0%, #131b2b 62%, #241d10 100%);
+  color: #fff;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+}
+
+.special-draw-banner__content {
+  min-width: 0;
+  padding: 1.25rem;
+}
+
+.special-draw-banner__label {
+  margin: 0 0 0.55rem;
+  color: #f5b81c;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+}
+
+.special-draw-banner__title {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(1.45rem, 4vw, 2.4rem);
+  font-weight: 900;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+
+.special-draw-banner__subtitle {
+  margin: 0.55rem 0 1rem;
+  color: #d3d8e2;
+  font-size: 0.9rem;
+}
+
+.special-draw-banner__prizes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.special-draw-banner__prize {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.7rem;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 0.75rem;
+  background: rgba(3, 7, 18, 0.48);
+  padding: 0.65rem 0.75rem;
+}
+
+.special-draw-banner__medal {
+  display: inline-flex;
+  width: 2rem;
+  height: 2rem;
+  flex: 0 0 2rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: rgba(245, 184, 28, 0.14);
+  color: #ffe28a;
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.special-draw-banner__prize-detail {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.12rem;
+  overflow-wrap: anywhere;
+}
+
+.special-draw-banner__prize-name {
+  color: #fff;
+  font-size: 0.9rem;
+}
+
+.special-draw-banner__prize-amount {
+  color: #ffe28a;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.special-draw-banner__prize-label {
+  color: #cbd5e1;
+  font-size: 0.72rem;
+}
+
+.special-draw-banner__winners {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  margin-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 0.8rem;
+  color: #d3d8e2;
+  font-size: 0.78rem;
+}
+
+.special-draw-banner__winners a {
+  color: #ffe28a;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.special-draw-banner__image-card {
+  order: -1;
+  min-width: 0;
+  min-height: 10rem;
+  overflow: hidden;
+  background: #070d19;
+}
+
+.special-draw-banner__image-card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 10rem;
+  max-height: 19rem;
+  object-fit: cover;
+}
+
+.special-draw-banner.is-compact .special-draw-banner__content {
+  padding: 1rem;
+}
+
+.special-draw-banner.is-compact .special-draw-banner__prizes {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.special-draw-grand-prize {
+  margin: 0;
+  border: 1px solid rgba(245, 184, 28, 0.35);
+  border-radius: 0.75rem;
+  background: #0b1528;
+  padding: 0.8rem 1rem;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.special-draw-grand-prize strong,
+.special-draw-prize-amount {
+  color: #ffe28a;
+}
+
+@media (min-width: 720px) {
+  .special-draw-banner {
+    grid-template-columns: minmax(0, 1.35fr) minmax(230px, 0.65fr);
+  }
+
+  .special-draw-banner__content {
+    padding: 1.65rem;
+  }
+
+  .special-draw-banner__prizes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .special-draw-banner__image-card {
+    order: 0;
+    min-height: 100%;
+  }
+
+  .special-draw-banner__image-card img {
+    min-height: 100%;
+    max-height: none;
+  }
+
+  .special-draw-banner.is-compact .special-draw-banner__prizes {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 .portal-section:not(.hidden) {
   display: block !important;
   height: auto !important;
