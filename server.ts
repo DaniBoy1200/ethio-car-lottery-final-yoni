@@ -60,10 +60,11 @@ const ETHIO_SMS_API_KEY = (process.env.ETHIO_SMS_API_KEY || '').trim();
 const ETHIO_SMS_SENDER_ID = (process.env.ETHIO_SMS_SENDER_ID || 'YoniCarEkub').trim();
 
 // Receiving payment account details displayed in Step 2 (Manual Transfer + Receipt Upload)
-const TELEBIRR_MERCHANT_PHONE = (process.env.TELEBIRR_MERCHANT_PHONE || '+251 92 261 5052').trim();
-const TELEBIRR_RECIPIENT_NAME = (process.env.TELEBIRR_RECIPIENT_NAME || 'Yoni Car Ekub PLC').trim();
+const PAYMENT_RECIPIENT_NAME = (process.env.PAYMENT_RECIPIENT_NAME || 'ተስፋዬ ጎርፉ').trim();
+const TELEBIRR_MERCHANT_PHONE = (process.env.TELEBIRR_ACCOUNT_NUMBER || '0901658287').trim();
 const CBE_ACCOUNT_NUMBER = (process.env.CBE_ACCOUNT_NUMBER || '1000697687778').trim();
-const CBE_RECIPIENT_NAME = (process.env.CBE_RECIPIENT_NAME || 'Yoni Car Ekub PLC').trim();
+const ABYSSINIA_ACCOUNT_NUMBER = (process.env.ABYSSINIA_ACCOUNT_NUMBER || '246611057').trim();
+const AWASH_ACCOUNT_NUMBER = (process.env.AWASH_ACCOUNT_NUMBER || '013201651026500').trim();
 
 // SMTP Email Configuration for Operator Credential Delivery
 const SMTP_HOST = (process.env.SMTP_HOST || '').trim();
@@ -3367,11 +3368,19 @@ async function startServer() {
       receivingAccounts: {
         telebirr: {
           phone: TELEBIRR_MERCHANT_PHONE,
-          recipientName: TELEBIRR_RECIPIENT_NAME,
+          recipientName: PAYMENT_RECIPIENT_NAME,
         },
         cbe: {
           accountNumber: CBE_ACCOUNT_NUMBER,
-          recipientName: CBE_RECIPIENT_NAME,
+          recipientName: PAYMENT_RECIPIENT_NAME,
+        },
+        abyssinia: {
+          accountNumber: ABYSSINIA_ACCOUNT_NUMBER,
+          recipientName: PAYMENT_RECIPIENT_NAME,
+        },
+        awash: {
+          accountNumber: AWASH_ACCOUNT_NUMBER,
+          recipientName: PAYMENT_RECIPIENT_NAME,
         },
       },
     });

@@ -1258,8 +1258,10 @@
     transactionRef: '',
     agentCode: initialAgentCode,
     receivingAccounts: boot.receivingAccounts || {
-      telebirr: { phone: '+251 92 261 5052', recipientName: 'Yoni Car Ekub PLC' },
-      cbe: { accountNumber: '1000697687778', recipientName: 'Yoni Car Ekub PLC' },
+      telebirr: { phone: '0901658287', recipientName: 'ተስፋዬ ጎርፉ' },
+      cbe: { accountNumber: '1000697687778', recipientName: 'ተስፋዬ ጎርፉ' },
+      abyssinia: { accountNumber: '246611057', recipientName: 'ተስፋዬ ጎርፉ' },
+      awash: { accountNumber: '013201651026500', recipientName: 'ተስፋዬ ጎርፉ' },
     },
   };
 
@@ -1674,20 +1676,25 @@
         checkoutState.receivingAccounts = data.receivingAccounts;
         var tbPhoneEl = document.getElementById('receive-telebirr-phone');
         var tbNameEl = document.getElementById('receive-telebirr-name');
-        var cbeAcctEl = document.getElementById('receive-cbe-account');
-        var cbeNameEl = document.getElementById('receive-cbe-name');
+        var bankAccountElements = [
+          ['cbe', 'receive-cbe-account', 'receive-cbe-name'],
+          ['abyssinia', 'receive-abyssinia-account', 'receive-abyssinia-name'],
+          ['awash', 'receive-awash-account', 'receive-awash-name'],
+        ];
         if (tbPhoneEl && data.receivingAccounts.telebirr) {
           tbPhoneEl.textContent = data.receivingAccounts.telebirr.phone || '';
         }
         if (tbNameEl && data.receivingAccounts.telebirr) {
           tbNameEl.textContent = data.receivingAccounts.telebirr.recipientName || '';
         }
-        if (cbeAcctEl && data.receivingAccounts.cbe) {
-          cbeAcctEl.textContent = data.receivingAccounts.cbe.accountNumber || '';
-        }
-        if (cbeNameEl && data.receivingAccounts.cbe) {
-          cbeNameEl.textContent = data.receivingAccounts.cbe.recipientName || '';
-        }
+        bankAccountElements.forEach(function (entry) {
+          var account = data.receivingAccounts[entry[0]];
+          var numberElement = document.getElementById(entry[1]);
+          var nameElement = document.getElementById(entry[2]);
+          if (!account) return;
+          if (numberElement) numberElement.textContent = account.accountNumber || '';
+          if (nameElement) nameElement.textContent = account.recipientName || '';
+        });
       }
     } catch (_) {}
   }
@@ -2483,6 +2490,8 @@
   // Step 2 Copy Buttons, File Picker & Drag/Drop
   var copyTelebirrBtn = document.getElementById('copy-telebirr-btn');
   var copyCbeBtn = document.getElementById('copy-cbe-btn');
+  var copyAbyssiniaBtn = document.getElementById('copy-abyssinia-btn');
+  var copyAwashBtn = document.getElementById('copy-awash-btn');
   function bindCopyAction(btn, labelId, getter) {
     if (!btn) return;
     btn.addEventListener('click', async function () {
@@ -2505,6 +2514,12 @@
   });
   bindCopyAction(copyCbeBtn, 'copy-cbe-label', function () {
     return (checkoutState.receivingAccounts.cbe && checkoutState.receivingAccounts.cbe.accountNumber) || '';
+  });
+  bindCopyAction(copyAbyssiniaBtn, 'copy-abyssinia-label', function () {
+    return (checkoutState.receivingAccounts.abyssinia && checkoutState.receivingAccounts.abyssinia.accountNumber) || '';
+  });
+  bindCopyAction(copyAwashBtn, 'copy-awash-label', function () {
+    return (checkoutState.receivingAccounts.awash && checkoutState.receivingAccounts.awash.accountNumber) || '';
   });
 
   var receiptFileInput = document.getElementById('receipt-file-input');

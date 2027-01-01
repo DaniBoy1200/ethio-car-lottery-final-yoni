@@ -59,20 +59,32 @@ interface ReceivingAccounts {
     phone: string;
     recipientName: string;
   };
-  cbe: {
-    accountNumber: string;
-    recipientName: string;
-  };
+  cbe: ReceivingBankAccount;
+  abyssinia: ReceivingBankAccount;
+  awash: ReceivingBankAccount;
+}
+
+interface ReceivingBankAccount {
+  accountNumber: string;
+  recipientName: string;
 }
 
 const DEFAULT_RECEIVING_ACCOUNTS: ReceivingAccounts = {
   telebirr: {
-    phone: '+251 92 261 5052',
-    recipientName: 'Yoni Car Ekub PLC',
+    phone: '0901658287',
+    recipientName: 'ተስፋዬ ጎርፉ',
   },
   cbe: {
     accountNumber: '1000697687778',
-    recipientName: 'Yoni Car Ekub PLC',
+    recipientName: 'ተስፋዬ ጎርፉ',
+  },
+  abyssinia: {
+    accountNumber: '246611057',
+    recipientName: 'ተስፋዬ ጎርፉ',
+  },
+  awash: {
+    accountNumber: '013201651026500',
+    recipientName: 'ተስፋዬ ጎርፉ',
   },
 };
 
@@ -225,7 +237,9 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
   const [receivingAccounts, setReceivingAccounts] = useState<ReceivingAccounts>(
     DEFAULT_RECEIVING_ACCOUNTS
   );
-  const [copiedField, setCopiedField] = useState<'telebirr' | 'cbe' | null>(null);
+  const [copiedField, setCopiedField] = useState<
+    'telebirr' | 'cbe' | 'abyssinia' | 'awash' | null
+  >(null);
   const [paymentChannel, setPaymentChannel] = useState<PaymentChannel>('Telebirr');
   const [transactionRef, setTransactionRef] = useState('');
   const [agentCode, setAgentCode] = useState(defaultAgentCode);
@@ -373,6 +387,8 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
         if (cancelled || !data || !data.receivingAccounts) return;
         const tb = data.receivingAccounts.telebirr;
         const cbe = data.receivingAccounts.cbe;
+        const abyssinia = data.receivingAccounts.abyssinia;
+        const awash = data.receivingAccounts.awash;
         setReceivingAccounts({
           telebirr: {
             phone: String(tb?.phone || DEFAULT_RECEIVING_ACCOUNTS.telebirr.phone),
@@ -386,6 +402,22 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
             ),
             recipientName: String(
               cbe?.recipientName || DEFAULT_RECEIVING_ACCOUNTS.cbe.recipientName
+            ),
+          },
+          abyssinia: {
+            accountNumber: String(
+              abyssinia?.accountNumber || DEFAULT_RECEIVING_ACCOUNTS.abyssinia.accountNumber
+            ),
+            recipientName: String(
+              abyssinia?.recipientName || DEFAULT_RECEIVING_ACCOUNTS.abyssinia.recipientName
+            ),
+          },
+          awash: {
+            accountNumber: String(
+              awash?.accountNumber || DEFAULT_RECEIVING_ACCOUNTS.awash.accountNumber
+            ),
+            recipientName: String(
+              awash?.recipientName || DEFAULT_RECEIVING_ACCOUNTS.awash.recipientName
             ),
           },
         });
@@ -799,7 +831,10 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
     }
   };
 
-  const handleCopyAccount = async (field: 'telebirr' | 'cbe', value: string) => {
+  const handleCopyAccount = async (
+    field: 'telebirr' | 'cbe' | 'abyssinia' | 'awash',
+    value: string
+  ) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedField(field);
@@ -1591,48 +1626,55 @@ export const TicketPurchaseModal: React.FC<TicketPurchaseModalProps> = ({
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
-                      {t.cbeReceiveTitle}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyAccount('cbe', receivingAccounts.cbe.accountNumber)
-                      }
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-emerald-500 cursor-pointer"
-                    >
-                      {copiedField === 'cbe' ? (
-                        <>
-                          <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
-                          <span>{t.copiedBtn}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>{t.copyBtn}</span>
-                        </>
-                      )}
-                    </button>
+                {([
+                  ['cbe', t.cbeReceiveTitle, receivingAccounts.cbe],
+                  ['abyssinia', t.abyssiniaReceiveTitle, receivingAccounts.abyssinia],
+                  ['awash', t.awashReceiveTitle, receivingAccounts.awash],
+                ] as const).map(([key, title, account]) => (
+                  <div
+                    key={key}
+                    className="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                        {title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyAccount(key, account.accountNumber)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-emerald-500 cursor-pointer"
+                      >
+                        {copiedField === key ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                            <span>{t.copiedBtn}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{t.copyBtn}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div>
+                      <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
+                        {t.accountNumberLabel}
+                      </span>
+                      <span className="font-mono-tabular text-base font-bold text-slate-900 dark:text-white">
+                        {account.accountNumber}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
+                        {t.recipientNameLabel}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                        {account.recipientName}
+                      </span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
-                      {t.accountNumberLabel}
-                    </span>
-                    <span className="font-mono-tabular text-base font-bold text-slate-900 dark:text-white">
-                      {receivingAccounts.cbe.accountNumber}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="block text-[11px] text-slate-500 dark:text-zinc-400">
-                      {t.recipientNameLabel}
-                    </span>
-                    <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
-                      {receivingAccounts.cbe.recipientName}
-                    </span>
-                  </div>
-                </div>
+                ))}
               </div>
 
               {/* Proof of Payment Drag & Drop / File Upload */}

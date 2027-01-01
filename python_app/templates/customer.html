@@ -1198,6 +1198,40 @@
                 <span id="receive-cbe-name" class="text-xs font-semibold text-slate-800 dark:text-zinc-200">{{ receiving_accounts.cbe.recipientName }}</span>
               </div>
             </div>
+            <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">{{ t.checkout.abyssiniaReceiveTitle }}</span>
+                <button type="button" id="copy-abyssinia-btn" class="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-emerald-500 cursor-pointer">
+                  {{ icon('copy', 'h-3.5 w-3.5') }}
+                  <span id="copy-abyssinia-label">{{ t.checkout.copyBtn }}</span>
+                </button>
+              </div>
+              <div>
+                <span class="block text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.accountNumberLabel }}</span>
+                <span id="receive-abyssinia-account" class="font-mono-tabular text-base font-bold text-slate-900 dark:text-white">{{ receiving_accounts.abyssinia.accountNumber }}</span>
+              </div>
+              <div>
+                <span class="block text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.recipientNameLabel }}</span>
+                <span id="receive-abyssinia-name" class="text-xs font-semibold text-slate-800 dark:text-zinc-200">{{ receiving_accounts.abyssinia.recipientName }}</span>
+              </div>
+            </div>
+            <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-slate-50 dark:bg-[#090B0E] p-4 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-400">{{ t.checkout.awashReceiveTitle }}</span>
+                <button type="button" id="copy-awash-btn" class="inline-flex items-center gap-1 rounded-md border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#11151B] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-zinc-200 hover:border-emerald-500 cursor-pointer">
+                  {{ icon('copy', 'h-3.5 w-3.5') }}
+                  <span id="copy-awash-label">{{ t.checkout.copyBtn }}</span>
+                </button>
+              </div>
+              <div>
+                <span class="block text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.accountNumberLabel }}</span>
+                <span id="receive-awash-account" class="font-mono-tabular text-base font-bold text-slate-900 dark:text-white">{{ receiving_accounts.awash.accountNumber }}</span>
+              </div>
+              <div>
+                <span class="block text-[11px] text-slate-500 dark:text-zinc-400">{{ t.checkout.recipientNameLabel }}</span>
+                <span id="receive-awash-name" class="text-xs font-semibold text-slate-800 dark:text-zinc-200">{{ receiving_accounts.awash.recipientName }}</span>
+              </div>
+            </div>
           </div>
 
           {# Payment Channel #}
@@ -1485,5 +1519,5 @@
 <script src="/static/js/live_draw.js"></script>
 {% endif %}
 <script src="/static/js/qr_ticket_card.js"></script>
-<script src="/static/js/customer.js?v=20261230-ticket-only-totals"></script>
+<script src="/static/js/customer.js?v=20270101-payment-accounts"></script>
 {% endblock %}

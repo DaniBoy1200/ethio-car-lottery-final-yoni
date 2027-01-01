@@ -38,7 +38,7 @@ interface TelebirrConfig {
   };
 }
 
-const DEFAULT_TELEBIRR_ACCOUNT_PHONE = '+251 92 261 5052';
+const DEFAULT_TELEBIRR_ACCOUNT_PHONE = '0901658287';
 
 export const TelebirrCheckoutView: React.FC<TelebirrCheckoutViewProps> = ({
   orderId,

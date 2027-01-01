@@ -208,10 +208,11 @@ ETHIO_SMS_API_KEY = os.getenv("ETHIO_SMS_API_KEY", "").strip()
 ETHIO_SMS_SENDER_ID = os.getenv("ETHIO_SMS_SENDER_ID", "YoniCarEkub").strip()
 
 # Receiving payment account details displayed in Step 2 (Manual Transfer + Receipt Upload)
-TELEBIRR_MERCHANT_PHONE = os.getenv("TELEBIRR_MERCHANT_PHONE", "+251 92 261 5052").strip()
-TELEBIRR_RECIPIENT_NAME = os.getenv("TELEBIRR_RECIPIENT_NAME", "Yoni Car Ekub PLC").strip()
+PAYMENT_RECIPIENT_NAME = os.getenv("PAYMENT_RECIPIENT_NAME", "ተስፋዬ ጎርፉ").strip()
+TELEBIRR_MERCHANT_PHONE = os.getenv("TELEBIRR_ACCOUNT_NUMBER", "0901658287").strip()
 CBE_ACCOUNT_NUMBER = os.getenv("CBE_ACCOUNT_NUMBER", "1000697687778").strip()
-CBE_RECIPIENT_NAME = os.getenv("CBE_RECIPIENT_NAME", "Yoni Car Ekub PLC").strip()
+ABYSSINIA_ACCOUNT_NUMBER = os.getenv("ABYSSINIA_ACCOUNT_NUMBER", "246611057").strip()
+AWASH_ACCOUNT_NUMBER = os.getenv("AWASH_ACCOUNT_NUMBER", "013201651026500").strip()
 
 RECEIPTS_DIR = (BASE_DIR / "uploads" / "receipts").resolve()
 MAX_RECEIPT_SIZE_BYTES = 10 * 1024 * 1024
@@ -1060,11 +1061,19 @@ def _get_receiving_accounts() -> dict[str, dict[str, str]]:
     return {
         "telebirr": {
             "phone": TELEBIRR_MERCHANT_PHONE,
-            "recipientName": TELEBIRR_RECIPIENT_NAME,
+            "recipientName": PAYMENT_RECIPIENT_NAME,
         },
         "cbe": {
             "accountNumber": CBE_ACCOUNT_NUMBER,
-            "recipientName": CBE_RECIPIENT_NAME,
+            "recipientName": PAYMENT_RECIPIENT_NAME,
+        },
+        "abyssinia": {
+            "accountNumber": ABYSSINIA_ACCOUNT_NUMBER,
+            "recipientName": PAYMENT_RECIPIENT_NAME,
+        },
+        "awash": {
+            "accountNumber": AWASH_ACCOUNT_NUMBER,
+            "recipientName": PAYMENT_RECIPIENT_NAME,
         },
     }
 
