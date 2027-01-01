@@ -10,6 +10,15 @@
   var vehicleImageI18n = vehicleImageI18nEl ? JSON.parse(vehicleImageI18nEl.textContent || '{}') : {};
   var offlineCountryI18nEl = document.getElementById('offline-country-i18n-data');
   var offlineCountryI18n = offlineCountryI18nEl ? JSON.parse(offlineCountryI18nEl.textContent || '{}') : {};
+  var tableScrollI18nEl = document.getElementById('table-scroll-i18n-data');
+  var tableScrollI18n = tableScrollI18nEl ? JSON.parse(tableScrollI18nEl.textContent || '{}') : {};
+  document.querySelectorAll('link[rel~="stylesheet"]').forEach(function (link) {
+    var href = link.getAttribute('href') || '';
+    if (href.indexOf('/static/css/styles.css') === -1) return;
+    var stylesheetUrl = new URL(href, window.location.href);
+    stylesheetUrl.searchParams.set('v', '20270101-table-scroll');
+    link.href = stylesheetUrl.toString();
+  });
   var manualWinnerI18n = {
     en: {
       navTitle: 'Record Winner', pageTitle: 'Record Winner',
@@ -1008,6 +1017,8 @@
     applyPrizeConfigurationLanguage(nextLang);
     applyBroadcastPushLanguage(nextLang);
     applyOperatorAuditLanguage(nextLang);
+    applyTableScrollLanguage(nextLang);
+    scrollOrderTabIntoView(activeOrderTab || 'all');
     if (offlineLotterySelect) renderOfflineTicketPicker();
     if (typeof renderOperatorNotifications === 'function' && notifListEl) {
       renderOperatorNotifications();
@@ -1104,6 +1115,7 @@
         : i18nLookup(boot.lang || 'en', titleKeys[tabId] || titleKeys.overview);
     }
     if (isOperatorPortal && (changed || historyMode === 'replace')) loadOperatorPortalSection(tabId);
+    window.requestAnimationFrame(updateTableScrollAffordances);
     return true;
   }
 
@@ -1519,6 +1531,132 @@
   var heldOrders = [];
   var heldOrdersLoaded = false;
   var heldOrderSelections = {};
+  var tableScrollHintWasShown = false;
+  var tableScrollHintTimer = null;
+  var tableScrollResizeObserver = null;
+
+  function tableScrollHintText(lang) {
+    var values = tableScrollI18n[lang] || tableScrollI18n.en || {};
+    return values.hint || 'Swipe sideways to see more';
+  }
+
+  function applyTableScrollLanguage(lang) {
+    document.querySelectorAll('[data-table-scroll-hint]').forEach(function (hint) {
+      hint.textContent = tableScrollHintText(lang);
+    });
+  }
+
+  function hasSeenTableScrollHint() {
+    if (tableScrollHintWasShown) return true;
+    try {
+      tableScrollHintWasShown = window.sessionStorage.getItem('company-table-scroll-hint-seen') === '1';
+    } catch (_) {}
+    return tableScrollHintWasShown;
+  }
+
+  function recordTableScrollHintShown() {
+    tableScrollHintWasShown = true;
+    try {
+      window.sessionStorage.setItem('company-table-scroll-hint-seen', '1');
+    } catch (_) {}
+  }
+
+  function dismissTableScrollHint(frame) {
+    var hint = frame && frame.querySelector('[data-table-scroll-hint]');
+    if (hint) hint.remove();
+    if (tableScrollHintTimer) {
+      window.clearTimeout(tableScrollHintTimer);
+      tableScrollHintTimer = null;
+    }
+  }
+
+  function showTableScrollHint(wrapper, frame) {
+    var isPhone = window.matchMedia
+      ? window.matchMedia('(max-width: 767px)').matches
+      : window.innerWidth < 768;
+    if (!isPhone || wrapper.clientWidth === 0 || wrapper.scrollWidth <= wrapper.clientWidth + 1) return;
+    if (hasSeenTableScrollHint() || document.querySelector('[data-table-scroll-hint]')) return;
+    var hint = document.createElement('span');
+    hint.className = 'table-scroll-hint';
+    hint.setAttribute('data-table-scroll-hint', '');
+    hint.setAttribute('role', 'status');
+    hint.textContent = tableScrollHintText(boot.lang || 'en');
+    frame.appendChild(hint);
+    recordTableScrollHintShown();
+    tableScrollHintTimer = window.setTimeout(function () {
+      dismissTableScrollHint(frame);
+    }, 4000);
+  }
+
+  function updateTableScrollWrapper(wrapper, allowHint) {
+    if (!wrapper) return;
+    var maxScroll = Math.max(0, wrapper.scrollWidth - wrapper.clientWidth);
+    var hasLeft = wrapper.scrollLeft > 1;
+    var hasRight = maxScroll > wrapper.scrollLeft + 1;
+    wrapper.classList.toggle('is-scrolled-left', hasLeft);
+    var frame = wrapper.closest('.table-scroll-frame');
+    if (!frame) return;
+    frame.classList.toggle('has-scroll-left', hasLeft);
+    frame.classList.toggle('has-scroll-right', hasRight);
+    if (allowHint !== false) showTableScrollHint(wrapper, frame);
+  }
+
+  function updateTableScrollAffordances() {
+    document.querySelectorAll('[data-table-scroll]').forEach(updateTableScrollWrapper);
+  }
+
+  function initializeTableScrollAffordances() {
+    var wrappers = document.querySelectorAll('[data-table-scroll]');
+    wrappers.forEach(function (wrapper) {
+      wrapper.addEventListener('scroll', function () {
+        updateTableScrollWrapper(wrapper, false);
+        if (wrapper.scrollLeft > 1) {
+          var visibleHint = document.querySelector('[data-table-scroll-hint]');
+          if (visibleHint) dismissTableScrollHint(visibleHint.closest('.table-scroll-frame'));
+        }
+      }, { passive: true });
+      if (tableScrollResizeObserver) tableScrollResizeObserver.observe(wrapper);
+      var table = wrapper.querySelector('table');
+      if (table && tableScrollResizeObserver) tableScrollResizeObserver.observe(table);
+      if (table && typeof MutationObserver !== 'undefined') {
+        var mutationObserver = new MutationObserver(function () {
+          window.requestAnimationFrame(function () {
+            updateTableScrollWrapper(wrapper);
+          });
+        });
+        mutationObserver.observe(table, { childList: true, subtree: true });
+      }
+    });
+    updateTableScrollAffordances();
+  }
+
+  if (typeof ResizeObserver !== 'undefined') {
+    tableScrollResizeObserver = new ResizeObserver(function (entries) {
+      entries.forEach(function (entry) {
+        var wrapper = entry.target.matches('[data-table-scroll]')
+          ? entry.target
+          : entry.target.closest('[data-table-scroll]');
+        if (wrapper) updateTableScrollWrapper(wrapper);
+      });
+    });
+  }
+
+  window.addEventListener('resize', updateTableScrollAffordances, { passive: true });
+  window.addEventListener('orientationchange', updateTableScrollAffordances, { passive: true });
+
+  function scrollOrderTabIntoView(tabName) {
+    var tabRow = document.querySelector('[data-order-filter-tabs]');
+    var button = document.querySelector('[data-portal-order-tab="' + tabName + '"]');
+    var isPhone = window.matchMedia
+      ? window.matchMedia('(max-width: 767px)').matches
+      : window.innerWidth < 768;
+    if (!tabRow || !button || !isPhone) return;
+    var rowRect = tabRow.getBoundingClientRect();
+    var buttonRect = button.getBoundingClientRect();
+    var targetScroll = tabRow.scrollLeft + buttonRect.left - rowRect.left -
+      (rowRect.width - buttonRect.width) / 2;
+    tabRow.scrollTo({ left: targetScroll, behavior: 'smooth' });
+  }
 
   function applyPortalOrderFilter() {
     var q = orderSearchInput ? orderSearchInput.value.trim().toLowerCase() : '';
@@ -1550,6 +1688,7 @@
       btn.classList.toggle('text-slate-600', !on);
       btn.classList.toggle('dark:text-zinc-400', !on);
     });
+    scrollOrderTabIntoView(activeOrderTab);
     applyPortalOrderFilter();
   }
 
@@ -5850,4 +5989,5 @@
     });
     activateSection(activeSection, 'replace');
   }
+  initializeTableScrollAffordances();
 })();

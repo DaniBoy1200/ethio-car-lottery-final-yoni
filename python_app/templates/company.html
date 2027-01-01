@@ -5,7 +5,7 @@
 {% block content %}
 {% set manual_draw_label = 'Record Winner' if lang == 'en' else 'አሸናፊን መዝግብ' if lang == 'am' else "Mo'ataa Galmeessi" %}
 <style>:root { font-family: "Noto Sans Ethiopic", "Nyala", "Ebrima", system-ui, sans-serif; } button, th { overflow-wrap: anywhere; }</style>
-<div class="min-h-screen bg-slate-50 dark:bg-[#090B0E] text-slate-900 dark:text-zinc-100 flex flex-col lg:flex-row [&_*]:break-words">
+<div class="company-portal min-h-screen min-w-0 bg-slate-50 dark:bg-[#090B0E] text-slate-900 dark:text-zinc-100 flex flex-col lg:flex-row [&_*]:break-words">
   <aside class="w-full lg:w-64 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#0D1015] shrink-0 flex flex-col justify-between">
     <div>
       <div class="h-[2px] w-full bg-gradient-to-r from-[#B45309] via-[#F59E0B] to-[#FACC15]"></div>
@@ -217,7 +217,7 @@
       </div>
     </header>
 
-    <main class="flex-1 p-4 sm:p-8 space-y-6 max-w-6xl w-full">
+    <main class="flex-1 min-w-0 p-4 sm:p-8 space-y-6 max-w-6xl w-full">
       <div id="portal-status-banner" class="hidden flex items-center justify-between gap-3 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">
         <div class="flex items-center gap-2">
           {{ icon('check-circle-2', 'h-4 w-4 shrink-0') }}
@@ -389,7 +389,9 @@
         </div>
 
         <div class="hidden overflow-x-auto rounded-xl border border-slate-200 bg-white dark:border-zinc-800 dark:bg-[#11151B] md:block">
-          <table class="w-full text-left text-sm">
+          <div class="table-scroll-frame">
+          <div class="table-scroll table-scroll--lotteries" data-table-scroll tabindex="0" role="region" aria-label="{{ t.portal.lotteries }}" data-i18n-aria="portal.lotteries">
+          <table class="text-left text-sm">
             <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
               <tr>
                 <th class="py-3 px-5 font-medium"><span data-i18n="rules.colVehicle">{{ t.rules.colVehicle }}</span></th>
@@ -509,6 +511,8 @@
             {% endfor %}
           </tbody>
         </table>
+        </div>
+        </div>
       </div>
       </div>
 
@@ -730,11 +734,13 @@
               <button type="button" id="export-locked-participants" data-i18n="portal.exportLockedList" class="rounded-lg border border-zinc-700 px-3 py-2 text-xs font-semibold hover:border-emerald-400">Export Locked List (CSV)</button>
             </div>
             <p id="locked-ticket-time" class="text-xs text-zinc-400"></p>
-            <div class="max-h-72 overflow-auto rounded-lg border border-zinc-800">
-              <table class="w-full text-left text-xs">
+            <div class="table-scroll-frame rounded-lg border border-zinc-800">
+              <div class="table-scroll table-scroll--locked max-h-72 overflow-y-auto" data-table-scroll tabindex="0" role="region" aria-label="{{ t.portal.draw }}" data-i18n-aria="portal.draw">
+              <table class="text-left text-xs">
                 <thead class="sticky top-0 bg-[#11151B] text-zinc-400"><tr><th data-i18n="portal.ticketId" class="p-2">Ticket ID</th><th data-i18n="portal.participant" class="p-2">Participant</th><th data-i18n="portal.phone" class="p-2">Phone</th><th data-i18n="portal.number" class="p-2">Number</th></tr></thead>
                 <tbody id="locked-participant-rows"></tbody>
               </table>
+              </div>
             </div>
           </div>
         </div>
@@ -829,11 +835,13 @@
             </div>
           </form>
         </div>
-        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B]">
           <div class="px-5 py-4 border-b border-slate-200 dark:border-zinc-800">
             <h3 class="font-semibold" data-manual-winner-i18n="historyTitle"></h3>
           </div>
-          <table class="w-full text-left text-sm">
+          <div class="table-scroll-frame">
+          <div class="table-scroll table-scroll--manual-winners" data-table-scroll tabindex="0" role="region" aria-label="{{ t.portal.results }}" data-i18n-aria="portal.results">
+          <table class="text-left text-sm">
             <thead class="text-xs text-slate-500 dark:text-zinc-400">
               <tr>
                 <th class="px-4 py-3" data-manual-winner-i18n="lottery"></th>
@@ -845,6 +853,8 @@
             </thead>
             <tbody id="manual-winner-history-body" class="divide-y divide-slate-200 dark:divide-zinc-800"></tbody>
           </table>
+          </div>
+          </div>
           <p id="manual-winner-history-empty" class="hidden px-5 py-6 text-sm text-slate-500 dark:text-zinc-400" data-manual-winner-i18n="emptyHistory"></p>
         </div>
       </div>
@@ -857,7 +867,7 @@
         {% set cnt_confirmed = orders | selectattr('status', 'in', ['PAID', 'CONFIRMED_PAID']) | list | length %}
         {% set cnt_declined = orders | selectattr('status', 'equalto', 'FAILED') | list | length %}
         {% set cnt_cancelled = orders | selectattr('status', 'equalto', 'CANCELLED') | list | length %}
-        <div data-operator-summary class="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1.5 w-fit">
+        <div data-operator-summary data-order-filter-tabs class="order-filter-tabs flex flex-nowrap items-center gap-1.5 rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-1.5 w-full min-w-0 md:w-fit">
           <button type="button" data-portal-order-tab="all" class="portal-order-tab-btn rounded-lg px-3 py-1.5 text-xs font-semibold cursor-pointer bg-emerald-600 text-white">
             <span data-i18n="portal.ordersTabAll">{{ t.portal.ordersTabAll }}</span> (<span data-order-tab-count="all">{{ cnt_all }}</span>)
           </button>
@@ -887,8 +897,8 @@
           </div>
         </div>
 
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="relative flex-1 max-w-sm">
+        <div class="flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div class="relative w-full min-w-0 sm:max-w-sm">
             {{ icon('search', 'pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400') }}
             <input id="portal-order-search" type="text" data-i18n-placeholder="portal.orderSearchPlaceholder" data-i18n-aria="portal.orderSearchAria" placeholder="{{ operator_i18n[lang].portal.orderSearchPlaceholder }}" aria-label="{{ operator_i18n[lang].portal.orderSearchAria }}" class="w-full rounded-lg border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] pl-9 pr-3 py-2 text-sm" />
           </div>
@@ -898,8 +908,10 @@
           </button>
         </div>
 
-        <div id="portal-orders-table-wrap" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
-          <table class="w-full text-left text-sm">
+        <div id="portal-orders-table-wrap" class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B]">
+          <div class="table-scroll-frame">
+          <div class="table-scroll table-scroll--orders" data-table-scroll tabindex="0" role="region" aria-label="{{ t.portal.orders }}" data-i18n-aria="portal.orders">
+          <table class="text-left text-sm">
             <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
               <tr>
                 <th class="py-3 px-5 font-medium"><span data-i18n="checkout.orderRef">{{ t.checkout.orderRef }}</span></th>
@@ -928,7 +940,7 @@
                   {% endif %}
                 </td>
                 <td class="py-3 px-4 text-xs">{{ ord.carName }}</td>
-                <td class="py-3 px-4 font-mono-tabular text-xs">
+                <td class="table-scroll-ticket-cell py-3 px-4 font-mono-tabular text-xs">
                   {% if ord.ticketIndexNumbers and ord.ticketIndexNumbers != ord.ticketNumbers %}
                   <span class="block font-semibold text-emerald-700 dark:text-emerald-400">{% for idx in ord.ticketIndexNumbers %}{{ format_ticket_number3(idx|int) }}{{ ', ' if not loop.last else '' }}{% endfor %}</span>
                   {% endif %}
@@ -1022,6 +1034,8 @@
               {% endfor %}
             </tbody>
           </table>
+          </div>
+          </div>
         </div>
         <div id="portal-held-orders-panel" class="hidden space-y-3" aria-live="polite">
           <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1177,8 +1191,9 @@
               </select>
             </div>
           </div>
-          <div class="overflow-x-auto">
-            <table class="w-full min-w-[980px] text-left text-xs">
+          <div class="table-scroll-frame">
+            <div class="table-scroll table-scroll--broadcast" data-table-scroll tabindex="0" role="region" aria-label="{{ t.portal.notificationHistoryTitle }}" data-i18n-aria="portal.notificationHistoryTitle">
+            <table class="text-left text-xs">
               <thead class="border-b border-slate-200 dark:border-zinc-800 text-[11px] text-slate-500 dark:text-zinc-400">
                 <tr>
                   <th class="px-4 py-3"><span data-i18n="portal.notificationTitleLabel">{{ t.portal.notificationTitleLabel }}</span></th>
@@ -1195,6 +1210,7 @@
               </thead>
               <tbody id="notification-history-body" class="divide-y divide-slate-100 dark:divide-zinc-800"></tbody>
             </table>
+            </div>
           </div>
           <p id="notification-history-empty" class="hidden px-5 py-8 text-center text-xs text-slate-500 dark:text-zinc-400"><span data-i18n="portal.notificationNoHistory">{{ t.portal.notificationNoHistory }}</span></p>
         </div>
@@ -1373,11 +1389,13 @@
           </div>
         </div>
 
-        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B]">
           <div class="px-6 py-4 border-b border-slate-200 dark:border-zinc-800">
             <h2 class="font-display text-base font-semibold"><span data-i18n="portal.prizes">{{ t.portal.prizes }}</span> ({{ prizes|length }})</h2>
           </div>
-          <table class="w-full text-left text-sm">
+          <div class="table-scroll-frame">
+          <div class="table-scroll table-scroll--prizes" data-table-scroll tabindex="0" role="region" aria-label="{{ t.portal.prizes }}" data-i18n-aria="portal.prizes">
+          <table class="text-left text-sm">
             <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
               <tr>
                 <th class="py-3 px-5 font-medium"><span data-i18n="portal.prizeId">{{ t.portal.prizeId }}</span></th>
@@ -1415,6 +1433,8 @@
               {% endfor %}
             </tbody>
           </table>
+          </div>
+          </div>
         </div>
       </div>
 
@@ -1453,8 +1473,10 @@
           </div>
         </div>
 
-        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] overflow-x-auto">
-          <table class="w-full text-left text-sm">
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B]">
+          <div class="table-scroll-frame">
+          <div class="table-scroll table-scroll--results" data-table-scroll tabindex="0" role="region" aria-label="{{ t.portal.results }}" data-i18n-aria="portal.results">
+          <table class="text-left text-sm">
             <thead class="border-b border-slate-200 dark:border-zinc-800 text-xs text-slate-500 dark:text-zinc-400">
               <tr>
                 <th class="py-3 px-5 font-medium"><span data-i18n="winners.colDrawId">{{ t.winners.colDrawId }}</span></th>
@@ -1508,6 +1530,8 @@
               {% endfor %}
             </tbody>
           </table>
+          </div>
+          </div>
         </div>
       </div>
     </main>
@@ -2046,6 +2070,13 @@
 }|tojson }}
 </script>
 <script id="operator-i18n-data" type="application/json">{{ operator_i18n|tojson }}</script>
+<script id="table-scroll-i18n-data" type="application/json">
+{{ {
+  "en": {"hint": "Swipe sideways to see more"},
+  "am": {"hint": "ተጨማሪ ለማየት ወደ ጎን ያንሸራትቱ"},
+  "om": {"hint": "Dabalata ilaaluuf gara cinaatti harkisi"}
+}|tojson }}
+</script>
 <script id="offline-country-i18n-data" type="application/json">
 {{ {
   "en": {"label": "Country / Region", "placeholder": "Ethiopia", "invalid": "Please enter your Country / Region."},
@@ -2165,5 +2196,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20270111-audit-details"></script>
+<script src="/static/js/portal.js?v=20270101-table-scroll"></script>
 {% endblock %}
