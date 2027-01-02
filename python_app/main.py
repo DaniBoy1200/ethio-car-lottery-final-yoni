@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, AsyncGenerator, Literal
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 from fastapi import BackgroundTasks, Cookie, FastAPI, Form, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,7 +31,11 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.datastructures import UploadFile
 
 PYTHON_APP_DIR = Path(__file__).resolve().parent
-load_dotenv(dotenv_path=PYTHON_APP_DIR / ".env")
+VAPID_ENV_NAMES = (
+    "VAPID_PUBLIC_KEY",
+    "VAPID_PRIVATE_KEY",
+    "VAPID_SUBJECT",
+)
 
 
 def _strip_env_quotes(value: str) -> str:
@@ -53,15 +57,52 @@ def _restore_windows_path_escapes(value: str) -> str:
     return "".join(escaped_controls.get(char, char) for char in value)
 
 
+def _dotenv_candidates(main_file: str | Path = __file__) -> tuple[Path, Path]:
+    app_dir = Path(main_file).resolve().parent
+    return app_dir / ".env", app_dir.parent / ".env"
+
+
+def _read_dotenv_file(
+    main_file: str | Path = __file__,
+) -> tuple[Path | None, dict[str, str]]:
+    for dotenv_path in _dotenv_candidates(main_file):
+        if dotenv_path.is_file():
+            parsed = dotenv_values(dotenv_path=dotenv_path, encoding="utf-8-sig")
+            return dotenv_path, {
+                key: value if value is not None else ""
+                for key, value in parsed.items()
+            }
+    return None, {}
+
+
+def _load_environment_file(main_file: str | Path = __file__) -> Path | None:
+    dotenv_path, values = _read_dotenv_file(main_file)
+    for name, value in values.items():
+        if name not in VAPID_ENV_NAMES:
+            os.environ.setdefault(name, value)
+    return dotenv_path
+
+
+DOTENV_FILE_PATH = _load_environment_file()
+
+
+def _read_vapid_settings() -> dict[str, str]:
+    _, dotenv_values_by_name = _read_dotenv_file()
+    settings: dict[str, str] = {}
+    for name in VAPID_ENV_NAMES:
+        environment_value = os.getenv(name, "")
+        file_value = dotenv_values_by_name.get(name, "")
+        value = environment_value if environment_value.strip() else file_value
+        settings[name] = _strip_env_quotes(value)
+    return settings
+
+
 AUTOMATED_DRAW_ENABLED = os.getenv("AUTOMATED_DRAW_ENABLED", "false").strip().lower() in {
     "1",
     "true",
     "yes",
     "on",
 }
-VAPID_PUBLIC_KEY = _strip_env_quotes(os.getenv("VAPID_PUBLIC_KEY", ""))
-VAPID_PRIVATE_KEY = _strip_env_quotes(os.getenv("VAPID_PRIVATE_KEY", ""))
-VAPID_SUBJECT = _strip_env_quotes(os.getenv("VAPID_SUBJECT", ""))
 _CUSTOMER_PUSH_RATE_LOCK = threading.Lock()
 _CUSTOMER_PUSH_REQUESTS: dict[str, list[float]] = {}
 _VAPID_DIAGNOSTIC_LOGGED = False
@@ -84,10 +125,13 @@ def _vapid_diagnostic(code: str, path: str = "") -> dict[str, str]:
     return {"code": code, "path": path, "message": messages[code]}
 
 
-def _load_web_push_vapid() -> tuple[Any | None, dict[str, str] | None]:
-    public_key = _strip_env_quotes(VAPID_PUBLIC_KEY)
-    private_key = _strip_env_quotes(VAPID_PRIVATE_KEY)
-    subject = _strip_env_quotes(VAPID_SUBJECT)
+def _load_web_push_vapid(
+    settings: dict[str, str] | None = None,
+) -> tuple[Any | None, dict[str, str] | None]:
+    settings = settings or _read_vapid_settings()
+    public_key = _strip_env_quotes(settings.get("VAPID_PUBLIC_KEY", ""))
+    private_key = _strip_env_quotes(settings.get("VAPID_PRIVATE_KEY", ""))
+    subject = _strip_env_quotes(settings.get("VAPID_SUBJECT", ""))
 
     if not public_key:
         return None, _vapid_diagnostic("VAPID_PUBLIC_KEY_MISSING")
@@ -158,8 +202,10 @@ def _load_web_push_vapid() -> tuple[Any | None, dict[str, str] | None]:
     return vapid, None
 
 
-def _web_push_configuration_diagnostic() -> dict[str, str] | None:
-    _, diagnostic = _load_web_push_vapid()
+def _web_push_configuration_diagnostic(
+    settings: dict[str, str] | None = None,
+) -> dict[str, str] | None:
+    _, diagnostic = _load_web_push_vapid(settings)
     return diagnostic
 
 
@@ -173,11 +219,21 @@ def _log_web_push_configuration_once() -> None:
     with _VAPID_DIAGNOSTIC_LOG_LOCK:
         if _VAPID_DIAGNOSTIC_LOGGED:
             return
-        diagnostic = _web_push_configuration_diagnostic()
-        if diagnostic:
-            logging.warning("Web Push configuration: %s", diagnostic["message"])
-        else:
-            logging.info("Web Push configuration is ready.")
+        settings = _read_vapid_settings()
+        dotenv_path, _ = _read_dotenv_file()
+        found = [name for name in VAPID_ENV_NAMES if settings.get(name)]
+        missing = [name for name in VAPID_ENV_NAMES if not settings.get(name)]
+        diagnostic = _web_push_configuration_diagnostic(settings)
+        level = logging.WARNING if diagnostic else logging.INFO
+        logging.log(
+            level,
+            "Environment file loaded: %s; VAPID variables found: %s; missing: %s; "
+            "Web Push diagnostic: %s",
+            str(dotenv_path) if dotenv_path else "none (no candidate file found)",
+            ", ".join(found) if found else "none",
+            ", ".join(missing) if missing else "none",
+            diagnostic["code"] if diagnostic else "none",
+        )
         _VAPID_DIAGNOSTIC_LOGGED = True
 
 
@@ -2953,7 +3009,8 @@ def _send_web_push_notification(
     subscription: dict[str, Any],
     notification_payload: dict[str, str],
 ) -> dict[str, Any]:
-    vapid, diagnostic = _load_web_push_vapid()
+    settings = _read_vapid_settings()
+    vapid, diagnostic = _load_web_push_vapid(settings)
     if vapid is None:
         return {
             "status": "FAILED",
@@ -2978,7 +3035,7 @@ def _send_web_push_notification(
                 },
                 data=encoded_payload,
                 vapid_private_key=vapid,
-                vapid_claims={"sub": VAPID_SUBJECT},
+                vapid_claims={"sub": settings["VAPID_SUBJECT"]},
                 ttl=60 * 60 * 24,
                 timeout=8,
             )
@@ -3974,7 +4031,8 @@ def company_portal(
     )
     taken_ticket_numbers = _build_taken_ticket_numbers_map(db)
     pending_ticket_numbers = _build_pending_ticket_numbers_map(db)
-    vapid, push_configuration_diagnostic = _load_web_push_vapid()
+    vapid_settings = _read_vapid_settings()
+    vapid, push_configuration_diagnostic = _load_web_push_vapid(vapid_settings)
     web_push_enabled = vapid is not None
 
     response = templates.TemplateResponse(
@@ -4987,10 +5045,11 @@ def _validate_push_subscription_payload(payload: CustomerPushSubscriptionPayload
 def get_customer_push_public_key(request: Request):
     _, participant = _customer_push_context(request)
     _enforce_customer_push_rate_limit(str(participant.get("id") or ""))
-    _, diagnostic = _load_web_push_vapid()
+    settings = _read_vapid_settings()
+    _, diagnostic = _load_web_push_vapid(settings)
     return {
         "enabled": diagnostic is None,
-        "publicKey": VAPID_PUBLIC_KEY if diagnostic is None else "",
+        "publicKey": settings["VAPID_PUBLIC_KEY"] if diagnostic is None else "",
         "detail": "" if diagnostic is None else diagnostic["message"],
     }
 

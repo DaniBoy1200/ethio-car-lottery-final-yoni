@@ -399,9 +399,11 @@ class OperatorAccessTests(unittest.TestCase):
             ),
         )
 
-        with patch.object(main, "VAPID_PUBLIC_KEY", ""), patch.object(
-            main, "VAPID_PRIVATE_KEY", ""
-        ), patch.object(main, "VAPID_SUBJECT", ""):
+        with patch.object(
+            main,
+            "_read_vapid_settings",
+            return_value={name: "" for name in main.VAPID_ENV_NAMES},
+        ):
             portal = self.client.get("/operator", follow_redirects=True)
         self.assertEqual(portal.status_code, 200)
         self.assertIn(

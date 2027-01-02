@@ -1,4 +1,5 @@
 import base64
+import os
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -125,11 +126,14 @@ class WebPushTests(unittest.TestCase):
 
     def valid_vapid_config(self):
         public_key, private_key = self.valid_vapid_values()
-        return patch.multiple(
+        return patch.object(
             main,
-            VAPID_PUBLIC_KEY=public_key,
-            VAPID_PRIVATE_KEY=private_key,
-            VAPID_SUBJECT="mailto:push@example.test",
+            "_read_vapid_settings",
+            return_value={
+                "VAPID_PUBLIC_KEY": public_key,
+                "VAPID_PRIVATE_KEY": private_key,
+                "VAPID_SUBJECT": "mailto:push@example.test",
+            },
         )
 
     @staticmethod
@@ -307,9 +311,11 @@ class WebPushTests(unittest.TestCase):
 
     def test_missing_vapid_keys_disable_push_without_crashing(self):
         self.authorize_customer("customer-a", "+251911000001")
-        with patch.object(main, "VAPID_PUBLIC_KEY", ""), patch.object(
-            main, "VAPID_PRIVATE_KEY", ""
-        ), patch.object(main, "VAPID_SUBJECT", ""):
+        with patch.object(
+            main,
+            "_read_vapid_settings",
+            return_value={name: "" for name in main.VAPID_ENV_NAMES},
+        ):
             response = self.client.get("/api/customer/push/public-key")
 
         self.assertEqual(response.status_code, 200, response.text)
@@ -322,10 +328,13 @@ class WebPushTests(unittest.TestCase):
             path = Path(temp_dir) / "private key.pem"
             path.write_text(private_key, encoding="utf-8")
             dotenv_parsed_path = str(path).replace("\\v", "\v")
-            with patch.object(main, "VAPID_PUBLIC_KEY", public_key), patch.object(
-                main, "VAPID_PRIVATE_KEY", f'"{dotenv_parsed_path}"'
-            ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
-                vapid, diagnostic = main._load_web_push_vapid()
+            vapid, diagnostic = main._load_web_push_vapid(
+                {
+                    "VAPID_PUBLIC_KEY": public_key,
+                    "VAPID_PRIVATE_KEY": f'"{dotenv_parsed_path}"',
+                    "VAPID_SUBJECT": "mailto:push@example.test",
+                }
+            )
 
         self.assertIsNotNone(vapid)
         self.assertIsNone(diagnostic)
@@ -338,12 +347,14 @@ class WebPushTests(unittest.TestCase):
             (root / "private keys" / "signing.pem").write_text(
                 private_key, encoding="utf-8"
             )
-            with patch.object(main, "BASE_DIR", root), patch.object(
-                main, "VAPID_PUBLIC_KEY", public_key
-            ), patch.object(
-                main, "VAPID_PRIVATE_KEY", "private keys/signing.pem"
-            ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
-                vapid, diagnostic = main._load_web_push_vapid()
+            with patch.object(main, "BASE_DIR", root):
+                vapid, diagnostic = main._load_web_push_vapid(
+                    {
+                        "VAPID_PUBLIC_KEY": public_key,
+                        "VAPID_PRIVATE_KEY": "private keys/signing.pem",
+                        "VAPID_SUBJECT": "mailto:push@example.test",
+                    }
+                )
 
         self.assertIsNotNone(vapid)
         self.assertIsNone(diagnostic)
@@ -352,10 +363,13 @@ class WebPushTests(unittest.TestCase):
         public_key, _ = self.valid_vapid_values()
         with tempfile.TemporaryDirectory(prefix="vapid missing ") as temp_dir:
             path = Path(temp_dir) / "missing private.pem"
-            with patch.object(main, "VAPID_PUBLIC_KEY", public_key), patch.object(
-                main, "VAPID_PRIVATE_KEY", f'"{path}"'
-            ), patch.object(main, "VAPID_SUBJECT", "https://example.test"):
-                vapid, diagnostic = main._load_web_push_vapid()
+            vapid, diagnostic = main._load_web_push_vapid(
+                {
+                    "VAPID_PUBLIC_KEY": public_key,
+                    "VAPID_PRIVATE_KEY": f'"{path}"',
+                    "VAPID_SUBJECT": "https://example.test",
+                }
+            )
 
         self.assertIsNone(vapid)
         self.assertEqual(diagnostic["code"], "VAPID_PRIVATE_KEY_FILE_NOT_FOUND")
@@ -367,10 +381,13 @@ class WebPushTests(unittest.TestCase):
     def test_mismatched_vapid_key_pair_is_rejected(self):
         public_key, _ = self.valid_vapid_values()
         _, different_private_key = self.valid_vapid_values()
-        with patch.object(main, "VAPID_PUBLIC_KEY", public_key), patch.object(
-            main, "VAPID_PRIVATE_KEY", different_private_key
-        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
-            vapid, diagnostic = main._load_web_push_vapid()
+        vapid, diagnostic = main._load_web_push_vapid(
+            {
+                "VAPID_PUBLIC_KEY": public_key,
+                "VAPID_PRIVATE_KEY": different_private_key,
+                "VAPID_SUBJECT": "mailto:push@example.test",
+            }
+        )
 
         self.assertIsNone(vapid)
         self.assertEqual(diagnostic["message"], "VAPID key pair invalid")
@@ -378,17 +395,18 @@ class WebPushTests(unittest.TestCase):
     def test_private_key_content_is_never_returned_or_logged(self):
         secret = "PRIVATE-KEY-CONTENT-MUST-NOT-LEAK"
         self.authorize_customer("customer-a", "+251911000001")
-        with patch.object(main, "VAPID_PUBLIC_KEY", "not-a-public-key"), patch.object(
-            main, "VAPID_PRIVATE_KEY", secret
-        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+        invalid_settings = {
+            "VAPID_PUBLIC_KEY": "not-a-public-key",
+            "VAPID_PRIVATE_KEY": secret,
+            "VAPID_SUBJECT": "mailto:push@example.test",
+        }
+        with patch.object(main, "_read_vapid_settings", return_value=invalid_settings):
             response = self.client.get("/api/customer/push/public-key")
 
         self.assertEqual(response.status_code, 200)
         self.assertNotIn(secret, response.text)
         self.assertEqual(response.json()["detail"], "VAPID_PRIVATE_KEY invalid")
-        with patch.object(main, "VAPID_PUBLIC_KEY", "not-a-public-key"), patch.object(
-            main, "VAPID_PRIVATE_KEY", secret
-        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"), patch.object(
+        with patch.object(main, "_read_vapid_settings", return_value=invalid_settings), patch.object(
             main, "_VAPID_DIAGNOSTIC_LOGGED", False
         ), self.assertLogs(level="WARNING") as captured:
             main._log_web_push_configuration_once()
@@ -475,6 +493,125 @@ class WebPushTests(unittest.TestCase):
             private_key,
             str(self.db["admin_notifications"][0]),
         )
+
+
+class DotenvLoadingTests(unittest.TestCase):
+    def test_parser_handles_bom_crlf_quotes_spaces_and_trailing_whitespace(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            app_dir = Path(temp_dir) / "python_app"
+            app_dir.mkdir()
+            dotenv_path = app_dir / ".env"
+            dotenv_path.write_bytes(
+                (
+                    '\ufeffVAPID_PUBLIC_KEY = "public-value"   \r\n'
+                    "VAPID_PRIVATE_KEY = 'private-value' \t\r\n"
+                    'VAPID_SUBJECT = "mailto:push@example.test"   \r\n'
+                ).encode("utf-8")
+            )
+
+            loaded_path, values = main._read_dotenv_file(app_dir / "main.py")
+
+        self.assertEqual(loaded_path, dotenv_path)
+        self.assertEqual(values["VAPID_PUBLIC_KEY"], "public-value")
+        self.assertEqual(values["VAPID_PRIVATE_KEY"], "private-value")
+        self.assertEqual(values["VAPID_SUBJECT"], "mailto:push@example.test")
+
+    def test_app_and_project_root_paths_work_from_an_unrelated_cwd(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir) / "project"
+            app_dir = project_root / "python_app"
+            other_cwd = Path(temp_dir) / "elsewhere"
+            app_dir.mkdir(parents=True)
+            other_cwd.mkdir()
+            app_env = app_dir / ".env"
+            root_env = project_root / ".env"
+            app_env.write_text("SOURCE=python_app\r\n", encoding="utf-8")
+            root_env.write_text("SOURCE=project_root\r\n", encoding="utf-8")
+
+            original_cwd = Path.cwd()
+            os.chdir(other_cwd)
+            try:
+                loaded_path, values = main._read_dotenv_file(app_dir / "main.py")
+                self.assertEqual(loaded_path, app_env)
+                self.assertEqual(values["SOURCE"], "python_app")
+
+                app_env.unlink()
+                loaded_path, values = main._read_dotenv_file(app_dir / "main.py")
+                self.assertEqual(loaded_path, root_env)
+                self.assertEqual(values["SOURCE"], "project_root")
+            finally:
+                os.chdir(original_cwd)
+
+    def test_environment_file_is_applied_before_other_settings_are_read(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            app_dir = Path(temp_dir) / "python_app"
+            app_dir.mkdir()
+            dotenv_path = app_dir / ".env"
+            dotenv_path.write_text(
+                "TEST_STARTUP_SETTING=loaded\r\n"
+                "VAPID_PUBLIC_KEY=read-at-request-time\r\n",
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, {}, clear=True):
+                loaded_path = main._load_environment_file(app_dir / "main.py")
+                self.assertEqual(os.environ["TEST_STARTUP_SETTING"], "loaded")
+                self.assertNotIn("VAPID_PUBLIC_KEY", os.environ)
+
+        self.assertEqual(loaded_path, dotenv_path)
+
+    def test_vapid_settings_are_reread_and_empty_environment_uses_file(self):
+        first_values = {
+            "VAPID_PUBLIC_KEY": "first-public",
+            "VAPID_PRIVATE_KEY": "first-private",
+            "VAPID_SUBJECT": "mailto:first@example.test",
+        }
+        second_values = {
+            "VAPID_PUBLIC_KEY": "second-public",
+            "VAPID_PRIVATE_KEY": "second-private",
+            "VAPID_SUBJECT": "mailto:second@example.test",
+        }
+        with patch.dict(
+            os.environ, {name: "" for name in main.VAPID_ENV_NAMES}
+        ), patch.object(
+            main,
+            "_read_dotenv_file",
+            side_effect=[
+                (Path("first.env"), first_values),
+                (Path("second.env"), second_values),
+            ],
+        ):
+            first = main._read_vapid_settings()
+            second = main._read_vapid_settings()
+
+        self.assertEqual(first["VAPID_PUBLIC_KEY"], "first-public")
+        self.assertEqual(second["VAPID_PUBLIC_KEY"], "second-public")
+
+    def test_startup_logs_file_and_variable_names_only_once(self):
+        secret_settings = {
+            "VAPID_PUBLIC_KEY": "public-secret",
+            "VAPID_PRIVATE_KEY": "private-secret",
+            "VAPID_SUBJECT": "mailto:secret@example.test",
+        }
+        dotenv_path = Path("python_app") / ".env"
+        with patch.object(main, "_read_vapid_settings", return_value=secret_settings), patch.object(
+            main,
+            "_read_dotenv_file",
+            return_value=(dotenv_path, {}),
+        ), patch.object(main, "_VAPID_DIAGNOSTIC_LOGGED", False), self.assertLogs(
+            level="WARNING"
+        ) as captured:
+            main._log_web_push_configuration_once()
+            main._log_web_push_configuration_once()
+
+        self.assertEqual(len(captured.output), 1)
+        message = "\n".join(captured.output)
+        self.assertIn(str(dotenv_path), message)
+        self.assertIn("VAPID_PUBLIC_KEY", message)
+        self.assertIn("VAPID_PRIVATE_KEY", message)
+        self.assertIn("VAPID_SUBJECT", message)
+        self.assertNotIn("public-secret", message)
+        self.assertNotIn("private-secret", message)
+        self.assertNotIn("secret@example.test", message)
 
 
 if __name__ == "__main__":
