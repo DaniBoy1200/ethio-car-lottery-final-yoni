@@ -185,22 +185,49 @@
   var manualWinnerErrorKey = null;
   var broadcastPushI18n = {
     en: {
-      pushFree: 'Push (free)',
+      pushFree: 'Push notification',
       inAppPush: 'In-App + Push',
       notReachableByPush: 'not reachable by push',
-      pushNotConfigured: 'Web Push notifications are not configured.',
+      pushDelivered: 'Push delivered',
+      noPushEnabled: 'No push enabled (inbox only)',
+      membersPushEnabled: 'Members with push enabled',
+      pushCoverageHint: 'More members enable push when the banner is shown after login.',
+      smsCostNote: 'SMS costs money per message.',
+      pushNotConfigured: 'Web Push notifications are not configured. Choose SMS or contact support.',
+      urlLabel: 'Notification link (optional)',
+      urlHint: 'Use a site link such as /dashboard or /lottery/ID.',
+      invalidUrl: 'Use a site link beginning with /, such as /dashboard.',
+      pushBodyLimitHint: 'Push notifications show up to 120 characters of the message.',
     },
     am: {
-      pushFree: 'የፑሽ ማሳወቂያ (ነፃ)',
+      pushFree: 'የፑሽ ማሳወቂያ',
       inAppPush: 'በመተግበሪያ + ፑሽ',
       notReachableByPush: 'በፑሽ ማሳወቂያ ሊደርስ አልቻለም',
-      pushNotConfigured: 'የድር ፑሽ ማሳወቂያዎች አልተዋቀሩም።',
+      pushDelivered: 'የፑሽ ማሳወቂያ ደርሷል',
+      noPushEnabled: 'ፑሽ ያልነቃባቸው (በመተግበሪያ ውስጥ ብቻ)',
+      membersPushEnabled: 'ፑሽ ያነቁ አባላት',
+      pushCoverageHint: 'ከገቡ በኋላ የማሳወቂያ ባነሩ ሲታይ ብዙ አባላት ፑሽን ያነቃሉ።',
+      smsCostNote: 'SMS በእያንዳንዱ መልዕክት ወጪ አለው።',
+      pushNotConfigured: 'የድር ፑሽ ማሳወቂያዎች አልተዋቀሩም። SMS ይምረጡ ወይም ድጋፍን ያግኙ።',
+      urlLabel: 'የማሳወቂያ አገናኝ (አማራጭ)',
+      urlHint: 'እንደ /dashboard ወይም /lottery/ID ያለ የድረ-ገጹን አገናኝ ይጠቀሙ።',
+      invalidUrl: 'እንደ /dashboard ያለ በ / የሚጀምር የድረ-ገጹን አገናኝ ይጠቀሙ።',
+      pushBodyLimitHint: 'በፑሽ ማሳወቂያው እስከ 120 የመልዕክት ቁምፊዎች ይታያሉ።',
     },
     om: {
-      pushFree: 'Beeksisa Push (bilisaa)',
+      pushFree: 'Beeksisa Push',
       inAppPush: 'App keessaa + Push',
       notReachableByPush: 'Beeksisa Push dhaqqabsiisuun hin danda’amne',
-      pushNotConfigured: 'Beeksisni Push weebii hin qindaa’in.',
+      pushDelivered: 'Beeksisni Push gahe',
+      noPushEnabled: 'Push hin banamne (inbox keessatti qofa)',
+      membersPushEnabled: 'Miseensota Push banan',
+      pushCoverageHint: 'Miseensonni baay’een erga seenamee booda baana beeksisaa yeroo argan Push ni banu.',
+      smsCostNote: 'SMS tokkoon tokkoon ergaa irratti kaffaltii qaba.',
+      pushNotConfigured: 'Beeksisni Push weebii hin qindaa’in. SMS filadhaa ykn deeggarsa qunnamaa.',
+      urlLabel: 'Geessituu beeksisaa (dirqama miti)',
+      urlHint: 'Geessituu marsariitii kan akka /dashboard ykn /lottery/ID fayyadamaa.',
+      invalidUrl: 'Geessituu / jalqabu, kan akka /dashboard, fayyadamaa.',
+      pushBodyLimitHint: 'Beeksisni Push hanga arfii 120 ergaa agarsiisa.',
     },
   };
 
@@ -1717,6 +1744,9 @@
   var notificationBody = document.getElementById('notification-body');
   var notificationBodyCount = document.getElementById('notification-body-count');
   var notificationCampaigns = [];
+  var notificationSummary = {};
+  var notificationPushCoverage = null;
+  var notificationPushConfigured = null;
 
   function updateNotificationBodyCount() {
     if (notificationBody && notificationBodyCount) {
@@ -1836,19 +1866,52 @@
     data = data && typeof data === 'object' ? data : {};
     if (notificationLoadError) notificationLoadError.classList.add('hidden');
     notificationCampaigns = Array.isArray(data.notifications) ? data.notifications : [];
-    var summary = data.summary && typeof data.summary === 'object' ? data.summary : {};
-    [
-      ['campaigns', summary.campaigns],
-      ['scheduled', summary.scheduled],
-      ['targeted', summary.targeted],
-      ['delivered', summary.delivered],
-      ['failed', summary.failedRecipients],
-      ['read', summary.read],
-    ].forEach(function (entry) {
+    if (data.summary && typeof data.summary === 'object') notificationSummary = data.summary;
+    if (data.pushCoverage && typeof data.pushCoverage === 'object') {
+      notificationPushCoverage = data.pushCoverage;
+    }
+    if (typeof data.pushConfigured === 'boolean') notificationPushConfigured = data.pushConfigured;
+    var summary = notificationSummary;
+    var summaryEntries = isOperatorPortal
+      ? [
+        ['campaigns', summary.campaigns],
+        ['scheduled', summary.scheduled],
+        ['targeted', summary.targeted],
+        ['pushDelivered', summary.pushDelivered],
+        ['failed', summary.failedRecipients],
+        ['noPush', summary.pushNotReachable],
+      ]
+      : [
+        ['campaigns', summary.campaigns],
+        ['scheduled', summary.scheduled],
+        ['targeted', summary.targeted],
+        ['delivered', summary.delivered],
+        ['failed', summary.failedRecipients],
+        ['read', summary.read],
+      ];
+    summaryEntries.forEach(function (entry) {
       var el = document.getElementById('notification-kpi-' + entry[0]);
       var value = Number(entry[1] || 0);
       if (el) el.textContent = (Number.isFinite(value) ? value : 0).toLocaleString(portalLocale(boot.lang || 'en'));
     });
+    if (isOperatorPortal && notificationPushCoverage) {
+      var pushEnabledCount = document.getElementById('notification-push-members-enabled');
+      var pushTotalCount = document.getElementById('notification-push-members-total');
+      if (pushEnabledCount) {
+        pushEnabledCount.textContent = Number(notificationPushCoverage.enabled || 0)
+          .toLocaleString(portalLocale(boot.lang || 'en'));
+      }
+      if (pushTotalCount) {
+        pushTotalCount.textContent = Number(notificationPushCoverage.total || 0)
+          .toLocaleString(portalLocale(boot.lang || 'en'));
+      }
+    }
+    if (isOperatorPortal && typeof notificationPushConfigured === 'boolean') {
+      var pushUnavailable = document.getElementById('broadcast-push-not-configured');
+      var pushOption = document.querySelector('#notification-channel option[value="Push (free)"]');
+      if (pushUnavailable) pushUnavailable.classList.toggle('hidden', notificationPushConfigured);
+      if (pushOption) pushOption.disabled = !notificationPushConfigured;
+    }
 
     while (notificationHistoryBody.firstChild) notificationHistoryBody.removeChild(notificationHistoryBody.firstChild);
     notificationCampaigns.forEach(function (campaign) {
@@ -1898,7 +1961,11 @@
       );
       statusCell.appendChild(statusBadge);
       appendNotificationCell(row, Number(metrics.totalTargeted || 0).toLocaleString(portalLocale(boot.lang || 'en')));
-      appendNotificationCell(row, Number(metrics.delivered || 0).toLocaleString(portalLocale(boot.lang || 'en')));
+      appendNotificationCell(
+        row,
+        Number(isOperatorPortal ? metrics.pushDelivered || 0 : metrics.delivered || 0)
+          .toLocaleString(portalLocale(boot.lang || 'en'))
+      );
       var failedCell = appendNotificationCell(row, Number(metrics.failed || 0).toLocaleString(portalLocale(boot.lang || 'en')));
       if (Number(metrics.smsFailed || 0) > 0) {
         var smsFailure = document.createElement('span');
@@ -1908,7 +1975,12 @@
         });
         failedCell.appendChild(smsFailure);
       }
-      if (Number(metrics.pushNotReachable || 0) > 0) {
+      if (isOperatorPortal) {
+        appendNotificationCell(
+          row,
+          Number(metrics.pushNotReachable || 0).toLocaleString(portalLocale(boot.lang || 'en'))
+        );
+      } else if (Number(metrics.pushNotReachable || 0) > 0) {
         var pushUnreachable = document.createElement('span');
         pushUnreachable.className = 'mt-1 block text-[10px] text-slate-500 dark:text-zinc-400';
         pushUnreachable.textContent =
@@ -1916,15 +1988,17 @@
           broadcastPushText(boot.lang || 'en', 'notReachableByPush');
         failedCell.appendChild(pushUnreachable);
       }
-      appendNotificationCell(
-        row,
-        Number(metrics.read || 0).toLocaleString(portalLocale(boot.lang || 'en')) + ' (' +
-          Number(metrics.readPercent || 0).toLocaleString(portalLocale(boot.lang || 'en'), {
-            minimumFractionDigits: 1,
-            maximumFractionDigits: 1
-          }) + '%)',
-        'px-4 py-3 align-top whitespace-nowrap'
-      );
+      if (!isOperatorPortal) {
+        appendNotificationCell(
+          row,
+          Number(metrics.read || 0).toLocaleString(portalLocale(boot.lang || 'en')) + ' (' +
+            Number(metrics.readPercent || 0).toLocaleString(portalLocale(boot.lang || 'en'), {
+              minimumFractionDigits: 1,
+              maximumFractionDigits: 1
+            }) + '%)',
+          'px-4 py-3 align-top whitespace-nowrap'
+        );
+      }
       var actionCell = document.createElement('td');
       actionCell.className = 'px-4 py-3 text-right align-top';
       if (campaign.status === 'SCHEDULED') {
@@ -2025,6 +2099,8 @@
       var sendBtn = document.getElementById('notification-send-btn');
       var title = document.getElementById('notification-title').value.trim();
       var body = document.getElementById('notification-body').value.trim();
+      var notificationUrlInput = document.getElementById('notification-url');
+      var notificationUrl = notificationUrlInput ? notificationUrlInput.value.trim() : '';
       var audience = document.querySelector('input[name="notification-audience"]:checked');
       var sendMode = document.querySelector('input[name="notification-send-mode"]:checked');
       var channel = document.getElementById('notification-channel').value;
@@ -2058,6 +2134,18 @@
         }
         return;
       }
+      if (notificationUrl && (
+        notificationUrl.charAt(0) !== '/' ||
+        notificationUrl.indexOf('//') === 0 ||
+        notificationUrl.indexOf('\\') !== -1 ||
+        /[\u0000-\u001f]/.test(notificationUrl)
+      )) {
+        if (errorEl) {
+          errorEl.textContent = broadcastPushText(boot.lang || 'en', 'invalidUrl');
+          errorEl.classList.remove('hidden');
+        }
+        return;
+      }
       if (sendBtn) sendBtn.disabled = true;
       if (statusEl) statusEl.textContent = '';
       try {
@@ -2065,6 +2153,7 @@
           title: title,
           body: body,
           channel: channel,
+          url: notificationUrl,
           audienceType: audience.value,
           participantIds: participantIds,
           sendMode: sendMode.value,

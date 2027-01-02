@@ -25,6 +25,7 @@ class WebPushTests(unittest.TestCase):
                         "operatorEmail": "operator-a@example.test",
                         "operatorUid": "operator-a",
                         "status": "active",
+                        "ticketsSold": 0,
                     },
                     {
                         "id": "lottery-b",
@@ -32,6 +33,7 @@ class WebPushTests(unittest.TestCase):
                         "operatorEmail": "operator-b@example.test",
                         "operatorUid": "operator-b",
                         "status": "active",
+                        "ticketsSold": 0,
                     },
                 ],
                 "participants": [
@@ -144,6 +146,7 @@ class WebPushTests(unittest.TestCase):
                     "title": "Lottery update",
                     "body": "A message for our members.",
                     "channel": "Push (free)",
+                    "url": "/lottery/lottery-a",
                     "audienceType": "ALL",
                     "participantIds": [],
                     "sendMode": "NOW",
@@ -161,22 +164,108 @@ class WebPushTests(unittest.TestCase):
             {row["recipientParticipantId"] for row in self.db["customer_notifications"]},
             {"customer-a"},
         )
+        self.assertEqual(self.db["customer_notifications"][0]["inboxStatus"], "DELIVERED")
+        payload = send_push.call_args.args[1]
+        self.assertEqual(set(payload), {"title", "body", "icon", "url"})
+        self.assertEqual(payload["url"], "/lottery/lottery-a")
+        self.assertNotIn("customer-a", str(payload))
+        self.assertFalse(any("fee" in key.lower() or "payment" in key.lower() for key in payload))
+        self.assertNotIn("private.pem", response.text)
+        coverage = self.client.get("/api/operator/broadcasts")
+        self.assertEqual(coverage.status_code, 200, coverage.text)
+        self.assertEqual(coverage.json()["pushCoverage"], {"enabled": 1, "total": 1})
+
+    def test_operator_broadcast_defaults_to_push_and_inboxes_no_subscription_members(self):
+        self.authorize_operator("operator-a@example.test")
+        with patch.object(main, "VAPID_PUBLIC_KEY", "public"), patch.object(
+            main, "VAPID_PRIVATE_KEY", "private.pem"
+        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+            response = self.client.post(
+                "/api/operator/broadcasts",
+                headers=self.ajax_headers(),
+                json={
+                    "title": "Member update",
+                    "body": "A general lottery update.",
+                    "audienceType": "ALL",
+                    "participantIds": [],
+                    "sendMode": "NOW",
+                    "scheduledAt": None,
+                },
+            )
+
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertEqual(response.json()["notification"]["channel"], "Push (free)")
+        self.assertNotIn("private.pem", response.text)
+        recipient = self.db["customer_notifications"][0]
+        self.assertEqual(recipient["pushStatus"], "NO_SUBSCRIPTION")
+        self.assertEqual(recipient["inboxStatus"], "DELIVERED")
+        self.assertEqual(self.db["admin_notifications"][0]["status"], "SENT")
+        audit = next(
+            log
+            for log in self.db["operator_audit_logs"]
+            if log["action"] == "OPERATOR_BROADCAST_CREATED"
+        )
+        self.assertEqual(audit["action"], "OPERATOR_BROADCAST_CREATED")
+        self.assertEqual(audit["actorEmail"], "operator-a@example.test")
+        self.assertIn("via Push (free)", audit["summary"])
+        self.assertIn("(1)", audit["summary"])
+        self.assertTrue(audit["timestampIso"])
+
+        operator_history = self.client.get("/api/operator/broadcasts")
+        self.assertEqual(operator_history.status_code, 200, operator_history.text)
+        history = operator_history.json()
+        self.assertEqual(history["summary"]["pushDelivered"], 0)
+        self.assertEqual(history["summary"]["pushNotReachable"], 1)
+        self.assertEqual(history["notifications"][0]["metrics"]["pushNotReachable"], 1)
+
+        self.authorize_customer("customer-a", "+251911000001")
+        inbox = self.client.get("/api/customer/messages")
+        self.assertEqual(inbox.status_code, 200, inbox.text)
+        message = next(
+            item
+            for item in inbox.json()["messages"]
+            if item.get("notificationId") == recipient["notificationId"]
+        )
+        self.assertEqual(message["title"], "Member update")
+        self.assertEqual(message["url"], "/dashboard")
+
+    def test_operator_broadcast_rejects_in_app_channels(self):
+        self.authorize_operator("operator-a@example.test")
+        for channel in ("In-App", "In-App + Push", "Both"):
+            response = self.client.post(
+                "/api/operator/broadcasts",
+                headers=self.ajax_headers(),
+                json={
+                    "title": "Member update",
+                    "body": "A general lottery update.",
+                    "channel": channel,
+                    "audienceType": "ALL",
+                    "participantIds": [],
+                    "sendMode": "NOW",
+                    "scheduledAt": None,
+                },
+            )
+            self.assertEqual(response.status_code, 422, response.text)
+        self.assertFalse(self.db["customer_notifications"])
 
     def test_operator_b_cannot_send_to_operator_a_members(self):
         self.authorize_operator("operator-b@example.test")
-        response = self.client.post(
-            "/api/operator/broadcasts",
-            headers=self.ajax_headers(),
-            json={
-                "title": "Wrong audience",
-                "body": "Should not reach operator A members.",
-                "channel": "In-App",
-                "audienceType": "SELECTED",
-                "participantIds": ["customer-a"],
-                "sendMode": "NOW",
-                "scheduledAt": None,
-            },
-        )
+        with patch.object(main, "VAPID_PUBLIC_KEY", "public"), patch.object(
+            main, "VAPID_PRIVATE_KEY", "private.pem"
+        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+            response = self.client.post(
+                "/api/operator/broadcasts",
+                headers=self.ajax_headers(),
+                json={
+                    "title": "Wrong audience",
+                    "body": "Should not reach operator A members.",
+                    "channel": "Push (free)",
+                    "audienceType": "SELECTED",
+                    "participantIds": ["customer-a"],
+                    "sendMode": "NOW",
+                    "scheduledAt": None,
+                },
+            )
 
         self.assertEqual(response.status_code, 422)
         self.assertFalse(self.db["customer_notifications"])
@@ -246,6 +335,50 @@ class WebPushTests(unittest.TestCase):
 
         self.assertEqual(self.db["push_subscriptions"], [])
         self.assertEqual(self.db["customer_notifications"][0]["pushStatus"], "FAILED")
+
+    def test_unexpected_push_errors_do_not_log_or_persist_the_vapid_key(self):
+        private_key = "private-key-that-must-not-leak"
+        self.db["push_subscriptions"] = [
+            {
+                "id": "push-device-a",
+                "participantId": "customer-a",
+                "endpoint": "https://fcm.googleapis.com/fcm/send/device-a",
+                "keys": {"auth": "auth", "p256dh": "key"},
+            }
+        ]
+        self.db["admin_notifications"] = [
+            {
+                "id": "campaign-secret",
+                "operatorEmail": "operator-a@example.test",
+                "createdBy": "operator-a@example.test",
+                "channel": "Push (free)",
+                "title": "Draw update",
+                "body": "The draw is complete.",
+                "status": "QUEUED",
+                "scheduledAt": datetime.now(timezone.utc).isoformat(),
+            }
+        ]
+        self.db["customer_notifications"] = [
+            {
+                "id": "recipient-secret",
+                "notificationId": "campaign-secret",
+                "recipientParticipantId": "customer-a",
+                "pushStatus": "PENDING",
+            }
+        ]
+
+        with self.assertLogs(level="ERROR") as captured, patch.object(
+            main,
+            "_send_web_push_notification",
+            side_effect=RuntimeError(private_key),
+        ):
+            main._dispatch_admin_notification_campaign("campaign-secret")
+
+        self.assertNotIn(private_key, "\n".join(captured.output))
+        self.assertNotIn(
+            private_key,
+            str(self.db["admin_notifications"][0]),
+        )
 
 
 if __name__ == "__main__":

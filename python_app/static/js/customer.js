@@ -23,6 +23,7 @@
       maxDevices: 'A customer can enable notifications on up to 5 devices.',
       rateLimited: 'Too many requests. Please try again later.',
       notConfigured: 'Push notifications are not configured.',
+      openNotification: 'Open link',
     },
     am: {
       title: 'ነፃ ማሳወቂያዎች',
@@ -42,6 +43,7 @@
       maxDevices: 'አንድ ደንበኛ እስከ 5 መሣሪያዎች ላይ ማሳወቂያ ማንቃት ይችላል።',
       rateLimited: 'ብዙ ጥያቄዎች ተልከዋል። ቆይተው እንደገና ይሞክሩ።',
       notConfigured: 'የፑሽ ማሳወቂያዎች አልተዋቀሩም።',
+      openNotification: 'አገናኙን ክፈት',
     },
     om: {
       title: 'Beeksisa bilisaa',
@@ -61,6 +63,7 @@
       maxDevices: 'Maamiltoonni meeshaalee 5 irratti hanga beeksisa banuu danda’u.',
       rateLimited: 'Gaaffii baay’een ergame. Maaloo booda irra deebi’aa yaalaa.',
       notConfigured: 'Beeksisni Push hin qindaa’in.',
+      openNotification: 'Geessituu bani',
     },
   };
 
@@ -3248,6 +3251,20 @@
     }
   }
 
+  function safeCustomerNotificationPath(raw) {
+    var value = String(raw || '');
+    if (!value.startsWith('/') || value.startsWith('//') ||
+        value.indexOf('\\') !== -1 || /[\u0000-\u001f]/.test(value)) return '';
+    try {
+      var destination = new URL(value, window.location.origin);
+      return destination.origin === window.location.origin
+        ? destination.pathname + destination.search + destination.hash
+        : '';
+    } catch (error) {
+      return '';
+    }
+  }
+
   function renderCustomerMessages() {
     var listEl = document.getElementById('cust-messages-list');
     var emptyEl = document.getElementById('cust-messages-empty');
@@ -3347,6 +3364,16 @@
       left.appendChild(titleP);
       left.appendChild(bodyP);
       left.appendChild(timeP);
+      var notificationPath = isAdminBroadcast
+        ? safeCustomerNotificationPath(msg.url)
+        : '';
+      if (notificationPath) {
+        var openNotification = document.createElement('a');
+        openNotification.href = notificationPath;
+        openNotification.className = 'inline-flex min-h-10 items-center text-xs font-semibold text-emerald-700 underline dark:text-emerald-300';
+        openNotification.textContent = customerPushText('openNotification');
+        left.appendChild(openNotification);
+      }
       card.appendChild(left);
 
       if (!msg.read) {
@@ -3747,7 +3774,7 @@
         return;
       }
       if ('serviceWorker' in navigator && 'PushManager' in window) {
-        customerPushState.registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        customerPushState.registration = await navigator.serviceWorker.register('/sw.js?v=20270101-push-broadcast', { scope: '/' });
         customerPushState.subscription =
           await customerPushState.registration.pushManager.getSubscription();
         if (customerPushState.subscription) {
@@ -3794,7 +3821,7 @@
           return;
         }
         var registration = customerPushState.registration ||
-          await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+          await navigator.serviceWorker.register('/sw.js?v=20270101-push-broadcast', { scope: '/' });
         var subscription = await registration.pushManager.getSubscription();
         if (!subscription) {
           subscription = await registration.pushManager.subscribe({

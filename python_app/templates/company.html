@@ -1070,15 +1070,22 @@
             ('campaigns', t.portal.notificationKpiCampaigns),
             ('scheduled', t.portal.notificationKpiScheduled),
             ('targeted', t.portal.notificationTotalTargeted),
-            ('delivered', t.portal.notificationKpiDelivered),
+            ('pushDelivered', 'Push delivered'),
             ('failed', t.portal.notificationFailed),
-            ('read', t.portal.notificationKpiRead)
+            ('noPush', 'No push enabled (inbox only)')
           ] %}
           <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4">
-            <p class="text-xs text-slate-500 dark:text-zinc-400">{{ item[1] }}</p>
+            <p class="text-xs text-slate-500 dark:text-zinc-400" {% if item[0] == 'pushDelivered' %}data-broadcast-push-i18n="pushDelivered"{% elif item[0] == 'noPush' %}data-broadcast-push-i18n="noPushEnabled"{% endif %}>{{ item[1] }}</p>
             <p id="notification-kpi-{{ item[0] }}" class="mt-1 font-mono-tabular text-2xl font-bold">0</p>
           </div>
           {% endfor %}
+        </div>
+        <div class="rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] px-4 py-3">
+          <p class="text-sm font-semibold text-slate-800 dark:text-zinc-200">
+            <span data-broadcast-push-i18n="membersPushEnabled">Members with push enabled</span>:
+            <span id="notification-push-members-enabled">{{ push_coverage.enabled }}</span>/<span id="notification-push-members-total">{{ push_coverage.total }}</span>
+          </p>
+          <p class="mt-1 text-xs text-slate-500 dark:text-zinc-400" data-broadcast-push-i18n="pushCoverageHint">More members enable push when the banner is shown after login.</p>
         </div>
         <div data-operator-load-state="notifications" class="hidden rounded-xl border border-slate-200 dark:border-zinc-800 bg-white dark:bg-[#11151B] p-4 text-sm" role="status" aria-live="polite">
           <span data-operator-state-icon class="mr-2 inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-middle animate-spin" aria-hidden="true"></span>
@@ -1104,13 +1111,16 @@
               <div>
                 <label for="notification-channel" class="mb-1.5 block text-xs font-semibold"><span data-i18n="portal.notificationChannelLabel">{{ t.portal.notificationChannelLabel }}</span></label>
                 <select id="notification-channel" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-sm">
-                  <option value="In-App" data-i18n="portal.notificationChannelInApp">{{ t.portal.notificationChannelInApp }}</option>
+                  <option value="Push (free)" data-broadcast-push-i18n="pushFree" selected {% if not web_push_enabled %}disabled{% endif %}>Push notification</option>
                   <option value="SMS (+251)" data-i18n="portal.notificationChannelSms">{{ t.portal.notificationChannelSms }}</option>
-                  <option value="Both" data-i18n="portal.notificationChannelBoth">{{ t.portal.notificationChannelBoth }}</option>
-                  <option value="Push (free)" data-broadcast-push-i18n="pushFree" {% if not web_push_enabled %}hidden disabled{% endif %}>Push (free)</option>
-                  <option value="In-App + Push" data-broadcast-push-i18n="inAppPush" {% if not web_push_enabled %}hidden disabled{% endif %}>In-App + Push</option>
                 </select>
               </div>
+            </div>
+            <p id="broadcast-push-not-configured" class="{{ '' if not web_push_enabled else 'hidden ' }}text-xs text-amber-700 dark:text-amber-300" data-broadcast-push-i18n="pushNotConfigured">Web Push notifications are not configured.</p>
+            <div>
+              <label for="notification-url" class="mb-1.5 block text-xs font-semibold" data-broadcast-push-i18n="urlLabel">Notification link (optional)</label>
+              <input id="notification-url" type="text" maxlength="512" placeholder="/dashboard" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-sm" />
+              <p class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400" data-broadcast-push-i18n="urlHint">Use a site link such as /dashboard or /lottery/ID.</p>
             </div>
             <div>
               <label for="notification-body" class="mb-1.5 block text-xs font-semibold"><span data-i18n="portal.notificationBodyLabel">{{ t.portal.notificationBodyLabel }}</span></label>
@@ -1119,7 +1129,9 @@
                 <p id="notification-body-guidance"><span data-i18n="portal.notificationBodyGuidance">{{ t.portal.notificationBodyGuidance }}</span></p>
                 <span id="notification-body-count" aria-live="polite">0 / 1000</span>
               </div>
+              <p class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400" data-broadcast-push-i18n="pushBodyLimitHint">Push notifications show up to 120 characters of the message.</p>
               <p id="notification-gateway-note" class="mt-1 text-[11px] text-slate-500 dark:text-zinc-400"><span data-i18n="portal.notificationGatewayNote">{{ t.portal.notificationGatewayNote }}</span></p>
+              <p class="mt-1 text-[11px] text-amber-700 dark:text-amber-300" data-broadcast-push-i18n="smsCostNote">SMS costs money per message.</p>
             </div>
 
             <fieldset class="space-y-3">
@@ -1205,9 +1217,9 @@
                   <th class="px-4 py-3"><span data-i18n="portal.notificationDateColumn">{{ t.portal.notificationDateColumn }}</span></th>
                   <th class="px-4 py-3"><span data-i18n="portal.notificationStatusColumn">{{ t.portal.notificationStatusColumn }}</span></th>
                   <th class="px-4 py-3"><span data-i18n="portal.notificationTotalTargeted">{{ t.portal.notificationTotalTargeted }}</span></th>
-                  <th class="px-4 py-3"><span data-i18n="portal.notificationDelivered">{{ t.portal.notificationDelivered }}</span></th>
+                  <th class="px-4 py-3" data-broadcast-push-i18n="pushDelivered">Push delivered</th>
                   <th class="px-4 py-3"><span data-i18n="portal.notificationFailed">{{ t.portal.notificationFailed }}</span></th>
-                  <th class="px-4 py-3"><span data-i18n="portal.notificationReadOpened">{{ t.portal.notificationReadOpened }}</span></th>
+                  <th class="px-4 py-3" data-broadcast-push-i18n="noPushEnabled">No push enabled (inbox only)</th>
                   <th class="px-4 py-3 text-right"><span data-i18n="portal.notificationActionsColumn">{{ t.portal.notificationActionsColumn }}</span></th>
                 </tr>
               </thead>
@@ -2201,5 +2213,5 @@
 <script type="module" src="/static/js/ball_machine_3d.js?v=20261228"></script>
 <script src="/static/js/live_draw.js?v=20261228"></script>
 {% endif %}
-<script src="/static/js/portal.js?v=20270101-winner-location"></script>
+<script src="/static/js/portal.js?v=20270101-push-broadcast"></script>
 {% endblock %}

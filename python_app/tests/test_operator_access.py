@@ -399,8 +399,19 @@ class OperatorAccessTests(unittest.TestCase):
             ),
         )
 
-        portal = self.client.get("/operator", follow_redirects=True)
+        with patch.object(main, "VAPID_PUBLIC_KEY", ""), patch.object(
+            main, "VAPID_PRIVATE_KEY", ""
+        ), patch.object(main, "VAPID_SUBJECT", ""):
+            portal = self.client.get("/operator", follow_redirects=True)
         self.assertEqual(portal.status_code, 200)
+        self.assertIn(
+            'value="Push (free)" data-broadcast-push-i18n="pushFree" selected',
+            portal.text,
+        )
+        self.assertNotIn('value="In-App"', portal.text)
+        self.assertNotIn('value="In-App + Push"', portal.text)
+        self.assertIn("SMS costs money per message.", portal.text)
+        self.assertIn("Web Push notifications are not configured.", portal.text)
         self.assertIn(f'data-company-lottery-row="{lottery_id}"', portal.text)
         self.assertIn("test edition", portal.text)
         self.assertIn('id="company-lottery-search"', portal.text)

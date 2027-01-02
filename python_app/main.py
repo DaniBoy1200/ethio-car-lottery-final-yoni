@@ -2289,7 +2289,10 @@ def _customer_messages_for_phone(db: dict[str, Any], compact_phone: str) -> list
     for row in db.get("customer_notifications", []):
         if (
             normalize_phone_key(row.get("recipientPhone")) != compact_phone
-            or row.get("inAppStatus") != "DELIVERED"
+            or (
+                row.get("inAppStatus") != "DELIVERED"
+                and row.get("inboxStatus") != "DELIVERED"
+            )
         ):
             continue
         messages.append({
@@ -2300,9 +2303,14 @@ def _customer_messages_for_phone(db: dict[str, Any], compact_phone: str) -> list
             "title": row.get("title", ""),
             "body": row.get("body", ""),
             "channel": row.get("channel", ""),
-            "createdAt": row.get("deliveredAt") or row.get("createdAt", ""),
+            "url": row.get("url") or "",
+            "createdAt": row.get("inboxAt")
+            or row.get("deliveredAt")
+            or row.get("createdAt", ""),
             "createdAtDisplay": _format_customer_message_time(
-                row.get("deliveredAt") or row.get("createdAt")
+                row.get("inboxAt")
+                or row.get("deliveredAt")
+                or row.get("createdAt")
             ),
             "read": bool(row.get("read")),
         })
@@ -2574,6 +2582,9 @@ def _notification_campaign_summary(
         "targeted": sum(int(item["metrics"]["totalTargeted"]) for item in serialized),
         "delivered": sum(int(item["metrics"]["delivered"]) for item in serialized),
         "failedRecipients": sum(int(item["metrics"]["failed"]) for item in serialized),
+        "pushDelivered": sum(int(item["metrics"]["pushDelivered"]) for item in serialized),
+        "pushFailedRecipients": sum(int(item["metrics"]["pushFailed"]) for item in serialized),
+        "pushNotReachable": sum(int(item["metrics"]["pushNotReachable"]) for item in serialized),
         "read": sum(int(item["metrics"]["read"]) for item in serialized),
     }
 
@@ -2586,6 +2597,7 @@ def _create_notification_campaign(
     all_target_description: str,
     audit_action: str,
     lottery_ids: set[str] | None = None,
+    inbox_fallback: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     title = payload.title.strip()
     body = payload.body.strip()
@@ -2616,6 +2628,11 @@ def _create_notification_campaign(
     if not targets:
         raise HTTPException(status_code=409, detail="There are no active registered members to notify.")
 
+    notification_url = (
+        _validated_notification_url(getattr(payload, "url", "") or "")
+        if hasattr(payload, "url")
+        else "/dashboard"
+    )
     now = datetime.now(timezone.utc).isoformat()
     notification_id = f"NTF-{uuid.uuid4().hex[:16].upper()}"
     campaign: dict[str, Any] = {
@@ -2636,6 +2653,10 @@ def _create_notification_campaign(
         "createdAt": now,
         "createdBy": _normalize_operator_email(staff["email"]),
     }
+    if hasattr(payload, "url"):
+        campaign["url"] = notification_url
+    if inbox_fallback:
+        campaign["saveToInbox"] = True
     if not staff["is_admin"]:
         campaign["operatorEmail"] = _normalize_operator_email(staff["email"])
     operator_uid = _operator_uid_for_staff(db, staff)
@@ -2662,6 +2683,14 @@ def _create_notification_campaign(
             "pushStatus": push_status,
             "createdAt": now,
             "read": False,
+            **(
+                {
+                    "inboxStatus": "PENDING",
+                    "url": notification_url,
+                }
+                if inbox_fallback
+                else {}
+            ),
         }
         for member in targets
     ]
@@ -2676,6 +2705,53 @@ def _create_notification_campaign(
     )
     store.save_all(db)
     return notification_id, _notification_campaign_for_admin(db, campaign)
+
+
+def _validated_notification_url(raw: str) -> str:
+    value = str(raw or "").strip()
+    if not value:
+        return "/dashboard"
+    if (
+        not value.startswith("/")
+        or value.startswith("//")
+        or "\\" in value
+        or any(ord(char) < 32 for char in value)
+        or len(value.encode("utf-8")) > 512
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Use a site-relative link beginning with /, such as /dashboard.",
+        )
+    try:
+        parsed = urllib.parse.urlsplit(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Broadcast link is invalid.") from exc
+    if parsed.scheme or parsed.netloc:
+        raise HTTPException(
+            status_code=422,
+            detail="Broadcast links must stay on this site.",
+        )
+    return value
+
+
+def _push_member_coverage(
+    db: dict[str, Any],
+    members: list[dict[str, Any]],
+) -> dict[str, int]:
+    member_ids = {
+        str(member.get("id") or "")
+        for member in members
+        if str(member.get("id") or "")
+    }
+    subscribed_ids = {
+        str(subscription.get("participantId") or "")
+        for subscription in db.get("push_subscriptions", [])
+        if str(subscription.get("participantId") or "")
+    }
+    return {
+        "enabled": len(member_ids & subscribed_ids),
+        "total": len(member_ids),
+    }
 
 
 def _parse_notification_schedule(raw: str | None) -> datetime:
@@ -2779,7 +2855,7 @@ def _send_web_push_notification(
             status_code = getattr(response, "status_code", None)
             if status_code in (404, 410):
                 return {"status": "GONE", "httpStatus": status_code, "error": ""}
-            temporary = status_code == 429 or (
+            temporary = status_code in (408, 425, 429) or (
                 isinstance(status_code, int) and 500 <= status_code <= 599
             ) or status_code is None
             if temporary and attempt == 0:
@@ -2807,7 +2883,7 @@ def _notification_push_payload(campaign: dict[str, Any]) -> dict[str, str]:
         "title": title or "Yoni Car Ekub",
         "body": body,
         "icon": "/static/images/yoni-car-raffle-logo.png",
-        "url": "/dashboard",
+        "url": _validated_notification_url(str(campaign.get("url") or "")),
     }
 
 
@@ -2890,6 +2966,12 @@ def _dispatch_admin_notification_campaign(notification_id: str) -> None:
                     if row.get("notificationId") == notification_id
                 ]
                 channel = str(campaign.get("channel") or "")
+                if campaign.get("saveToInbox"):
+                    inbox_at = datetime.now(timezone.utc).isoformat()
+                    for row in db.get("customer_notifications", []):
+                        if row.get("notificationId") == notification_id:
+                            row["inboxStatus"] = "DELIVERED"
+                            row["inboxAt"] = inbox_at
                 if channel in ("In-App", "Both", "In-App + Push"):
                     now = datetime.now(timezone.utc).isoformat()
                     for row in db.get("customer_notifications", []):
@@ -2940,10 +3022,20 @@ def _dispatch_admin_notification_campaign(notification_id: str) -> None:
                 if not campaign:
                     return
                 metrics = _notification_metrics(db, notification_id)
-                campaign["status"] = "SENT" if metrics["delivered"] else "FAILED"
+                inbox_delivered = sum(
+                    1
+                    for row in db.get("customer_notifications", [])
+                    if row.get("notificationId") == notification_id
+                    and row.get("inboxStatus") == "DELIVERED"
+                )
+                campaign["status"] = (
+                    "SENT"
+                    if metrics["delivered"] or inbox_delivered
+                    else "FAILED"
+                )
                 metrics = _notification_metrics(db, notification_id)
                 campaign["completedAt"] = datetime.now(timezone.utc).isoformat()
-                if metrics["delivered"] == 0:
+                if metrics["delivered"] == 0 and inbox_delivered == 0:
                     errors = [
                         str(row.get("smsError") or row.get("pushError"))
                         for row in db.get("customer_notifications", [])
@@ -2965,7 +3057,11 @@ def _dispatch_admin_notification_campaign(notification_id: str) -> None:
                 )
                 store.save_all(db)
         except Exception as exc:
-            logging.exception("Notification campaign dispatch failed for %s", notification_id)
+            logging.error(
+                "Notification campaign dispatch failed for %s (%s).",
+                notification_id,
+                type(exc).__name__,
+            )
             with ORDER_TX_LOCK:
                 db = store.get_all()
                 campaign = next(
@@ -2975,7 +3071,7 @@ def _dispatch_admin_notification_campaign(notification_id: str) -> None:
                 if campaign and campaign.get("status") == "DISPATCHING":
                     campaign["status"] = "FAILED"
                     campaign["completedAt"] = datetime.now(timezone.utc).isoformat()
-                    campaign["failureReason"] = f"Dispatch error: {str(exc)[:400]}"
+                    campaign["failureReason"] = "Dispatch failed unexpectedly."
                     store.save_all(db)
 
 
@@ -3734,6 +3830,14 @@ def company_portal(
 
     filtered_notifs = _filter_operator_notifications(db, staff)
     unread_notifs_count = sum(1 for n in filtered_notifs if not n.get("read"))
+    operator_notification_members = _build_notification_members(
+        db,
+        lottery_ids=assigned_lottery_ids,
+    )
+    operator_push_coverage = _push_member_coverage(
+        db,
+        operator_notification_members,
+    )
     taken_ticket_numbers = _build_taken_ticket_numbers_map(db)
     pending_ticket_numbers = _build_pending_ticket_numbers_map(db)
 
@@ -3748,10 +3852,9 @@ def company_portal(
             "lotteries": assigned_lotteries if not staff["is_admin"] else all_lotteries,
             "assigned_lotteries": assigned_lotteries,
             "orders": assigned_orders,
-            "notification_members": _build_notification_members(
-                db,
-                lottery_ids=assigned_lottery_ids,
-            ),
+            "notification_members": operator_notification_members,
+            "push_coverage": operator_push_coverage,
+            "push_configured": _web_push_is_configured(),
             "prizes": assigned_prizes,
             "draw_results": assigned_draw_results,
             "financial_summaries": [
@@ -4080,7 +4183,8 @@ class AdminNotificationCreatePayload(BaseModel):
 
 
 class OperatorBroadcastCreatePayload(AdminNotificationCreatePayload):
-    channel: Literal["In-App", "SMS (+251)", "Both", "Push (free)", "In-App + Push"]
+    channel: Literal["Push (free)", "SMS (+251)"] = "Push (free)"
+    url: str = Field(default="", max_length=512)
 
 
 class CustomerPushSubscriptionPayload(BaseModel):
@@ -4913,7 +5017,10 @@ async def mark_customer_messages_read(request: Request):
         for notification in db.get("customer_notifications", []):
             if normalize_phone_key(notification.get("recipientPhone")) != participant["compactPhone"]:
                 continue
-            if notification.get("inAppStatus") != "DELIVERED":
+            if (
+                notification.get("inAppStatus") != "DELIVERED"
+                and notification.get("inboxStatus") != "DELIVERED"
+            ):
                 continue
             if mark_all or (message_id and notification.get("id") == message_id):
                 if not notification.get("read"):
@@ -5119,6 +5226,11 @@ def list_operator_orders(request: Request):
 def list_operator_broadcasts(request: Request):
     db = store.get_all()
     staff = _require_operator(_current_staff_user(request, db))
+    owned_ids = _operator_lottery_ids(db, staff)
+    notification_members = _build_notification_members(
+        db,
+        lottery_ids=owned_ids,
+    )
     campaigns = sorted(
         [
             campaign
@@ -5141,6 +5253,8 @@ def list_operator_broadcasts(request: Request):
         "broadcasts": serialized,
         "notifications": serialized,
         "summary": _notification_campaign_summary(campaigns[:100], serialized),
+        "pushCoverage": _push_member_coverage(db, notification_members),
+        "pushConfigured": _web_push_is_configured(),
     }
 
 
@@ -5167,6 +5281,7 @@ def create_operator_broadcast(
             "Members with tickets in your lotteries",
             "OPERATOR_BROADCAST_CREATED",
             lottery_ids=owned_ids,
+            inbox_fallback=True,
         )
 
     if payload.sendMode == "NOW":
