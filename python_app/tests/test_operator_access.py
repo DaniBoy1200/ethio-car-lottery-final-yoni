@@ -412,6 +412,10 @@ class OperatorAccessTests(unittest.TestCase):
         self.assertNotIn('value="In-App + Push"', portal.text)
         self.assertIn("SMS costs money per message.", portal.text)
         self.assertIn("Web Push notifications are not configured.", portal.text)
+        self.assertIn(
+            'data-broadcast-push-diagnostic-code="VAPID_PUBLIC_KEY_MISSING"',
+            portal.text,
+        )
         self.assertIn(f'data-company-lottery-row="{lottery_id}"', portal.text)
         self.assertIn("test edition", portal.text)
         self.assertIn('id="company-lottery-search"', portal.text)

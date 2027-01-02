@@ -30,7 +30,28 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, ValidationError
 from starlette.datastructures import UploadFile
 
-load_dotenv()
+PYTHON_APP_DIR = Path(__file__).resolve().parent
+load_dotenv(dotenv_path=PYTHON_APP_DIR / ".env")
+
+
+def _strip_env_quotes(value: str) -> str:
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        value = value[1:-1].strip()
+    return value
+
+
+def _restore_windows_path_escapes(value: str) -> str:
+    escaped_controls = {
+        "\t": r"\t",
+        "\n": r"\n",
+        "\r": r"\r",
+        "\b": r"\b",
+        "\f": r"\f",
+        "\v": r"\v",
+    }
+    return "".join(escaped_controls.get(char, char) for char in value)
+
 
 AUTOMATED_DRAW_ENABLED = os.getenv("AUTOMATED_DRAW_ENABLED", "false").strip().lower() in {
     "1",
@@ -38,19 +59,126 @@ AUTOMATED_DRAW_ENABLED = os.getenv("AUTOMATED_DRAW_ENABLED", "false").strip().lo
     "yes",
     "on",
 }
-VAPID_PUBLIC_KEY = os.getenv("VAPID_PUBLIC_KEY", "").strip()
-VAPID_PRIVATE_KEY = os.getenv("VAPID_PRIVATE_KEY", "").strip()
-VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "").strip()
+VAPID_PUBLIC_KEY = _strip_env_quotes(os.getenv("VAPID_PUBLIC_KEY", ""))
+VAPID_PRIVATE_KEY = _strip_env_quotes(os.getenv("VAPID_PRIVATE_KEY", ""))
+VAPID_SUBJECT = _strip_env_quotes(os.getenv("VAPID_SUBJECT", ""))
 _CUSTOMER_PUSH_RATE_LOCK = threading.Lock()
 _CUSTOMER_PUSH_REQUESTS: dict[str, list[float]] = {}
+_VAPID_DIAGNOSTIC_LOGGED = False
+_VAPID_DIAGNOSTIC_LOG_LOCK = threading.Lock()
+
+
+def _vapid_diagnostic(code: str, path: str = "") -> dict[str, str]:
+    messages = {
+        "VAPID_PUBLIC_KEY_MISSING": "VAPID_PUBLIC_KEY missing",
+        "VAPID_PRIVATE_KEY_MISSING": "VAPID_PRIVATE_KEY missing",
+        "VAPID_SUBJECT_MISSING": "VAPID_SUBJECT missing",
+        "VAPID_SUBJECT_INVALID": "VAPID_SUBJECT must start with mailto: or https:",
+        "VAPID_PRIVATE_KEY_FILE_NOT_FOUND": f"VAPID_PRIVATE_KEY file not found at {path}",
+        "VAPID_PRIVATE_KEY_FILE_UNREADABLE": f"VAPID_PRIVATE_KEY file is not readable at {path}",
+        "VAPID_PRIVATE_KEY_INVALID": "VAPID_PRIVATE_KEY invalid",
+        "VAPID_PUBLIC_KEY_INVALID": "VAPID_PUBLIC_KEY invalid",
+        "VAPID_KEY_PAIR_INVALID": "VAPID key pair invalid",
+        "VAPID_LIBRARY_UNAVAILABLE": "Web Push library unavailable",
+    }
+    return {"code": code, "path": path, "message": messages[code]}
+
+
+def _load_web_push_vapid() -> tuple[Any | None, dict[str, str] | None]:
+    public_key = _strip_env_quotes(VAPID_PUBLIC_KEY)
+    private_key = _strip_env_quotes(VAPID_PRIVATE_KEY)
+    subject = _strip_env_quotes(VAPID_SUBJECT)
+
+    if not public_key:
+        return None, _vapid_diagnostic("VAPID_PUBLIC_KEY_MISSING")
+    if not private_key:
+        return None, _vapid_diagnostic("VAPID_PRIVATE_KEY_MISSING")
+    if not subject:
+        return None, _vapid_diagnostic("VAPID_SUBJECT_MISSING")
+    if not subject.lower().startswith(("mailto:", "https:")):
+        return None, _vapid_diagnostic("VAPID_SUBJECT_INVALID")
+
+    try:
+        from py_vapid import Vapid
+    except ImportError:
+        return None, _vapid_diagnostic("VAPID_LIBRARY_UNAVAILABLE")
+
+    looks_like_path = (
+        Path(private_key).suffix.lower() in {".pem", ".key", ".der"}
+        or private_key.startswith((".", "~"))
+        or bool(re.match(r"^[A-Za-z]:[\\/]", private_key))
+        or private_key.startswith("\\\\")
+    )
+    private_key_path: Path | None = None
+    if looks_like_path and "-----BEGIN" not in private_key:
+        private_key = _restore_windows_path_escapes(private_key)
+        private_key_path = Path(private_key).expanduser()
+        if not private_key_path.is_absolute():
+            private_key_path = (BASE_DIR / private_key_path).resolve()
+        else:
+            private_key_path = private_key_path.resolve()
+        try:
+            private_key_text = private_key_path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None, _vapid_diagnostic(
+                "VAPID_PRIVATE_KEY_FILE_NOT_FOUND", str(private_key_path)
+            )
+        except (OSError, UnicodeError):
+            return None, _vapid_diagnostic(
+                "VAPID_PRIVATE_KEY_FILE_UNREADABLE", str(private_key_path)
+            )
+    else:
+        private_key_text = private_key
+
+    try:
+        if "-----BEGIN" in private_key_text:
+            vapid = Vapid.from_pem(private_key_text.encode("utf-8"))
+        else:
+            vapid = Vapid.from_string(private_key_text)
+    except Exception:
+        return None, _vapid_diagnostic("VAPID_PRIVATE_KEY_INVALID")
+
+    try:
+        from cryptography.hazmat.primitives import serialization
+
+        derived_public_key = vapid.public_key.public_bytes(
+            encoding=serialization.Encoding.X962,
+            format=serialization.PublicFormat.UncompressedPoint,
+        )
+        decoded_public_key = base64.urlsafe_b64decode(
+            public_key + "=" * (-len(public_key) % 4)
+        )
+        if len(decoded_public_key) != 65 or decoded_public_key[0] != 4:
+            raise ValueError("Invalid VAPID public key format")
+    except Exception:
+        return None, _vapid_diagnostic("VAPID_PUBLIC_KEY_INVALID")
+
+    if not hmac.compare_digest(decoded_public_key, derived_public_key):
+        return None, _vapid_diagnostic("VAPID_KEY_PAIR_INVALID")
+    return vapid, None
+
+
+def _web_push_configuration_diagnostic() -> dict[str, str] | None:
+    _, diagnostic = _load_web_push_vapid()
+    return diagnostic
 
 
 def _web_push_is_configured() -> bool:
-    return bool(
-        VAPID_PUBLIC_KEY
-        and VAPID_PRIVATE_KEY
-        and VAPID_SUBJECT.startswith("mailto:")
-    )
+    vapid, diagnostic = _load_web_push_vapid()
+    return vapid is not None and diagnostic is None
+
+
+def _log_web_push_configuration_once() -> None:
+    global _VAPID_DIAGNOSTIC_LOGGED
+    with _VAPID_DIAGNOSTIC_LOG_LOCK:
+        if _VAPID_DIAGNOSTIC_LOGGED:
+            return
+        diagnostic = _web_push_configuration_diagnostic()
+        if diagnostic:
+            logging.warning("Web Push configuration: %s", diagnostic["message"])
+        else:
+            logging.info("Web Push configuration is ready.")
+        _VAPID_DIAGNOSTIC_LOGGED = True
 
 
 def _require_automated_draw_enabled() -> None:
@@ -295,6 +423,7 @@ PUBLIC_SECTION_TEMPLATES = {
 @asynccontextmanager
 async def notification_lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
     global NOTIFICATION_SCHEDULER_TASK
+    _log_web_push_configuration_once()
     _recover_interrupted_admin_notifications()
     if NOTIFICATION_SCHEDULER_TASK is None or NOTIFICATION_SCHEDULER_TASK.done():
         NOTIFICATION_SCHEDULER_TASK = asyncio.create_task(_admin_notification_scheduler_loop())
@@ -2824,8 +2953,13 @@ def _send_web_push_notification(
     subscription: dict[str, Any],
     notification_payload: dict[str, str],
 ) -> dict[str, Any]:
-    if not _web_push_is_configured():
-        return {"status": "FAILED", "httpStatus": None, "error": "Web Push is not configured."}
+    vapid, diagnostic = _load_web_push_vapid()
+    if vapid is None:
+        return {
+            "status": "FAILED",
+            "httpStatus": None,
+            "error": diagnostic["message"] if diagnostic else "Web Push is not configured.",
+        }
     try:
         from pywebpush import WebPushException, webpush
     except ImportError:
@@ -2843,7 +2977,7 @@ def _send_web_push_notification(
                     "keys": subscription["keys"],
                 },
                 data=encoded_payload,
-                vapid_private_key=VAPID_PRIVATE_KEY,
+                vapid_private_key=vapid,
                 vapid_claims={"sub": VAPID_SUBJECT},
                 ttl=60 * 60 * 24,
                 timeout=8,
@@ -3840,6 +3974,8 @@ def company_portal(
     )
     taken_ticket_numbers = _build_taken_ticket_numbers_map(db)
     pending_ticket_numbers = _build_pending_ticket_numbers_map(db)
+    vapid, push_configuration_diagnostic = _load_web_push_vapid()
+    web_push_enabled = vapid is not None
 
     response = templates.TemplateResponse(
         "company.html",
@@ -3848,13 +3984,14 @@ def company_portal(
             **_template_globals(lang),
             "staff": staff,
             "is_admin_preview": False,
-            "web_push_enabled": _web_push_is_configured(),
+            "web_push_enabled": web_push_enabled,
+            "push_configuration_diagnostic": push_configuration_diagnostic or {},
             "lotteries": assigned_lotteries if not staff["is_admin"] else all_lotteries,
             "assigned_lotteries": assigned_lotteries,
             "orders": assigned_orders,
             "notification_members": operator_notification_members,
             "push_coverage": operator_push_coverage,
-            "push_configured": _web_push_is_configured(),
+            "push_configured": web_push_enabled,
             "prizes": assigned_prizes,
             "draw_results": assigned_draw_results,
             "financial_summaries": [
@@ -4850,10 +4987,11 @@ def _validate_push_subscription_payload(payload: CustomerPushSubscriptionPayload
 def get_customer_push_public_key(request: Request):
     _, participant = _customer_push_context(request)
     _enforce_customer_push_rate_limit(str(participant.get("id") or ""))
+    _, diagnostic = _load_web_push_vapid()
     return {
-        "enabled": _web_push_is_configured(),
-        "publicKey": VAPID_PUBLIC_KEY if _web_push_is_configured() else "",
-        "detail": "" if _web_push_is_configured() else "Web Push notifications are not configured.",
+        "enabled": diagnostic is None,
+        "publicKey": VAPID_PUBLIC_KEY if diagnostic is None else "",
+        "detail": "" if diagnostic is None else diagnostic["message"],
     }
 
 
@@ -4864,8 +5002,9 @@ def subscribe_customer_push(
 ):
     if not _verify_same_origin_ajax(request):
         raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
-    if not _web_push_is_configured():
-        raise HTTPException(status_code=503, detail="Web Push notifications are not configured.")
+    _, diagnostic = _load_web_push_vapid()
+    if diagnostic:
+        raise HTTPException(status_code=503, detail=diagnostic["message"])
     _validate_push_subscription_payload(payload)
     _, participant = _customer_push_context(request)
     participant_id = str(participant.get("id") or "")
@@ -5266,8 +5405,9 @@ def create_operator_broadcast(
 ):
     if not _verify_same_origin_ajax(request):
         raise HTTPException(status_code=403, detail="Invalid request origin or missing AJAX header.")
-    if payload.channel in ("Push (free)", "In-App + Push") and not _web_push_is_configured():
-        raise HTTPException(status_code=503, detail="Web Push notifications are not configured.")
+    _, diagnostic = _load_web_push_vapid()
+    if payload.channel in ("Push (free)", "In-App + Push") and diagnostic:
+        raise HTTPException(status_code=503, detail=diagnostic["message"])
 
     with ORDER_TX_LOCK:
         db = store.get_all()

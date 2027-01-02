@@ -1,9 +1,13 @@
 import base64
+import tempfile
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from cryptography.hazmat.primitives import serialization
+from py_vapid import Vapid
 
 import main
 from app.store import default_seed_data
@@ -107,6 +111,28 @@ class WebPushTests(unittest.TestCase):
         }
 
     @staticmethod
+    def valid_vapid_values():
+        vapid = Vapid()
+        vapid.generate_keys()
+        public_key = base64.urlsafe_b64encode(
+            vapid.public_key.public_bytes(
+                encoding=serialization.Encoding.X962,
+                format=serialization.PublicFormat.UncompressedPoint,
+            )
+        ).decode("ascii").rstrip("=")
+        private_key = vapid.private_pem().decode("utf-8")
+        return public_key, private_key
+
+    def valid_vapid_config(self):
+        public_key, private_key = self.valid_vapid_values()
+        return patch.multiple(
+            main,
+            VAPID_PUBLIC_KEY=public_key,
+            VAPID_PRIVATE_KEY=private_key,
+            VAPID_SUBJECT="mailto:push@example.test",
+        )
+
+    @staticmethod
     def subscription_payload(index):
         p256dh = base64.urlsafe_b64encode(b"\x04" + bytes(64)).decode().rstrip("=")
         auth = base64.urlsafe_b64encode(bytes([index % 255]) * 16).decode().rstrip("=")
@@ -132,9 +158,7 @@ class WebPushTests(unittest.TestCase):
                 "keys": {"p256dh": "key-b", "auth": "auth-b"},
             },
         ]
-        with patch.object(main, "VAPID_PUBLIC_KEY", "public"), patch.object(
-            main, "VAPID_PRIVATE_KEY", "private.pem"
-        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"), patch.object(
+        with self.valid_vapid_config(), patch.object(
             main,
             "_send_web_push_notification",
             return_value={"status": "DELIVERED", "httpStatus": 201, "error": ""},
@@ -177,9 +201,7 @@ class WebPushTests(unittest.TestCase):
 
     def test_operator_broadcast_defaults_to_push_and_inboxes_no_subscription_members(self):
         self.authorize_operator("operator-a@example.test")
-        with patch.object(main, "VAPID_PUBLIC_KEY", "public"), patch.object(
-            main, "VAPID_PRIVATE_KEY", "private.pem"
-        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+        with self.valid_vapid_config():
             response = self.client.post(
                 "/api/operator/broadcasts",
                 headers=self.ajax_headers(),
@@ -250,9 +272,7 @@ class WebPushTests(unittest.TestCase):
 
     def test_operator_b_cannot_send_to_operator_a_members(self):
         self.authorize_operator("operator-b@example.test")
-        with patch.object(main, "VAPID_PUBLIC_KEY", "public"), patch.object(
-            main, "VAPID_PRIVATE_KEY", "private.pem"
-        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+        with self.valid_vapid_config():
             response = self.client.post(
                 "/api/operator/broadcasts",
                 headers=self.ajax_headers(),
@@ -272,9 +292,7 @@ class WebPushTests(unittest.TestCase):
 
     def test_customer_cannot_subscribe_more_than_five_devices(self):
         self.authorize_customer("customer-a", "+251911000001")
-        with patch.object(main, "VAPID_PUBLIC_KEY", "public"), patch.object(
-            main, "VAPID_PRIVATE_KEY", "private.pem"
-        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+        with self.valid_vapid_config():
             responses = [
                 self.client.post(
                     "/api/customer/push/subscribe",
@@ -296,7 +314,85 @@ class WebPushTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200, response.text)
         self.assertFalse(response.json()["enabled"])
-        self.assertIn("not configured", response.json()["detail"])
+        self.assertEqual(response.json()["detail"], "VAPID_PUBLIC_KEY missing")
+
+    def test_quoted_private_key_path_with_spaces_loads(self):
+        public_key, private_key = self.valid_vapid_values()
+        with tempfile.TemporaryDirectory(prefix="vapid keys ") as temp_dir:
+            path = Path(temp_dir) / "private key.pem"
+            path.write_text(private_key, encoding="utf-8")
+            dotenv_parsed_path = str(path).replace("\\v", "\v")
+            with patch.object(main, "VAPID_PUBLIC_KEY", public_key), patch.object(
+                main, "VAPID_PRIVATE_KEY", f'"{dotenv_parsed_path}"'
+            ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+                vapid, diagnostic = main._load_web_push_vapid()
+
+        self.assertIsNotNone(vapid)
+        self.assertIsNone(diagnostic)
+
+    def test_relative_private_key_path_resolves_from_project_root(self):
+        public_key, private_key = self.valid_vapid_values()
+        with tempfile.TemporaryDirectory(prefix="vapid root ") as temp_dir:
+            root = Path(temp_dir)
+            (root / "private keys").mkdir()
+            (root / "private keys" / "signing.pem").write_text(
+                private_key, encoding="utf-8"
+            )
+            with patch.object(main, "BASE_DIR", root), patch.object(
+                main, "VAPID_PUBLIC_KEY", public_key
+            ), patch.object(
+                main, "VAPID_PRIVATE_KEY", "private keys/signing.pem"
+            ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+                vapid, diagnostic = main._load_web_push_vapid()
+
+        self.assertIsNotNone(vapid)
+        self.assertIsNone(diagnostic)
+
+    def test_missing_private_key_file_reports_only_resolved_path(self):
+        public_key, _ = self.valid_vapid_values()
+        with tempfile.TemporaryDirectory(prefix="vapid missing ") as temp_dir:
+            path = Path(temp_dir) / "missing private.pem"
+            with patch.object(main, "VAPID_PUBLIC_KEY", public_key), patch.object(
+                main, "VAPID_PRIVATE_KEY", f'"{path}"'
+            ), patch.object(main, "VAPID_SUBJECT", "https://example.test"):
+                vapid, diagnostic = main._load_web_push_vapid()
+
+        self.assertIsNone(vapid)
+        self.assertEqual(diagnostic["code"], "VAPID_PRIVATE_KEY_FILE_NOT_FOUND")
+        self.assertEqual(
+            diagnostic["message"],
+            f"VAPID_PRIVATE_KEY file not found at {path.resolve()}",
+        )
+
+    def test_mismatched_vapid_key_pair_is_rejected(self):
+        public_key, _ = self.valid_vapid_values()
+        _, different_private_key = self.valid_vapid_values()
+        with patch.object(main, "VAPID_PUBLIC_KEY", public_key), patch.object(
+            main, "VAPID_PRIVATE_KEY", different_private_key
+        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+            vapid, diagnostic = main._load_web_push_vapid()
+
+        self.assertIsNone(vapid)
+        self.assertEqual(diagnostic["message"], "VAPID key pair invalid")
+
+    def test_private_key_content_is_never_returned_or_logged(self):
+        secret = "PRIVATE-KEY-CONTENT-MUST-NOT-LEAK"
+        self.authorize_customer("customer-a", "+251911000001")
+        with patch.object(main, "VAPID_PUBLIC_KEY", "not-a-public-key"), patch.object(
+            main, "VAPID_PRIVATE_KEY", secret
+        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"):
+            response = self.client.get("/api/customer/push/public-key")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(secret, response.text)
+        self.assertEqual(response.json()["detail"], "VAPID_PRIVATE_KEY invalid")
+        with patch.object(main, "VAPID_PUBLIC_KEY", "not-a-public-key"), patch.object(
+            main, "VAPID_PRIVATE_KEY", secret
+        ), patch.object(main, "VAPID_SUBJECT", "mailto:push@example.test"), patch.object(
+            main, "_VAPID_DIAGNOSTIC_LOGGED", False
+        ), self.assertLogs(level="WARNING") as captured:
+            main._log_web_push_configuration_once()
+        self.assertNotIn(secret, "\n".join(captured.output))
 
     def test_push_410_removes_stale_subscription(self):
         subscription = {

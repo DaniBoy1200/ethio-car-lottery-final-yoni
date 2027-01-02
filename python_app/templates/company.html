@@ -1116,7 +1116,7 @@
                 </select>
               </div>
             </div>
-            <p id="broadcast-push-not-configured" class="{{ '' if not web_push_enabled else 'hidden ' }}text-xs text-amber-700 dark:text-amber-300" data-broadcast-push-i18n="pushNotConfigured">Web Push notifications are not configured.</p>
+            <p id="broadcast-push-not-configured" class="{{ '' if not web_push_enabled else 'hidden ' }}text-xs text-amber-700 dark:text-amber-300" data-broadcast-push-i18n="pushNotConfigured" data-broadcast-push-diagnostic-code="{{ push_configuration_diagnostic.code|default('') }}" data-broadcast-push-diagnostic-path="{{ push_configuration_diagnostic.path|default('')|e }}">Web Push notifications are not configured.</p>
             <div>
               <label for="notification-url" class="mb-1.5 block text-xs font-semibold" data-broadcast-push-i18n="urlLabel">Notification link (optional)</label>
               <input id="notification-url" type="text" maxlength="512" placeholder="/dashboard" class="w-full rounded-lg border border-slate-300 dark:border-zinc-700 bg-white dark:bg-[#090B0E] px-3 py-2.5 text-sm" />

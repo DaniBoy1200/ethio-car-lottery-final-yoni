@@ -194,6 +194,18 @@
       pushCoverageHint: 'More members enable push when the banner is shown after login.',
       smsCostNote: 'SMS costs money per message.',
       pushNotConfigured: 'Web Push notifications are not configured. Choose SMS or contact support.',
+      pushDiagnostic: {
+        VAPID_PUBLIC_KEY_MISSING: 'VAPID_PUBLIC_KEY missing',
+        VAPID_PRIVATE_KEY_MISSING: 'VAPID_PRIVATE_KEY missing',
+        VAPID_SUBJECT_MISSING: 'VAPID_SUBJECT missing',
+        VAPID_SUBJECT_INVALID: 'VAPID_SUBJECT must start with mailto: or https:',
+        VAPID_PRIVATE_KEY_FILE_NOT_FOUND: 'VAPID_PRIVATE_KEY file not found at {path}',
+        VAPID_PRIVATE_KEY_FILE_UNREADABLE: 'VAPID_PRIVATE_KEY file is not readable at {path}',
+        VAPID_PRIVATE_KEY_INVALID: 'VAPID_PRIVATE_KEY invalid',
+        VAPID_PUBLIC_KEY_INVALID: 'VAPID_PUBLIC_KEY invalid',
+        VAPID_KEY_PAIR_INVALID: 'VAPID key pair invalid',
+        VAPID_LIBRARY_UNAVAILABLE: 'Web Push library unavailable',
+      },
       urlLabel: 'Notification link (optional)',
       urlHint: 'Use a site link such as /dashboard or /lottery/ID.',
       invalidUrl: 'Use a site link beginning with /, such as /dashboard.',
@@ -209,6 +221,18 @@
       pushCoverageHint: 'ከገቡ በኋላ የማሳወቂያ ባነሩ ሲታይ ብዙ አባላት ፑሽን ያነቃሉ።',
       smsCostNote: 'SMS በእያንዳንዱ መልዕክት ወጪ አለው።',
       pushNotConfigured: 'የድር ፑሽ ማሳወቂያዎች አልተዋቀሩም። SMS ይምረጡ ወይም ድጋፍን ያግኙ።',
+      pushDiagnostic: {
+        VAPID_PUBLIC_KEY_MISSING: 'VAPID_PUBLIC_KEY የለም',
+        VAPID_PRIVATE_KEY_MISSING: 'VAPID_PRIVATE_KEY የለም',
+        VAPID_SUBJECT_MISSING: 'VAPID_SUBJECT የለም',
+        VAPID_SUBJECT_INVALID: 'VAPID_SUBJECT በ mailto: ወይም https: መጀመር አለበት',
+        VAPID_PRIVATE_KEY_FILE_NOT_FOUND: 'VAPID_PRIVATE_KEY ፋይል በዚህ ቦታ አልተገኘም፦ {path}',
+        VAPID_PRIVATE_KEY_FILE_UNREADABLE: 'VAPID_PRIVATE_KEY ፋይል ከዚህ ቦታ ሊነበብ አይችልም፦ {path}',
+        VAPID_PRIVATE_KEY_INVALID: 'VAPID_PRIVATE_KEY ትክክል አይደለም',
+        VAPID_PUBLIC_KEY_INVALID: 'VAPID_PUBLIC_KEY ትክክል አይደለም',
+        VAPID_KEY_PAIR_INVALID: 'የVAPID ቁልፍ ጥንድ ትክክል አይደለም',
+        VAPID_LIBRARY_UNAVAILABLE: 'የድር ፑሽ ቤተ-መጽሐፍት አይገኝም',
+      },
       urlLabel: 'የማሳወቂያ አገናኝ (አማራጭ)',
       urlHint: 'እንደ /dashboard ወይም /lottery/ID ያለ የድረ-ገጹን አገናኝ ይጠቀሙ።',
       invalidUrl: 'እንደ /dashboard ያለ በ / የሚጀምር የድረ-ገጹን አገናኝ ይጠቀሙ።',
@@ -224,6 +248,18 @@
       pushCoverageHint: 'Miseensonni baay’een erga seenamee booda baana beeksisaa yeroo argan Push ni banu.',
       smsCostNote: 'SMS tokkoon tokkoon ergaa irratti kaffaltii qaba.',
       pushNotConfigured: 'Beeksisni Push weebii hin qindaa’in. SMS filadhaa ykn deeggarsa qunnamaa.',
+      pushDiagnostic: {
+        VAPID_PUBLIC_KEY_MISSING: 'VAPID_PUBLIC_KEY hin jiru',
+        VAPID_PRIVATE_KEY_MISSING: 'VAPID_PRIVATE_KEY hin jiru',
+        VAPID_SUBJECT_MISSING: 'VAPID_SUBJECT hin jiru',
+        VAPID_SUBJECT_INVALID: 'VAPID_SUBJECT mailto: ykn https: jalqaba ta’uu qaba',
+        VAPID_PRIVATE_KEY_FILE_NOT_FOUND: 'Faayilli VAPID_PRIVATE_KEY bakka kana hin argamne: {path}',
+        VAPID_PRIVATE_KEY_FILE_UNREADABLE: 'Faayilli VAPID_PRIVATE_KEY bakka kana irraa dubbifamuu hin danda’u: {path}',
+        VAPID_PRIVATE_KEY_INVALID: 'VAPID_PRIVATE_KEY sirrii miti',
+        VAPID_PUBLIC_KEY_INVALID: 'VAPID_PUBLIC_KEY sirrii miti',
+        VAPID_KEY_PAIR_INVALID: 'Lamaan furtuu VAPID sirrii miti',
+        VAPID_LIBRARY_UNAVAILABLE: 'Maktabni Web Push hin jiru',
+      },
       urlLabel: 'Geessituu beeksisaa (dirqama miti)',
       urlHint: 'Geessituu marsariitii kan akka /dashboard ykn /lottery/ID fayyadamaa.',
       invalidUrl: 'Geessituu / jalqabu, kan akka /dashboard, fayyadamaa.',
@@ -235,12 +271,40 @@
     return translate(lang, key, broadcastPushI18n);
   }
 
+  function broadcastPushDiagnosticText(lang, code, path) {
+    var dictionary = broadcastPushI18n[lang] || broadcastPushI18n.en;
+    var message = dictionary.pushDiagnostic[code] || broadcastPushI18n.en.pushDiagnostic[code];
+    if (!message) return broadcastPushText(lang, 'pushNotConfigured');
+    return message.replace('{path}', path || '');
+  }
+
+  function localizeBroadcastPushDiagnostic(lang, message) {
+    var englishDiagnostics = broadcastPushI18n.en.pushDiagnostic;
+    for (var code in englishDiagnostics) {
+      if (!Object.prototype.hasOwnProperty.call(englishDiagnostics, code)) continue;
+      var englishMessage = englishDiagnostics[code];
+      if (englishMessage.indexOf('{path}') !== -1) {
+        var pathPrefix = englishMessage.split('{path}')[0];
+        if (message.indexOf(pathPrefix) === 0) {
+          return broadcastPushDiagnosticText(lang, code, message.slice(pathPrefix.length));
+        }
+      } else if (message === englishMessage) {
+        return broadcastPushDiagnosticText(lang, code, '');
+      }
+    }
+    return null;
+  }
+
   function applyBroadcastPushLanguage(lang) {
     document.querySelectorAll('[data-broadcast-push-i18n]').forEach(function (element) {
-      element.textContent = broadcastPushText(
-        lang,
-        element.getAttribute('data-broadcast-push-i18n')
-      );
+      var diagnosticCode = element.getAttribute('data-broadcast-push-diagnostic-code');
+      element.textContent = diagnosticCode
+        ? broadcastPushDiagnosticText(
+          lang,
+          diagnosticCode,
+          element.getAttribute('data-broadcast-push-diagnostic-path')
+        )
+        : broadcastPushText(lang, element.getAttribute('data-broadcast-push-i18n'));
     });
   }
   applyBroadcastPushLanguage(boot.lang || 'en');
@@ -1755,8 +1819,12 @@
   }
 
   function getNotificationErrorMessage(err) {
-    if (err && /Web Push notifications are not configured/i.test(err.message || '')) {
-      return broadcastPushText(boot.lang || 'en', 'pushNotConfigured');
+    if (err && err.message) {
+      var localizedDiagnostic = localizeBroadcastPushDiagnostic(boot.lang || 'en', err.message);
+      if (localizedDiagnostic) return localizedDiagnostic;
+      if (/Web Push notifications are not configured/i.test(err.message)) {
+        return broadcastPushText(boot.lang || 'en', 'pushNotConfigured');
+      }
     }
     if (err instanceof TypeError && /fetch|network/i.test(err.message || '')) {
       return portalLabels.notificationConnectionError || 'Could not reach the application server. Check your connection and try again.';
