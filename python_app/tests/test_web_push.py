@@ -496,6 +496,12 @@ class WebPushTests(unittest.TestCase):
 
 
 class DotenvLoadingTests(unittest.TestCase):
+    def test_exact_vapid_environment_names_are_used(self):
+        self.assertEqual(
+            main.VAPID_ENV_NAMES,
+            ("VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"),
+        )
+
     def test_parser_handles_bom_crlf_quotes_spaces_and_trailing_whitespace(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             app_dir = Path(temp_dir) / "python_app"
